@@ -50,6 +50,7 @@ const SECTIONS = [
   'search',
   'shopping',
   'prompts',
+  'notifications',
   'tokens',
 ] as const;
 
@@ -125,6 +126,7 @@ export function AdminPage() {
         />
         <ShoppingSettings draft={draft} set={set} />
         <Prompts draft={draft} set={set} />
+        <Notifications draft={draft} set={set} />
         <Tokens />
         <div
           className={cn(
@@ -250,6 +252,84 @@ function General({ draft, set }: SectionProps) {
             onChange={(e) => set({ slot_count: Number(e.target.value) })}
           />
         </Field>
+      </div>
+    </Section>
+  );
+}
+
+/** The key of the server, as the browser wants it (bytes of the base64url text). */
+const keyBytes = (b64: string) => {
+  const raw = atob(b64.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+};
+
+/** R-PUSH-01: the morning rating reminder, and the devices that receive it (iPhone: app on the Home Screen). */
+function Notifications({ draft, set }: SectionProps) {
+  const t = useT();
+  const lang = useLang();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const status = useQuery({
+    queryKey: ['push-status'],
+    queryFn: () =>
+      api.get<{ devices: number; reminder: { last_sent: string | null; last_error: string } }>(
+        '/push/status',
+      ),
+  });
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const refresh = () => qc.invalidateQueries({ queryKey: ['push-status'] });
+  const enable = useMutation({
+    mutationFn: async () => {
+      if ((await Notification.requestPermission()) !== 'granted') throw new Error('notifications refused');
+      const { public_key } = await api.get<{ public_key: string }>('/push/key');
+      const reg = await navigator.serviceWorker.ready;
+      const sub =
+        (await reg.pushManager.getSubscription()) ??
+        (await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: keyBytes(public_key),
+        }));
+      return api.post('/push/subscriptions', sub.toJSON());
+    },
+    onSuccess: () => {
+      refresh();
+      toast(t('notif.enabled'));
+    },
+    onError: (e: Error) => toast(errorText(lang, e), { tone: 'error' }),
+  });
+  const test = useMutation({
+    mutationFn: () => api.post<{ delivered: number }>('/push/test'),
+    onSuccess: (r) => {
+      refresh();
+      toast(t('notif.testSent', { n: r.delivered }));
+    },
+    onError: (e: Error) => toast(errorText(lang, e), { tone: 'error' }),
+  });
+  const error = status.data?.reminder.last_error;
+  return (
+    <Section id="notifications" title={t('admin.notifications')} help={t('admin.notificationsHelp')}>
+      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+        <Field label={t('notif.hour')} hint={t('notif.hourHint')}>
+          <Input
+            type="time"
+            value={draft.rating_reminder}
+            onChange={(e) => set({ rating_reminder: e.target.value })}
+          />
+        </Field>
+        <div className="flex flex-col justify-end gap-1 text-sm">
+          <span>{t('notif.devices', { n: status.data?.devices ?? 0 })}</span>
+          {error && <span className="text-danger">{t('notif.lastError', { error })}</span>}
+        </div>
+      </div>
+      {!supported && <p className="text-sm text-muted">{t('notif.unsupported')}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={!supported || enable.isPending} onClick={() => enable.mutate()}>
+          {enable.isPending && <Loader2 className="animate-spin" />}
+          {t('notif.enable')}
+        </Button>
+        <Button disabled={!status.data?.devices || test.isPending} onClick={() => test.mutate()}>
+          {t('notif.test')}
+        </Button>
       </div>
     </Section>
   );

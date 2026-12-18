@@ -57,6 +57,17 @@ function stateParts(state: Meta['state'], lang: Lang, t: ReturnType<typeof useT>
         )}
       </span>,
     ]);
+  // R-PUSH-01: the morning rating reminder, the app's scheduled task.
+  const reminder = state.reminder;
+  if (reminder?.error)
+    parts.push([
+      'reminder',
+      <Link key="reminder" to="/administration" hash="notifications" className={alert}>
+        {t('footer.reminderFailed')}
+      </Link>,
+    ]);
+  else if (reminder?.hour)
+    parts.push(['reminder', <span key="reminder">{t('footer.reminder', { hour: reminder.hour })}</span>]);
   return parts;
 }
 

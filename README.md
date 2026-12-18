@@ -6,14 +6,16 @@ Plans the family's weekly menu with an AI menu engine, then builds the shopping 
 - Week of 14 meal slots, prefilled from a typical week; one engine proposal per free meal, selected in its row or dragged from a carousel of photo cards (mouse, finger or keyboard); « Semaine prête à » card, world tour of the countries and discoveries of the week.
 - Menu engine (LangGraph + Claude): a generator, then a constraint checker, an AI nutritionist and an AI red team, looped a bounded number of times.
 - Shopping list computed from the placed meals, scaled to the number of guests: one line per ingredient (quantities summed, unit spellings merged), grouped by store category.
-- Recipes (country, equipment, preparation and cooking times, photo), dish ideas and plate components; a maximum time per meal of the typical week.
+- Recipes (country, equipment, preparation and cooking times, photo, versions), imported from a web page, dish ideas and plate components; a maximum time per meal of the typical week.
+- Kitchen mode: quantities for the guests, one step at a time, timers, screen kept on.
+- Meals rated in two taps (Failed, Good, Make again); the ratings reach the recipes and the menu engine. Morning reminder by Web Push (app added to the iPhone Home Screen).
 - Search everywhere (Cmd+K), printed menu in A5 portrait, day and night themes, French or English interface.
 - REST API (`/api`) and a read-only MCP server (`/mcp`, Bearer token created in Administration).
 
 ## Stack
 | Part | Tools |
 |---|---|
-| Back | Python 3.12, FastAPI, SQLAlchemy + Alembic (SQLite), LangGraph, Anthropic SDK, httpx (OpenAI-compatible APIs), MCP SDK |
+| Back | Python 3.12, FastAPI, SQLAlchemy + Alembic (SQLite), LangGraph, Anthropic SDK, httpx (OpenAI-compatible APIs), MCP SDK, pywebpush |
 | Front | React, Vite, TypeScript, TanStack Router and Query, Tailwind CSS, shadcn/ui (Radix), dnd-kit, flag-icons, Bricolage Grotesque |
 | Checks | Ruff, mypy, pytest, Biome, Playwright |
 

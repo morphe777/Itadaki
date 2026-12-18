@@ -387,3 +387,32 @@ test('rate a meal in two taps on an iPhone, then add a comment', async ({ page }
   const recipe = await (await page.request.get(`/api/recipes/${recipes[0].id}`)).json();
   expect(recipe.last_rating).toBe('again');
 });
+
+test('notifications: the app can be added to the Home Screen, the reminder hour is set in Administration', async ({
+  page,
+}) => {
+  await login(page);
+  const manifest = await (await page.request.get('/manifest.webmanifest')).json();
+  expect(manifest.display).toBe('standalone');
+  // The service worker that shows the notifications is running for the whole app.
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await navigator.serviceWorker.getRegistrations()).map((r) => [
+          new URL(r.scope).pathname,
+          !!r.active,
+        ]),
+      ),
+    )
+    .toEqual([['/', true]]);
+  await page.getByRole('link', { name: 'Administration' }).click();
+  const section = page.locator('section#notifications');
+  await expect(section.getByText('Appareils qui reçoivent les notifications : 0')).toBeVisible();
+  await expect(section.getByRole('button', { name: 'Envoyer un test' })).toBeDisabled();
+  await section.getByLabel('Heure du rappel').fill('07:30');
+  await page.getByTestId('save-config').click();
+  await expect(page.getByText('Enregistré.')).toBeVisible();
+  await expect
+    .poll(async () => (await (await page.request.get('/api/config')).json()).rating_reminder)
+    .toBe('07:30');
+});

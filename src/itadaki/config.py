@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     fake_llm: bool = False
     # Directory of the built front-end (served by the API). Empty: front not served.
     web_dir: Path | None = None
+    # Background tasks (R-PUSH-01 morning reminder). Off in the test suite only.
+    scheduler: bool = True
 
     @property
     def db_path(self) -> Path:

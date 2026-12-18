@@ -28,6 +28,7 @@ from itadaki.models import (
     Idea,
     IngredientCategory,
     Proposal,
+    PushSubscription,
     Recipe,
     RecipeIngredient,
     RecipeVersion,
@@ -770,6 +771,17 @@ def pending_ratings(db: Session, today: date) -> list[dict[str, Any]]:
     return out
 
 
+def unrated_labels_of_day(db: Session, day: date) -> list[str]:
+    """R-PUSH-01: the dishes of a day's meals that have no rating yet."""
+    out = []
+    for s in db.scalars(select(Slot).where(Slot.day == day, Slot.rating == "").order_by(Slot.meal)).all():
+        if s.covered and not s.off_track:
+            label = dish_label(db, s.week, s)
+            if label:
+                out.append(label)
+    return out
+
+
 def rated_plates(db: Session) -> list[dict[str, Any]]:
     """R-RATE-01: composed plates rated Failed or Make again, by combination of components (last rating wins)."""
     found: dict[tuple[int, ...], str] = {}
@@ -952,4 +964,11 @@ def footer_state(db: Session, fake_llm: bool) -> dict[str, Any]:
             "at": run.finished_at or run.started_at,
             "week_start": week.start_date if week else None,
         }
-    return {"ai_ready": fake_llm or get_config(db).ai_ready(get_secrets(db)), "last_run": last}
+    cfg = get_config(db)
+    reminder_state = db.get(Setting, "rating_reminder")
+    devices = len(db.scalars(select(PushSubscription.id)).all())
+    reminder = {  # R-PUSH-01: the scheduled task of the app: its hour, and its failure until a send succeeds
+        "hour": cfg.rating_reminder if devices else "",
+        "error": str(reminder_state.value.get("last_error", "")) if reminder_state else "",
+    }
+    return {"ai_ready": fake_llm or cfg.ai_ready(get_secrets(db)), "last_run": last, "reminder": reminder}

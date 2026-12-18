@@ -401,7 +401,7 @@ def test_R_SEC_01_engine_without_claude_key_is_refused_before_any_run(tmp_path):
 
     from .conftest import NOW, PASSWORD
 
-    app = create_app(Settings(data_dir=tmp_path / "d", secure_cookies=False), clock=lambda: NOW)
+    app = create_app(Settings(data_dir=tmp_path / "d", secure_cookies=False, scheduler=False), clock=lambda: NOW)
     with TestClient(app) as c:
         c.post("/api/auth/setup", json={"code": app.state.setup_code.value, "password": PASSWORD})
         wid = open_week(c)["id"]
@@ -624,7 +624,8 @@ def test_R_PLACE_03_moving_a_dish_onto_a_filled_meal_swaps_them(client):
 
 def test_R_FOOT_01_footer_state_ai_ready_and_last_engine_run(client):
     state = client.get("/api/meta").json()["state"]
-    assert state == {"ai_ready": False, "last_run": None}  # nothing chosen yet: the footer sends to Administration
+    # nothing chosen yet: the footer sends to Administration; no device, so no reminder shown (R-PUSH-01)
+    assert state == {"ai_ready": False, "last_run": None, "reminder": {"hour": "", "error": ""}}
     provider = {"id": "anthropic", "kind": "anthropic", "name": "A"}
     configure(client, ai_providers=[provider], ai_model={"provider_id": "anthropic", "model": "claude-opus-5-5"})
     assert client.get("/api/meta").json()["state"]["ai_ready"] is False  # no key yet

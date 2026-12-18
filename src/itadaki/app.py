@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -19,7 +20,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
-from itadaki import __version__
+from itadaki import __version__, push
 from itadaki.api.routes import router
 from itadaki.config import Settings
 from itadaki.db import Database, migrate
@@ -28,6 +29,7 @@ from itadaki.engine import service as engine
 from itadaki.engine.llm import LLM
 from itadaki.mcp_server import build_mcp, mcp_asgi
 from itadaki.security import SetupCode, has_password
+from itadaki.services import get_config, unrated_labels_of_day
 
 log = logging.getLogger("itadaki")
 _STD_ATTRS = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime"}
@@ -85,6 +87,10 @@ def check_data_dir(data_dir: Path) -> None:
         ) from exc
 
 
+# R-PUSH-01: service worker and manifest of the app added to the Home Screen.
+PWA_FILES = {"sw.js": "text/javascript", "manifest.webmanifest": "application/manifest+json"}
+
+
 def create_app(
     settings: Settings,
     *,
@@ -96,6 +102,7 @@ def create_app(
     migrate(db.engine)
     with db.sessions.begin() as s:
         engine.interrupt_stale_runs(s)
+        push.ensure_keys(s)  # R-PUSH-01: VAPID keys, created once
         needs_setup = not has_password(s)
 
     setup_code = SetupCode()
@@ -120,11 +127,30 @@ def create_app(
 
     mcp = build_mcp(api)
 
+    def reminder_tick() -> None:
+        """R-PUSH-01: the morning rating reminder, when due (checked every minute)."""
+        now = api.state.clock()
+        with db.sessions.begin() as s:
+            cfg = get_config(s)
+            labels = unrated_labels_of_day(s, push.yesterday(now))
+            push.run_reminder(s, now, cfg.rating_reminder, cfg.language, labels)
+
+    async def scheduler() -> None:
+        while True:
+            try:
+                await asyncio.to_thread(reminder_tick)
+            except Exception:  # a failed tick is logged and tried again at the next minute
+                log.exception("rating_reminder_tick_failed")
+            await asyncio.sleep(60)
+
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with mcp.session_manager.run():
             log.info("itadaki_started", extra={"version": __version__, "commit": settings.commit})
+            task = asyncio.create_task(scheduler()) if settings.scheduler else None
             yield
+            if task is not None:
+                task.cancel()
 
     api.router.lifespan_context = lifespan
     api.router.routes.append(Route("/mcp", endpoint=mcp_asgi(mcp), methods=["GET", "POST", "DELETE"]))
@@ -140,6 +166,8 @@ def create_app(
                 return FileResponse(web_dir / "index.html", status_code=404)
             target = (web_dir / path).resolve()
             if path and target.is_file() and web_dir.resolve() in target.parents:
+                if path in PWA_FILES:  # R-PUSH-01: checked again at each visit, like the page
+                    return FileResponse(target, media_type=PWA_FILES[path], headers={"Cache-Control": "no-cache"})
                 return FileResponse(target)
             # The page names the current hashed assets: the browser must ask again each time, or it keeps running
             # the interface of a previous version after an update.

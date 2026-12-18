@@ -28,7 +28,7 @@ def box() -> Box:
 
 @pytest.fixture
 def app(tmp_path: Path, box: Box):
-    settings = Settings(data_dir=tmp_path / "data", secure_cookies=False, commit="abc1234")
+    settings = Settings(data_dir=tmp_path / "data", secure_cookies=False, commit="abc1234", scheduler=False)
     return create_app(settings, clock=lambda: NOW, llm_factory=lambda cfg, secrets: box.llm)
 
 

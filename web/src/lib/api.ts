@@ -240,6 +240,8 @@ export interface AppConfig {
   shopping_categories: string[];
   habits: ListItem[];
   consumables: ListItem[];
+  /** R-PUSH-01: hour of the morning rating reminder (« 09:00 »), "" = none. */
+  rating_reminder: string;
 }
 
 export interface Meta {
@@ -254,6 +256,8 @@ export interface Meta {
       at: string;
       week_start: string | null;
     } | null;
+    /** R-PUSH-01: hour of the morning reminder ("" when off or no device), and its failure. */
+    reminder?: { hour: string; error: string };
   };
 }
 

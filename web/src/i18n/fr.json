@@ -487,5 +487,20 @@
   "rate.comment": "Un commentaire ? (facultatif)",
   "rate.commentSaved": "Commentaire enregistré.",
   "error.no dish on this meal": "Aucun plat sur ce repas.",
-  "error.this meal is not tracked": "Ce repas est hors suivi : il ne se note pas."
+  "error.this meal is not tracked": "Ce repas est hors suivi : il ne se note pas.",
+  "footer.reminder": "rappel de notation à {hour}",
+  "footer.reminderFailed": "rappel de notation en échec",
+  "admin.notifications": "Notifications",
+  "admin.notificationsHelp": "Chaque matin, si un repas d'hier n'est pas noté, l'iPhone reçoit une notification qui ouvre « Noter ». Sur iPhone : ouvrir Itadaki dans Safari, Partager › « Sur l'écran d'accueil », puis activer depuis l'app ainsi ajoutée.",
+  "notif.hour": "Heure du rappel",
+  "notif.hourHint": "Heure de Paris. Vide : pas de rappel.",
+  "notif.devices": "Appareils qui reçoivent les notifications : {n}",
+  "notif.lastError": "Dernier envoi en échec : {error}",
+  "notif.unsupported": "Ce navigateur ne reçoit pas de notifications. Sur iPhone : depuis l'app ajoutée à l'écran d'accueil (iOS 16.4 ou plus).",
+  "notif.enable": "Activer sur cet appareil",
+  "notif.test": "Envoyer un test",
+  "notif.enabled": "Notifications activées sur cet appareil.",
+  "notif.testSent": "Test envoyé à {n} appareil(s).",
+  "error.notifications refused": "Notifications refusées : les autoriser dans les réglages de l'appareil.",
+  "error.push endpoint must be an https address": "Adresse de notification invalide."
 }

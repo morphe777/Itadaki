@@ -487,5 +487,20 @@
   "rate.comment": "A comment? (optional)",
   "rate.commentSaved": "Comment saved.",
   "error.no dish on this meal": "No dish on this meal.",
-  "error.this meal is not tracked": "This meal is outside tracking: it is not rated."
+  "error.this meal is not tracked": "This meal is outside tracking: it is not rated.",
+  "footer.reminder": "rating reminder at {hour}",
+  "footer.reminderFailed": "rating reminder failed",
+  "admin.notifications": "Notifications",
+  "admin.notificationsHelp": "Every morning, when a meal of yesterday is not rated, the iPhone gets a notification that opens « Rate ». On iPhone: open Itadaki in Safari, Share › « Add to Home Screen », then turn it on from the app added.",
+  "notif.hour": "Reminder hour",
+  "notif.hourHint": "Paris time. Empty: no reminder.",
+  "notif.devices": "Devices receiving notifications: {n}",
+  "notif.lastError": "Last send failed: {error}",
+  "notif.unsupported": "This browser cannot receive notifications. On iPhone: from the app added to the Home Screen (iOS 16.4 or later).",
+  "notif.enable": "Turn on for this device",
+  "notif.test": "Send a test",
+  "notif.enabled": "Notifications turned on for this device.",
+  "notif.testSent": "Test sent to {n} device(s).",
+  "error.notifications refused": "Notifications refused: allow them in the device settings.",
+  "error.push endpoint must be an https address": "Invalid notification address."
 }

@@ -263,3 +263,15 @@ class EngineRun(Base):
     step_started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class PushSubscription(Base):
+    """R-PUSH-01: a device that turned notifications on (Web Push subscription of its browser)."""
+
+    __tablename__ = "push_subscriptions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    endpoint: Mapped[str] = mapped_column(String(1000), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    origin: Mapped[str] = mapped_column(String(300))  # address of this Itadaki, VAPID « sub » claim
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

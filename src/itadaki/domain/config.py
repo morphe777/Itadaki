@@ -146,6 +146,8 @@ class AppConfig(BaseModel):
     shopping_categories: list[str] = Field(default_factory=lambda: list(DEFAULT_SHOPPING_CATEGORIES))
     habits: list[ListItem] = Field(default_factory=list)
     consumables: list[ListItem] = Field(default_factory=list)
+    # R-PUSH-01: hour of the morning rating reminder, Paris time (« 09:00 »); "" = no reminder.
+    rating_reminder: str = Field(default="09:00", pattern=r"^(([01]\d|2[0-3]):[0-5]\d)?$")
 
     @model_validator(mode="before")
     @classmethod

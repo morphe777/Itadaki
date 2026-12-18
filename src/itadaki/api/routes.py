@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from itadaki import __version__, photos, search, security, services, webpage
+from itadaki import __version__, photos, push, search, security, services, webpage
 from itadaki.api.access import enforce
 from itadaki.config import Settings
 from itadaki.domain.config import AppConfig
@@ -623,6 +623,55 @@ def rate_meal(week_id: int, slot_id: int, body: RatingIn, request: Request, db: 
     services.rate_slot(db, week, slot, body.rating, body.comment, _now(request))
     db.flush()
     return {"slot_id": slot.id, "rating": slot.rating, "comment": slot.rating_comment}
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=1000)
+    keys: dict[str, str]
+
+
+@router.get("/push/key")
+def push_key(db: Session = DB) -> dict[str, str]:
+    """R-PUSH-01: the public VAPID key, for the browser to subscribe."""
+    return {"public_key": push.public_key(db)}
+
+
+@router.post("/push/subscriptions")
+def push_subscribe(body: PushSubscriptionIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-PUSH-01: this device turns notifications on (its browser's Web Push subscription)."""
+    if not body.endpoint.startswith("https://"):
+        raise HTTPException(422, "push endpoint must be an https address")
+    p256dh, auth = body.keys.get("p256dh", ""), body.keys.get("auth", "")
+    if not p256dh or not auth:
+        raise HTTPException(422, "push subscription keys missing")
+    origin = request.headers.get("origin") or str(request.base_url)
+    push.subscribe(db, body.endpoint, p256dh, auth, origin)
+    return push_status(db)
+
+
+class PushEndpointIn(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=1000)
+
+
+@router.post("/push/unsubscribe")
+def push_unsubscribe(body: PushEndpointIn, db: Session = DB) -> dict[str, Any]:
+    push.unsubscribe(db, body.endpoint)
+    db.flush()
+    return push_status(db)
+
+
+@router.post("/push/test")
+def push_test(db: Session = DB) -> dict[str, Any]:
+    """Sends a test notification to every device."""
+    delivered, errors = push.send_all(db, "Itadaki", "Notifications OK", "/noter")
+    db.flush()
+    return {"delivered": delivered, "errors": errors, **push_status(db)}
+
+
+@router.get("/push/status")
+def push_status(db: Session = DB) -> dict[str, Any]:
+    """Devices with notifications on, and the state of the morning reminder (R-PUSH-01)."""
+    return {"devices": push.device_count(db), "reminder": push.state(db)}
 
 
 @router.get("/ratings/pending")
