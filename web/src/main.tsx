@@ -11,6 +11,7 @@ import { AuthPage } from './pages/Auth';
 import { RecipesPage } from './pages/Recipes';
 import { ShoppingPage } from './pages/Shopping';
 import { WeekPage } from './pages/Week';
+import 'flag-icons/css/flag-icons.min.css';
 import './styles.css';
 
 const rootRoute = createRootRoute({ component: Layout });

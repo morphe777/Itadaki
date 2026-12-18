@@ -20,6 +20,8 @@ class RecipeOut(BaseModel):
     steps: list[str]
     tags: list[str]
     equipment: list[str]
+    # R-COUNTRY-01: ISO 3166-1 alpha-2 code of the cuisine (« JP »), "" when none.
+    country: str = Field(default="", description="ISO 3166-1 alpha-2 code of the cuisine, e.g. JP; empty if none")
 
 
 class MenuItemOut(BaseModel):

@@ -34,6 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { Flag } from '@/components/Flag';
 import { Thumb } from '@/components/RecipePhoto';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState, GroupTitle } from '@/components/ui/card';
@@ -595,6 +596,7 @@ function DishChip({ proposal, placed = false }: { proposal: Proposal; placed?: b
       aria-label={t('week.dragDish', { dish: proposal.label })}
     >
       <GripVertical className="mt-0.5 size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+      <Flag code={proposal.country} className="mt-1" />
       <span className="break-words">{proposal.label}</span>
     </button>
   );

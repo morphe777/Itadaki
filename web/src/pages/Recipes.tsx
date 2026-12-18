@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { EquipmentPicker } from '@/components/Equipment';
+import { countryOptions, Flag } from '@/components/Flag';
 import { type PhotoChange, PhotoPicker, savePhoto, Thumb } from '@/components/RecipePhoto';
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState } from '@/components/ui/card';
@@ -116,6 +117,7 @@ function RecipeList() {
             render: (r) => (
               <span className="flex min-w-0 items-center gap-2">
                 <Thumb url={r.photo_url} className="size-8" />
+                <Flag code={r.country} />
                 <button
                   type="button"
                   className="truncate text-left font-medium group-hover/row:text-primary"
@@ -182,6 +184,7 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
   const [notes, setNotes] = useState(recipe?.notes ?? '');
   const [url, setUrl] = useState(recipe?.source_url ?? '');
   const [photo, setPhoto] = useState<PhotoChange>(null);
+  const [country, setCountry] = useState(recipe?.country ?? '');
   const [error, setError] = useState('');
   const done = () => {
     qc.invalidateQueries({ queryKey: ['recipes'] });
@@ -209,6 +212,7 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
           .filter(Boolean),
         notes,
         source_url: url,
+        country,
       };
       const saved = await (recipe
         ? api.put<Recipe>(`/recipes/${recipe.id}`, body)
@@ -259,6 +263,16 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('recipes.country')} hint={t('hint.country')}>
+            <Select value={country} onChange={(e) => setCountry(e.target.value)}>
+              <option value="">—</option>
+              {countryOptions(lang).map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <Field label={t('recipes.tagsHelp')}>
             <Input value={tags} onChange={(e) => setTags(e.target.value)} />
           </Field>

@@ -120,12 +120,13 @@ test('admin: the key of a provider just added can be pasted at once', async ({ p
   await expect(page.getByText('Enregistrée (…9876)').last()).toBeVisible();
 });
 
-test('recipes: a photo added in the recipe form shows in the list', async ({ page }) => {
+test('recipes: the photo and the country flag of a recipe show in the list', async ({ page }) => {
   await login(page);
   await page.getByRole('link', { name: 'Recettes', exact: true }).click();
   await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nom').first().fill('Tarte photo e2e');
+  await dialog.getByLabel('Pays').selectOption('JP');
   await dialog
     .locator('input[type="file"]')
     .setInputFiles(new URL('./fixtures/dish.png', import.meta.url).pathname);
@@ -133,6 +134,7 @@ test('recipes: a photo added in the recipe form shows in the list', async ({ pag
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   const row = page.getByRole('row', { name: /Tarte photo e2e/ });
   await expect(row.locator('img[src^="/api/photos/"]')).toBeVisible();
+  await expect(row.getByRole('img', { name: 'Japon' })).toBeVisible(); // R-COUNTRY-01: the flag
 });
 
 test('equipment: managed in Administration, ticked in a recipe', async ({ page }) => {

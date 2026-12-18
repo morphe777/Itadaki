@@ -205,6 +205,7 @@ class RecipeIn(BaseModel):
     status: Literal["validated", "to_test", "failed"] = "to_test"
     notes: str = ""
     source_url: str = ""
+    country: str = Field(default="", pattern=r"^([A-Z]{2})?$")  # R-COUNTRY-01: ISO code, "" = unknown
 
 
 @router.get("/recipes")

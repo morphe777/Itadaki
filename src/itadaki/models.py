@@ -79,6 +79,7 @@ class Recipe(Base):
     source_url: Mapped[str] = mapped_column(String(500), default="")
     origin: Mapped[str] = mapped_column(String(16), default="manual")  # manual | import | ai
     photo: Mapped[str] = mapped_column(String(64), default="")  # R-PHOTO-01: file name in <data_dir>/photos
+    country: Mapped[str] = mapped_column(String(2), default="")  # R-COUNTRY-01: ISO 3166-1 alpha-2, "" = unknown
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     ingredients: Mapped[list[RecipeIngredient]] = relationship(

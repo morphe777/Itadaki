@@ -9,6 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - Night theme; the theme follows the device (auto) or is set to day or night.
 - Log line for each call to an AI provider (duration, tokens).
 - Kitchen equipment list in Administration (add, remove, no duplicate); recipes and components tick their equipment in that list, written with the list spelling.
+- Country of a recipe, apart from its tags, with its flag next to the dish (recipe list, week); a tag naming a country becomes the country. Flags: flag-icons (MIT).
 - « Place » button: puts the selected dishes on the free meals, on the meal planned by the AI first, else on the first free meal.
 
 ### Changed

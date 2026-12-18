@@ -318,5 +318,7 @@
   "equipment.remove": "Remove “{name}”",
   "equipment.emptyList": "No equipment in the list. Add it in ",
   "equipment.missing": "Not in the Administration list: click to remove it from the recipe.",
-  "recipes.equipment": "Equipment"
+  "recipes.equipment": "Equipment",
+  "recipes.country": "Country",
+  "hint.country": "Country of the cuisine: its flag shows next to the dish. A tag naming a country (“Japanese”) becomes the country."
 }

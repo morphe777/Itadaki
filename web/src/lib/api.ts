@@ -58,6 +58,8 @@ export interface Recipe {
   origin: string;
   /** R-PHOTO-01: empty when the recipe has no photo. */
   photo_url: string;
+  /** R-COUNTRY-01: ISO 3166-1 alpha-2 code, empty when unknown. */
+  country: string;
   updated_at: string;
 }
 
@@ -112,6 +114,8 @@ export interface Proposal {
   draft: { name: string } | null;
   component_ids: number[];
   label: string;
+  /** R-COUNTRY-01: country of the recipe, empty when unknown. */
+  country: string;
   source: 'known' | 'plate' | 'new' | 'manual';
   bonus: boolean;
   status: 'proposed' | 'kept' | 'rejected';

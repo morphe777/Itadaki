@@ -22,5 +22,10 @@ export default defineConfig({
     },
   },
   publicDir: '../images',
-  build: { outDir: 'dist', emptyOutDir: true },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    // Flags (R-COUNTRY-01) stay separate files, loaded only when shown, instead of ~270 images inside the CSS.
+    assetsInlineLimit: (file) => (file.includes('flag-icons') ? false : undefined),
+  },
 });

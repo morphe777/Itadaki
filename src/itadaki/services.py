@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from itadaki import photos
-from itadaki.domain import equipment, shopping
+from itadaki.domain import country, equipment, shopping
 from itadaki.domain.config import AppConfig, Secrets, secret_hint
 from itadaki.domain.week import (
     SlotState,
@@ -118,6 +118,7 @@ def recipe_dict(r: Recipe) -> dict[str, Any]:
         "source_url": r.source_url,
         "origin": r.origin,
         "photo_url": photos.url_of(r.photo),
+        "country": r.country,
         "updated_at": r.updated_at,
     }
 
@@ -129,6 +130,8 @@ def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
             setattr(r, key, data[key])
     if data.get("equipment") is not None:
         r.equipment = equipment.spell(data["equipment"], catalog)
+    wanted = data["country"] if data.get("country") is not None else (r.country or "")
+    r.country, r.tags = country.split_country(wanted, r.tags or [])  # R-COUNTRY-01
     if r.status not in RECIPE_STATUSES:
         raise HTTPException(422, "unknown recipe status")
     if "ingredients" in data and data["ingredients"] is not None:
@@ -230,6 +233,14 @@ def slot_photo(db: Session, s: Slot) -> str:
     if recipe is None and s.fixed_recipe_id:
         recipe = db.get(Recipe, s.fixed_recipe_id)
     return photos.url_of(recipe.photo) if recipe is not None else ""
+
+
+def proposal_country(p: Proposal) -> str:
+    """R-COUNTRY-01: the country of the recipe, or of the discovery draft (its tags count too)."""
+    if p.recipe:
+        return p.recipe.country
+    draft = p.draft or {}
+    return country.split_country(str(draft.get("country") or ""), list(draft.get("tags") or []))[0]
 
 
 def proposal_label(db: Session, p: Proposal) -> str:
@@ -352,6 +363,7 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "draft": p.draft,
                 "component_ids": p.component_ids,
                 "label": proposal_label(db, p),
+                "country": proposal_country(p),
                 "source": p.source,
                 "bonus": p.bonus,
                 "status": p.status,

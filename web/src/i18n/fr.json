@@ -318,5 +318,7 @@
   "equipment.remove": "Retirer « {name} »",
   "equipment.emptyList": "Aucun équipement dans la liste. Ajoute-les dans l'",
   "equipment.missing": "Absent de la liste de l'Administration : clique pour le retirer de la recette.",
-  "recipes.equipment": "Équipements"
+  "recipes.equipment": "Équipements",
+  "recipes.country": "Pays",
+  "hint.country": "Le pays de la cuisine : son drapeau s'affiche à côté du plat. Un tag qui nomme un pays (« japonais ») devient le pays."
 }
