@@ -711,7 +711,8 @@ def update_shopping_item(db: Session, week: Week, item_id: int, data: dict[str, 
 
 
 def import_dataset(db: Session, data: dict[str, Any]) -> dict[str, int]:
-    """Add recipes, components and ideas (skipped when the name exists) and merge configuration fields."""
+    """R-IMPORT-01: add recipes, components and ideas (skipped when the name exists) and the settings still at their
+    default value; nothing already in the base is overwritten."""
     counts = {"recipes": 0, "components": 0, "ideas": 0}
     names = {shopping.normalize_name(n) for n in db.scalars(select(Recipe.name))}
     for rec in data.get("recipes", []):
@@ -736,8 +737,10 @@ def import_dataset(db: Session, data: dict[str, Any]) -> dict[str, int]:
         idea_names.add(shopping.normalize_name(idea["name"]))
         counts["ideas"] += 1
     if data.get("config"):
-        merged = {**get_config(db).model_dump(), **data["config"]}
-        save_config(db, AppConfig.model_validate(merged))
+        # R-IMPORT-01: a dataset completes, never overwrites: a setting is taken only while it has its default value.
+        current, default = get_config(db).model_dump(), AppConfig().model_dump()
+        taken = {k: v for k, v in data["config"].items() if k in current and current[k] == default[k]}
+        save_config(db, AppConfig.model_validate({**current, **taken}))
     db.flush()
     return counts
 
