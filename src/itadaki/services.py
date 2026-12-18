@@ -10,8 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from itadaki import photos
-from itadaki.domain import country, equipment, shopping
-from itadaki.domain.config import AppConfig, Secrets, secret_hint
+from itadaki.domain import country, equipment, shopping, timing
+from itadaki.domain.config import AppConfig, Secrets, secret_hint, slot_key
 from itadaki.domain.week import (
     SlotState,
     align_week_start,
@@ -122,6 +122,8 @@ def recipe_dict(r: Recipe) -> dict[str, Any]:
         "origin": r.origin,
         "photo_url": photos.url_of(r.photo),
         "country": r.country,
+        "prep_minutes": r.prep_minutes,
+        "cook_minutes": r.cook_minutes,
         "updated_at": r.updated_at,
     }
 
@@ -133,6 +135,9 @@ def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
             setattr(r, key, data[key])
     wanted_equipment = data["equipment"] if data.get("equipment") is not None else (r.equipment or [])
     r.equipment, r.tags = equipment.split_tags(wanted_equipment, r.tags or [], catalog)  # R-EQUIP-01/03
+    for key in ("prep_minutes", "cook_minutes"):  # R-TIME-01: None clears (unknown)
+        if key in data:
+            setattr(r, key, data[key])
     wanted = data["country"] if data.get("country") is not None else (r.country or "")
     r.country, r.tags = country.split_country(wanted, r.tags or [])  # R-COUNTRY-01
     if r.status not in RECIPE_STATUSES:
@@ -246,6 +251,19 @@ def proposal_country(p: Proposal) -> str:
     return country.split_country(str(draft.get("country") or ""), list(draft.get("tags") or []))[0]
 
 
+def proposal_minutes(p: Proposal) -> int | None:
+    """R-TIME-01: time of the dish (recipe or discovery draft); unknown for a composed plate."""
+    if p.recipe:
+        return timing.total_minutes(p.recipe.prep_minutes, p.recipe.cook_minutes)
+    draft = p.draft if p.kind == "recipe" and isinstance(p.draft, dict) else {}
+    return timing.total_minutes(draft.get("prep_minutes"), draft.get("cook_minutes"))
+
+
+def slot_max_minutes(cfg: AppConfig, s: Slot) -> int | None:
+    """R-PLACE-02: the maximum time the typical week allows for this meal."""
+    return cfg.typical(slot_key(s.day.weekday(), s.meal)).max_minutes
+
+
 def proposal_label(db: Session, p: Proposal) -> str:
     if p.kind == "recipe":
         if p.recipe:
@@ -285,13 +303,17 @@ def load_typical_week(week: Week, cfg: AppConfig, keep_by_hand: bool = False) ->
     week.slots = slots  # slots outside the new range are deleted; their dishes go back to « kept, to place »
 
 
-def place_selected(week: Week) -> int:
-    """R-PLACE-01: place every selected dish not placed yet: on the meal the engine planned for it when that meal
-    is free, else on the first free meal in time order. A free meal: covered, not fixed, nothing on it. Returns the
-    number of dishes placed."""
+def place_selected(week: Week, cfg: AppConfig) -> int:
+    """R-PLACE-01/02: place every selected dish not placed yet: on the meal the engine planned for it when that meal
+    is free and the dish fits its time, else on the first free meal, in time order, where it fits. The dishes left
+    for that second pass go longest first, so the short meals stay for the short dishes. A free meal: covered, not
+    fixed, nothing on it. A dish that fits nowhere stays to place. Returns the number of dishes placed."""
 
     def free(s: Slot) -> bool:
         return s.covered and not s.fixed and not s.proposal_id and not s.off_track
+
+    def fits(p: Proposal, s: Slot) -> bool:
+        return timing.fits(proposal_minutes(p), slot_max_minutes(cfg, s))
 
     placed_ids = {s.proposal_id for s in week.slots if s.proposal_id}
     waiting = [p for p in week.proposals if p.status == "kept" and p.id not in placed_ids]
@@ -301,17 +323,17 @@ def place_selected(week: Week) -> int:
     count = 0
     for p in waiting:
         planned = by_position.get(p.planned_position) if p.planned_position is not None else None
-        if planned is not None and free(planned):
+        if planned is not None and free(planned) and fits(p, planned):
             planned.proposal_id = p.id
             count += 1
         else:
             later.append(p)
+    later.sort(key=lambda p: -(proposal_minutes(p) or 0))
     for p in later:
-        slot = next((s for s in slots if free(s)), None)
-        if slot is None:
-            break
-        slot.proposal_id = p.id
-        count += 1
+        slot = next((s for s in slots if free(s) and fits(p, s)), None)
+        if slot is not None:
+            slot.proposal_id = p.id
+            count += 1
     return count
 
 
@@ -367,6 +389,7 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "component_ids": p.component_ids,
                 "label": proposal_label(db, p),
                 "country": proposal_country(p),
+                "minutes": proposal_minutes(p),
                 "source": p.source,
                 "bonus": p.bonus,
                 "status": p.status,

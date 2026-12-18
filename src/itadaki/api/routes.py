@@ -212,6 +212,8 @@ class RecipeIn(BaseModel):
     notes: str = ""
     source_url: str = ""
     country: str = Field(default="", pattern=r"^([A-Z]{2})?$")  # R-COUNTRY-01: ISO code, "" = unknown
+    prep_minutes: int | None = Field(default=None, ge=0, le=1440)  # R-TIME-01: None = unknown
+    cook_minutes: int | None = Field(default=None, ge=0, le=1440)
 
 
 @router.get("/recipes")
@@ -493,7 +495,7 @@ def patch_slot(week_id: int, slot_id: int, body: SlotPatch, db: Session = DB) ->
 def place_dishes(week_id: int, db: Session = DB) -> dict[str, Any]:
     """R-PLACE-01: place the selected dishes on the free meals (the meal planned by the engine first)."""
     week = services.load_week(db, week_id)
-    placed = services.place_selected(week)
+    placed = services.place_selected(week, services.get_config(db))
     db.flush()
     return {**services.week_dict(db, week), "placed_now": placed}
 

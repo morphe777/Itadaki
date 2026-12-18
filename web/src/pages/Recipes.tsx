@@ -64,6 +64,12 @@ export function RecipesPage() {
   );
 }
 
+/** R-TIME-01: preparation + cooking, counting only what is known; null when both are unknown. */
+const totalMinutes = (r: Recipe) =>
+  r.prep_minutes === null && r.cook_minutes === null ? null : (r.prep_minutes ?? 0) + (r.cook_minutes ?? 0);
+const minutesText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
+const minutesValue = (s: string) => (s.trim() === '' ? null : Math.round(Number(s)));
+
 const STATUS_TONE = { validated: 'success', to_test: 'primary', failed: 'danger' } as const;
 
 /** R-SEARCH-03: opens the item a search result points to, then forgets it (a reload does not reopen it). */
@@ -181,6 +187,25 @@ function RecipeList({ openId }: { openId?: number }) {
             render: (r) => <span className="block truncate text-muted">{r.equipment.join(', ')}</span>,
           },
           {
+            key: 'time',
+            label: t('recipes.time'),
+            value: (r) => totalMinutes(r) ?? -1,
+            className: 'w-24 text-right tabular',
+            render: (r) =>
+              totalMinutes(r) === null ? (
+                <span className="text-subtle">—</span>
+              ) : (
+                <span
+                  title={t('recipes.timeDetail', {
+                    prep: r.prep_minutes ?? '?',
+                    cook: r.cook_minutes ?? '?',
+                  })}
+                >
+                  {t('recipes.minutes', { n: totalMinutes(r) ?? 0 })}
+                </span>
+              ),
+          },
+          {
             key: 'servings',
             label: t('recipes.servings'),
             value: (r) => r.base_servings,
@@ -221,6 +246,8 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
   const [url, setUrl] = useState(recipe?.source_url ?? '');
   const [photo, setPhoto] = useState<PhotoChange>(null);
   const [country, setCountry] = useState(recipe?.country ?? '');
+  const [prep, setPrep] = useState(minutesText(recipe?.prep_minutes));
+  const [cook, setCook] = useState(minutesText(recipe?.cook_minutes));
   const [error, setError] = useState('');
   const done = () => {
     qc.invalidateQueries({ queryKey: ['recipes'] });
@@ -249,6 +276,8 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
         notes,
         source_url: url,
         country,
+        prep_minutes: minutesValue(prep),
+        cook_minutes: minutesValue(cook),
       };
       const saved = await (recipe
         ? api.put<Recipe>(`/recipes/${recipe.id}`, body)
@@ -298,7 +327,7 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
             </Select>
           </Field>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-[1fr_160px_160px]">
           <Field label={t('recipes.country')} hint={t('hint.country')}>
             <Select value={country} onChange={(e) => setCountry(e.target.value)}>
               <option value="">—</option>
@@ -309,10 +338,16 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
               ))}
             </Select>
           </Field>
-          <Field label={t('recipes.tagsHelp')}>
+          <Field label={t('recipes.prepMinutes')} hint={t('hint.minutes')}>
+            <Input type="number" min={0} max={1440} value={prep} onChange={(e) => setPrep(e.target.value)} />
+          </Field>
+          <Field label={t('recipes.cookMinutes')} hint={t('hint.minutes')}>
+            <Input type="number" min={0} max={1440} value={cook} onChange={(e) => setCook(e.target.value)} />
+          </Field>
+          <Field label={t('recipes.tagsHelp')} className="sm:col-span-3">
             <Input value={tags} onChange={(e) => setTags(e.target.value)} />
           </Field>
-          <GroupField label={t('recipes.equipment')} className="sm:col-span-2">
+          <GroupField label={t('recipes.equipment')} className="sm:col-span-3">
             <EquipmentPicker catalog={catalog} value={equipment} onChange={setEquipment} />
           </GroupField>
         </div>

@@ -127,6 +127,8 @@ test('recipes: the photo and the country flag of a recipe show in the list', asy
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nom').first().fill('Tarte photo e2e');
   await dialog.getByLabel('Pays', { exact: true }).selectOption('JP');
+  await dialog.getByLabel('Préparation (min)').fill('10');
+  await dialog.getByLabel('Cuisson (min)').fill('25');
   await dialog
     .locator('input[type="file"]')
     .setInputFiles(new URL('./fixtures/dish.png', import.meta.url).pathname);
@@ -135,6 +137,7 @@ test('recipes: the photo and the country flag of a recipe show in the list', asy
   const row = page.getByRole('row', { name: /Tarte photo e2e/ });
   await expect(row.locator('img[src^="/api/photos/"]')).toBeVisible();
   await expect(row.getByRole('img', { name: 'Japon' })).toBeVisible(); // R-COUNTRY-01: the flag
+  await expect(row.getByText('35 min')).toBeVisible(); // R-TIME-01: preparation + cooking
 });
 
 test('equipment: managed in Administration, ticked in a recipe', async ({ page }) => {

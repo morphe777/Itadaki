@@ -139,7 +139,7 @@
   "admin.weekStartDay": "Week starts on",
   "admin.weekStartMeal": "First meal",
   "admin.typicalWeek": "Typical week",
-  "admin.typicalWeekHelp": "Slots covered by default and fixed meals. The current and coming weeks follow these values, except the meals you changed by hand in the week.",
+  "admin.typicalWeekHelp": "Meals covered by default, fixed meals and the most time for a dish (preparation + cooking): « Place » and the AI only put a dish where it fits. The current and coming weeks follow these values, except the meals you changed by hand in the week.",
   "admin.fixedMeal": "Fixed meal",
   "admin.people": "Guests",
   "admin.peopleHelp": "Each person, what they dislike, and the meals they eat at home. Default guests of a slot = people present.",
@@ -334,5 +334,13 @@
   "search.group.weeks": "Weeks",
   "search.group.shopping": "Shopping",
   "print.title": "Menu of the week",
-  "print.range": "{from} to {to}"
+  "print.range": "{from} to {to}",
+  "recipes.prepMinutes": "Preparation (min)",
+  "recipes.cookMinutes": "Cooking (min)",
+  "recipes.time": "Time",
+  "recipes.minutes": "{n} min",
+  "recipes.timeDetail": "Preparation {prep} min + cooking {cook} min",
+  "hint.minutes": "In minutes. Empty = unknown. Used to place the dish on a meal where it fits (max time of the typical week).",
+  "admin.maxMinutes": "Max time (min)",
+  "hint.maxMinutes": "Most time (preparation + cooking) for a dish on this meal. Empty = no limit."
 }

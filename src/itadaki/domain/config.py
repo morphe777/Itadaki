@@ -54,6 +54,7 @@ class TypicalSlot(BaseModel):
     covered: bool = True
     fixed: str = ""  # fixed meal, free text (« Raviolis »)
     fixed_recipe_id: int | None = None  # optional link: its ingredients then go to the shopping list
+    max_minutes: int | None = Field(default=None, ge=1, le=1440)  # R-PLACE-02: preparation + cooking; None = no limit
 
 
 AiKind = Literal["anthropic", "openai", "openrouter", "openai_compatible"]

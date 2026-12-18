@@ -22,6 +22,9 @@ class RecipeOut(BaseModel):
     equipment: list[str]
     # R-COUNTRY-01: ISO 3166-1 alpha-2 code of the cuisine (« JP »), "" when none.
     country: str = Field(default="", description="ISO 3166-1 alpha-2 code of the cuisine, e.g. JP; empty if none")
+    # R-TIME-01
+    prep_minutes: int | None = Field(default=None, ge=0, le=1440, description="preparation time in minutes")
+    cook_minutes: int | None = Field(default=None, ge=0, le=1440, description="cooking time in minutes")
 
 
 class MenuItemOut(BaseModel):

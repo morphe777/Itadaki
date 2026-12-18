@@ -14,8 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from itadaki.config import Settings
+from itadaki.domain import timing
 from itadaki.domain.checker import CheckContext
-from itadaki.domain.config import AiProvider, AppConfig, Secrets
+from itadaki.domain.config import AiProvider, AppConfig, Secrets, slot_key
 from itadaki.domain.week import slot_guests
 from itadaki.engine import websearch
 from itadaki.engine.graph import EngineInput, run_engine
@@ -139,6 +140,7 @@ def build_input(
             "status": r.status,
             "equipment": r.equipment,
             "ingredients": [i.name for i in r.ingredients],
+            "minutes": timing.total_minutes(r.prep_minutes, r.cook_minutes),  # R-TIME-01: null = unknown
         }
         for r in recipes
     }
@@ -166,6 +168,7 @@ def build_input(
                 "meal": s.meal,
                 "guests": slot_guests(cfg, s.day, s.meal, s.guests),
                 "event": s.event,
+                "max_minutes": cfg.typical(slot_key(s.day.weekday(), s.meal)).max_minutes,  # R-PLACE-02
             }
             for s in week.slots
             if s.covered and not s.fixed

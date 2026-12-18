@@ -269,7 +269,7 @@ function TypicalWeek({ draft, set }: SectionProps) {
               <th className="w-28 py-1" />
               {MEALS.map((m) => (
                 <th key={m} className="py-1 text-2xs font-semibold tracking-[0.08em] uppercase">
-                  {t(`meal.${m}`)} · {t('admin.fixedMeal')}
+                  {t(`meal.${m}`)} · {t('admin.fixedMeal')} · {t('admin.maxMinutes')}
                 </th>
               ))}
             </tr>
@@ -290,12 +290,31 @@ function TypicalWeek({ draft, set }: SectionProps) {
                           onChange={(e) => update(slot.key, { covered: e.target.checked })}
                         />
                         <Input
-                          className={compactField}
+                          className={cn(compactField, 'min-w-0')}
                           aria-label={`${t(`day.${d}`)} ${t(`meal.${m}`)} : ${t('admin.fixedMeal')}`}
                           placeholder="—"
                           value={slot.fixed}
                           disabled={!slot.covered}
                           onChange={(e) => update(slot.key, { fixed: e.target.value })}
+                        />
+                        <Input
+                          type="number"
+                          min={1}
+                          max={1440}
+                          className={cn(compactField, 'w-16 shrink-0 px-2')}
+                          aria-label={`${t(`day.${d}`)} ${t(`meal.${m}`)} : ${t('admin.maxMinutes')}`}
+                          title={t('hint.maxMinutes')}
+                          placeholder="∞"
+                          value={slot.max_minutes ?? ''}
+                          disabled={!slot.covered || !!slot.fixed}
+                          onChange={(e) =>
+                            update(slot.key, {
+                              max_minutes:
+                                e.target.value === ''
+                                  ? null
+                                  : Math.max(1, Math.round(Number(e.target.value))),
+                            })
+                          }
                         />
                       </div>
                     </td>

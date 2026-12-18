@@ -139,7 +139,7 @@
   "admin.weekStartDay": "Début de semaine",
   "admin.weekStartMeal": "Premier repas",
   "admin.typicalWeek": "Semaine type",
-  "admin.typicalWeekHelp": "Créneaux couverts par défaut et repas fixes. La semaine en cours et les suivantes suivent ces valeurs, sauf les repas que tu as modifiés à la main dans la semaine.",
+  "admin.typicalWeekHelp": "Créneaux couverts par défaut, repas fixes et temps max d'un plat (préparation + cuisson) : « Placer » et l'IA ne mettent un plat que là où il tient. La semaine en cours et les suivantes suivent ces valeurs, sauf les repas que tu as modifiés à la main dans la semaine.",
   "admin.fixedMeal": "Repas fixe",
   "admin.people": "Convives",
   "admin.peopleHelp": "Chaque personne, ce qu'elle n'aime pas, et ses repas à la maison. Le nombre de convives par défaut d'un créneau = les personnes présentes.",
@@ -334,5 +334,13 @@
   "search.group.weeks": "Semaines",
   "search.group.shopping": "Courses",
   "print.title": "Menu de la semaine",
-  "print.range": "du {from} au {to}"
+  "print.range": "du {from} au {to}",
+  "recipes.prepMinutes": "Préparation (min)",
+  "recipes.cookMinutes": "Cuisson (min)",
+  "recipes.time": "Temps",
+  "recipes.minutes": "{n} min",
+  "recipes.timeDetail": "Préparation {prep} min + cuisson {cook} min",
+  "hint.minutes": "En minutes. Vide = inconnu. Sert à placer le plat sur un repas où il tient (temps max de la semaine type).",
+  "admin.maxMinutes": "Temps max (min)",
+  "hint.maxMinutes": "Temps max (préparation + cuisson) d'un plat sur ce repas. Vide = pas de limite."
 }

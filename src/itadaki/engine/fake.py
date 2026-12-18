@@ -44,6 +44,8 @@ class FakeLLM:
             steps=["Cuire le riz.", "Assaisonner et servir."],
             tags=["japonais", "rapide"],
             equipment=[],
+            prep_minutes=10,
+            cook_minutes=15,
         )
 
     def _menu(self, payload: dict[str, Any]) -> MenuOut:

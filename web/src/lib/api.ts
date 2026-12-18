@@ -60,6 +60,9 @@ export interface Recipe {
   photo_url: string;
   /** R-COUNTRY-01: ISO 3166-1 alpha-2 code, empty when unknown. */
   country: string;
+  /** R-TIME-01: minutes, null when unknown. */
+  prep_minutes: number | null;
+  cook_minutes: number | null;
   updated_at: string;
 }
 
@@ -116,6 +119,8 @@ export interface Proposal {
   label: string;
   /** R-COUNTRY-01: country of the recipe, empty when unknown. */
   country: string;
+  /** R-TIME-01: preparation + cooking, null when unknown. */
+  minutes: number | null;
   source: 'known' | 'plate' | 'new' | 'manual';
   bonus: boolean;
   status: 'proposed' | 'kept' | 'rejected';
@@ -175,6 +180,8 @@ export interface TypicalSlot {
   covered: boolean;
   fixed: string;
   fixed_recipe_id: number | null;
+  /** R-PLACE-02: most minutes (preparation + cooking) for this meal, null = no limit. */
+  max_minutes: number | null;
 }
 
 export interface ListItem {

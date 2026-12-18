@@ -16,12 +16,15 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "une sauce facultative, pris dans components) et `new_count` nouvelles recettes à tester "
         "(kind=new, cuisine du monde, Japon en tête puis Corée), écrites en entier : ingrédients avec "
         "quantités pour base_servings personnes, étapes courtes et claires, tags (ni pays ni équipement), équipements, "
-        "pays de la cuisine (country, code ISO à 2 lettres : JP, KR…).\n"
+        "pays de la cuisine (country, code ISO à 2 lettres : JP, KR…), temps de préparation et de cuisson en minutes "
+        "(prep_minutes, cook_minutes).\n"
         "- Jamais un ingrédient exclu, jamais un équipement absent, pas de doublon dans la semaine, "
         "rien qui figure déjà dans already_planned.\n"
         "- Plats simples, variés, équilibrés, de saison. Tiens compte de chaque remarque.\n"
         "- reason : une phrase courte, en français, qui dit pourquoi ce plat.\n"
         "- slot : la position (slots[].position) du créneau où tu prévois ce plat, un plat par créneau ; "
+        "le temps du plat (minutes d'un candidat, ou préparation + cuisson) ne dépasse jamais max_minutes du "
+        "créneau (null = pas de limite) ; "
         "null pour les plats de réserve."
     ),
     "nutritionist": (

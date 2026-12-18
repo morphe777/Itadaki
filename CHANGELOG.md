@@ -12,6 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - Country of a recipe, apart from its tags, with its flag next to the dish (recipe list, week); a tag naming a country becomes the country. Flags: flag-icons (MIT).
 - Search everywhere with Cmd+K (Ctrl+K) or the magnifier of the top bar: recipes, components, ideas, weeks and shopping lists, one block per domain; arrows, Enter and Escape.
 - « Equipment » column in the recipe and component lists; a tag naming an item of the equipment list becomes equipment (existing tags moved). Search finds recipes by their equipment.
+- Preparation and cooking times of a recipe (form, « Time » column; the AI gives them for its discoveries). Each meal of the typical week may have a maximum time: « Place » and the AI only put a dish where preparation + cooking fits.
 - « Place » button: puts the selected dishes on the free meals, on the meal planned by the AI first, else on the first free meal.
 
 ### Changed
