@@ -1,0 +1,59 @@
+# Itadaki
+
+Plans the family's weekly menu with an AI menu engine, then builds the shopping list.
+
+## Features
+- Week of 14 meal slots, prefilled from a typical week; dishes placed by drag and drop (mouse or finger).
+- Menu engine (LangGraph + Claude): a generator, then a constraint checker, an AI nutritionist and an AI red team, looped a bounded number of times.
+- Shopping list computed from the placed meals, scaled to the number of guests, grouped by store category.
+- Recipes, dish ideas and plate components; French or English interface.
+- REST API (`/api`) and a read-only MCP server (`/mcp`, Bearer token created in Administration).
+
+## Stack
+| Part | Tools |
+|---|---|
+| Back | Python 3.12, FastAPI, SQLAlchemy + Alembic (SQLite), LangGraph, Anthropic SDK, MCP SDK |
+| Front | React, Vite, TypeScript, TanStack Router and Query, Tailwind CSS, dnd-kit |
+| Checks | Ruff, mypy, pytest, Biome, Playwright |
+
+## Development
+```sh
+uv sync
+cd web && pnpm install && pnpm build && cd ..
+# API on port 4540, fake LLM (no API key needed), data in ./data/dev
+ITADAKI_DATA_DIR=data/dev ITADAKI_SECURE_COOKIES=false ITADAKI_FAKE_LLM=true ITADAKI_WEB_DIR=web/dist \
+  uv run itadaki serve --host 127.0.0.1 --port 4540
+# Front with hot reload on port 4541 (proxies /api and /mcp to 4540)
+cd web && pnpm dev
+```
+First launch: the one-time code to create the password is written in the server logs.
+
+Import a dataset (recipes, ideas, components, settings) from a JSON file: `uv run itadaki import file.json`.
+
+## Checks
+```sh
+uv run ruff check src tests && uv run ruff format --check src tests && uv run mypy && uv run pytest
+cd web && pnpm lint && pnpm typecheck && pnpm build && pnpm test:e2e
+```
+
+## Configuration
+Everything is set in the app, page « Administration »: typical week and number of meals per week, guests, engine,
+internet search (Claude, Tavily or a SearXNG instance with the JSON format enabled), and the API keys of external
+services (Claude, Tavily). Keys are stored in the database, never shown back, never readable with an API token.
+
+Environment variables (prefix `ITADAKI_`), for the process only:
+
+| Variable | Use |
+|---|---|
+| `ITADAKI_DATA_DIR` | Data folder (default `/data`) |
+| `ITADAKI_SECURE_COOKIES` | `true` behind HTTPS, `false` for plain HTTP |
+
+## Deployment
+Image `morphe777/itadaki` on Docker Hub (tags `X.Y.Z` and `latest`), runs as UID:GID `1000:1000`, data in `/data`.
+Example stack: [`install/docker-compose.yml`](install/docker-compose.yml) and [`install/.env.example`](install/.env.example).
+```sh
+docker compose pull && docker compose up -d
+```
+
+## License
+MIT
