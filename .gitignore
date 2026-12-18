@@ -1,0 +1,37 @@
+# Real data, secrets, personal files: never in Git (public repository)
+data/
+*.db
+*.db-*
+.env
+.env.*
+!.env.example
+
+# Local follow-up files and audits
+.suivi/
+docs/audit/
+
+# Personal Claude Code settings and dev skill
+.claude/settings.local.json
+.claude/skills/
+
+# Build and dependencies (adjust to the stack)
+node_modules/
+dist/
+.venv/
+__pycache__/
+target/
+coverage/
+
+# AI working files (never in Git)
+CLAUDE.md
+docs/
+.claude/
+
+# Python / tooling caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage*
+web/test-results/
+web/playwright-report/
+src/itadaki/static/

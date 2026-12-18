@@ -1,0 +1,17 @@
+.git
+.venv
+.suivi
+.claude
+CLAUDE.md
+docs
+data
+**/node_modules
+**/__pycache__
+.mypy_cache
+.ruff_cache
+.pytest_cache
+web/dist
+web/test-results
+web/playwright-report
+.env
+.env.*
