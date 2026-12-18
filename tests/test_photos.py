@@ -91,7 +91,7 @@ def test_R_PHOTO_01_photo_needs_the_right_access(client):
 
 @pytest.mark.parametrize(
     "address",
-    ["127.0.0.1", "10.1.2.3", "192.168.1.20", "172.16.0.5", "169.254.169.254", "::1", "fd00::1", "0.0.0.0"],
+    ["127.0.0.1", "10.1.2.3", "192.168.77.77", "172.16.0.5", "169.254.169.254", "::1", "fd00::1", "0.0.0.0"],
 )
 def test_R_PHOTO_02_never_downloads_from_this_machine_or_the_local_network(client, monkeypatch, address):
     monkeypatch.setattr(socket, "getaddrinfo", lambda host, port: [(0, 0, 0, "", (address, 0))])
