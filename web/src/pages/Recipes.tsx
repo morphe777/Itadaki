@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { BookOpen, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EquipmentPicker } from '@/components/Equipment';
 import { countryOptions, Flag } from '@/components/Flag';
 import { type PhotoChange, PhotoPicker, savePhoto, Thumb } from '@/components/RecipePhoto';
@@ -290,14 +290,18 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
     onError: (e: Error) => setError(errorText(lang, e)),
   });
   const remove = useMutation({ mutationFn: () => api.del(`/recipes/${recipe?.id}`), onSuccess: done });
+  // A click outside the window saves and closes, like « Save » (choice of Mehdi); an invalid form stays open.
+  const form = useRef<HTMLFormElement>(null);
   return (
     <Dialog
       open
       onClose={onClose}
       title={recipe ? recipe.name : t('recipes.new')}
       className="w-[min(820px,calc(100vw-32px))]"
+      onOutside={() => !save.isPending && form.current?.requestSubmit()}
     >
       <form
+        ref={form}
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
@@ -633,9 +637,16 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
     mutationFn: () => api.del(`/components/${component?.id}`),
     onSuccess: onClose,
   });
+  const form = useRef<HTMLFormElement>(null); // click outside = save and close
   return (
-    <Dialog open onClose={onClose} title={component ? component.name : t('components.new')}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={component ? component.name : t('components.new')}
+      onOutside={() => !save.isPending && form.current?.requestSubmit()}
+    >
       <form
+        ref={form}
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();

@@ -4,7 +4,8 @@ import { useT } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
 
-/** Native modal dialog: Escape closes it, focus stays inside. */
+/** Native modal dialog: Escape closes it, focus stays inside. onOutside: called on a click outside the box (pressed
+ * and released outside, so a text selection that ends outside does not count). */
 export function Dialog({
   open,
   onClose,
@@ -12,6 +13,7 @@ export function Dialog({
   children,
   footer,
   className,
+  onOutside,
 }: {
   open: boolean;
   onClose: () => void;
@@ -19,6 +21,7 @@ export function Dialog({
   children: React.ReactNode;
   footer?: React.ReactNode;
   className?: string;
+  onOutside?: () => void;
 }) {
   const t = useT();
   const ref = useRef<HTMLDialogElement>(null);
@@ -29,6 +32,28 @@ export function Dialog({
     if (!open && d.open) d.close();
   }, [open]);
   const titleId = useId();
+  const outside = useRef(onOutside);
+  outside.current = onOutside;
+  useEffect(() => {
+    // The backdrop belongs to the <dialog> itself: a press there has the dialog as target, a press in the box has one
+    // of its children. Pointer only: from the keyboard, Escape closes.
+    const d = ref.current;
+    if (!d) return;
+    let pressedOutside = false;
+    const down = (e: PointerEvent) => {
+      pressedOutside = e.target === d;
+    };
+    const click = (e: MouseEvent) => {
+      if (outside.current && pressedOutside && e.target === d) outside.current();
+      pressedOutside = false;
+    };
+    d.addEventListener('pointerdown', down);
+    d.addEventListener('click', click);
+    return () => {
+      d.removeEventListener('pointerdown', down);
+      d.removeEventListener('click', click);
+    };
+  }, []);
   return (
     <dialog
       aria-labelledby={titleId}

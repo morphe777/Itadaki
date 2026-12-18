@@ -177,3 +177,14 @@ test('search everywhere: Cmd+K finds a recipe and opens it', async ({ page }) =>
   await expect(page).toHaveURL(/\/recettes/);
   await expect(page.getByRole('dialog', { name: 'Tarte photo e2e' })).toBeVisible();
 });
+
+test('recipes: a click outside the recipe window saves and closes it', async ({ page }) => {
+  await login(page);
+  await page.getByRole('navigation').getByRole('link', { name: 'Recettes', exact: true }).click();
+  await page.getByRole('button', { name: 'Tarte photo e2e' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Tarte photo e2e' });
+  await dialog.getByLabel('Cuisson (min)').fill('50');
+  await page.mouse.click(10, 450); // on the backdrop
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('row', { name: /Tarte photo e2e/ }).getByText('60 min')).toBeVisible();
+});
