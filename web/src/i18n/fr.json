@@ -479,5 +479,13 @@
   "cook.timers": "Minuteurs",
   "cook.minutes": "{n} min",
   "cook.startTimer": "Minuteur {n} min",
-  "cook.open": "Mode cuisine"
+  "cook.open": "Mode cuisine",
+  "nav.rate": "Noter",
+  "rate.title": "Noter les repas",
+  "rate.none": "Aucun repas à noter : tout est noté.",
+  "rate.done": "« {dish} » : {rating}.",
+  "rate.comment": "Un commentaire ? (facultatif)",
+  "rate.commentSaved": "Commentaire enregistré.",
+  "error.no dish on this meal": "Aucun plat sur ce repas.",
+  "error.this meal is not tracked": "Ce repas est hors suivi : il ne se note pas."
 }

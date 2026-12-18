@@ -608,6 +608,29 @@ def slot_kitchen(
     return services.kitchen_dict(recipe, comps, guests or slot_guests(cfg, slot.day, slot.meal, slot.guests))
 
 
+class RatingIn(BaseModel):
+    rating: Literal["", "failed", "good", "again"]  # R-RATE-01; "" clears it
+    comment: str = Field(default="", max_length=2000)
+
+
+@router.put("/weeks/{week_id}/slots/{slot_id}/rating")
+def rate_meal(week_id: int, slot_id: int, body: RatingIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-RATE-01: the rating of a meal (the whole meal, not per person), with an optional comment."""
+    week = services.load_week(db, week_id)
+    slot = next((s for s in week.slots if s.id == slot_id), None)
+    if slot is None:
+        raise services.not_found("slot")
+    services.rate_slot(db, week, slot, body.rating, body.comment, _now(request))
+    db.flush()
+    return {"slot_id": slot.id, "rating": slot.rating, "comment": slot.rating_comment}
+
+
+@router.get("/ratings/pending")
+def pending_ratings(request: Request, db: Session = DB) -> list[dict[str, Any]]:
+    """R-RATE-01: past meals of the last 7 days (today excluded) with a dish and no rating, most recent first."""
+    return services.pending_ratings(db, today_paris(_now(request)))
+
+
 @router.post("/weeks/{week_id}/place")
 def place_dishes(week_id: int, db: Session = DB) -> dict[str, Any]:
     """R-PLACE-01: place the selected dishes on the free meals (the meal planned by the engine first)."""

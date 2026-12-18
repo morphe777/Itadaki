@@ -47,6 +47,8 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("GET", "/api/recipes/{recipe_id}/versions"): "read",
     ("GET", "/api/recipes/{recipe_id}/kitchen"): "read",
     ("GET", "/api/weeks/{week_id}/slots/{slot_id}/kitchen"): "read",
+    ("PUT", "/api/weeks/{week_id}/slots/{slot_id}/rating"): "write",
+    ("GET", "/api/ratings/pending"): "read",
     ("POST", "/api/recipes/{recipe_id}/versions"): "write",
     ("PUT", "/api/recipes/{recipe_id}/versions/{version_id}"): "write",
     ("DELETE", "/api/recipes/{recipe_id}/versions/{version_id}"): "write",

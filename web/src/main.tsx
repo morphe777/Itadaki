@@ -10,6 +10,7 @@ import { ApiError, api, type Meta } from './lib/api';
 import { AdminPage } from './pages/Admin';
 import { AuthPage } from './pages/Auth';
 import { KitchenPage, type KitchenSearch } from './pages/Kitchen';
+import { RatePage } from './pages/Rate';
 import { RecipesPage } from './pages/Recipes';
 import { ShoppingPage } from './pages/Shopping';
 import { WeekPage } from './pages/Week';
@@ -56,6 +57,7 @@ const kitchenRoute = createRoute({
   }),
   component: KitchenPage,
 });
+const rateRoute = createRoute({ getParentRoute: () => rootRoute, path: '/noter', component: RatePage });
 const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/administration',
@@ -63,7 +65,14 @@ const adminRoute = createRoute({
 });
 
 const router = createRouter({
-  routeTree: rootRoute.addChildren([weekRoute, shoppingRoute, recipesRoute, kitchenRoute, adminRoute]),
+  routeTree: rootRoute.addChildren([
+    weekRoute,
+    shoppingRoute,
+    recipesRoute,
+    kitchenRoute,
+    rateRoute,
+    adminRoute,
+  ]),
 });
 
 declare module '@tanstack/react-router' {

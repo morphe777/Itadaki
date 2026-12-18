@@ -26,6 +26,7 @@ class CheckContext:
     used_labels: list[str] = field(default_factory=list)  # fixed meals and dishes already kept or placed
     used_recipe_ids: list[int] = field(default_factory=list)
     expected_count: int = 0
+    failed_plates: list[tuple[int, ...]] = field(default_factory=list)  # R-RATE-01: combinations rated Failed
 
 
 MESSAGES = {
@@ -79,7 +80,8 @@ def check(dishes: list[Dish], ctx: CheckContext, language: str = "fr") -> list[s
         if d.plate_key:
             seen_plates.add(d.plate_key)
         # R-CHK-04: a failed recipe is never proposed again.
-        if d.status == "failed":
+        # R-RATE-01: a composed plate rated Failed is never proposed again either.
+        if d.status == "failed" or (bool(d.plate_key) and d.plate_key in ctx.failed_plates):
             remarks.append(msg["failed"].format(dish=d.label))
 
     # R-CHK-05: exact number of dishes.

@@ -82,6 +82,7 @@ class Recipe(Base):
     country: Mapped[str] = mapped_column(String(2), default="")  # R-COUNTRY-01: ISO 3166-1 alpha-2, "" = unknown
     prep_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)  # R-TIME-01: None = unknown
     cook_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_rating: Mapped[str] = mapped_column(String(8), default="")  # R-RATE-01: rating of the last meal served
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     ingredients: Mapped[list[RecipeIngredient]] = relationship(
@@ -204,6 +205,10 @@ class Slot(Base):
     off_track: Mapped[str] = mapped_column(String(200), default="")  # meal outside tracking, free text
     # R-WEEK-06: covered or fixed meal changed by hand in the week; until then the slot follows the typical week.
     by_hand: Mapped[bool] = mapped_column(default=False)
+    # R-RATE-01: rating of the meal ("" | failed | good | again), optional comment.
+    rating: Mapped[str] = mapped_column(String(8), default="")
+    rating_comment: Mapped[str] = mapped_column(Text, default="")
+    rated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     week: Mapped[Week] = relationship(back_populates="slots")
 
 

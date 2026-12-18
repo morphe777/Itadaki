@@ -9,6 +9,7 @@ import {
   Search,
   Settings,
   ShoppingBasket,
+  Star,
   Sun,
   SunMoon,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import { useEffect, useState } from 'react';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { usePendingRatings } from '@/pages/Rate';
 import { Footer } from './Footer';
 import { SearchPalette } from './SearchPalette';
 import { Button } from './ui/button';
@@ -25,6 +27,7 @@ const NAV = [
   { to: '/courses', key: 'nav.shopping', icon: ShoppingBasket },
   { to: '/recettes', key: 'nav.recipes', icon: BookOpen },
   { to: '/cuisine', key: 'nav.kitchen', icon: CookingPot },
+  { to: '/noter', key: 'nav.rate', icon: Star },
   { to: '/administration', key: 'nav.admin', icon: Settings },
 ] as const;
 
@@ -32,6 +35,7 @@ export function Layout() {
   const t = useT();
   const qc = useQueryClient();
   const [searching, setSearching] = useState(false);
+  const toRate = usePendingRatings().data?.length ?? 0; // R-RATE-01: meals waiting for their rating
   useEffect(() => {
     // R-SEARCH-03: Cmd+K (Ctrl+K elsewhere) opens or closes the search, from any page.
     const onKey = (e: KeyboardEvent) => {
@@ -72,6 +76,14 @@ export function Layout() {
                     <n.icon className={cn('size-4', isActive && 'text-primary')} aria-hidden="true" />
                     {/* The highlighter marks the active tab (charte: titles and active tab only). */}
                     <span className={cn('max-md:sr-only', isActive && 'highlight')}>{t(n.key)}</span>
+                    {n.to === '/noter' && toRate > 0 && (
+                      <span
+                        className="rounded-full bg-primary px-1.5 text-2xs font-semibold text-primary-foreground tabular"
+                        data-testid="to-rate"
+                      >
+                        {toRate}
+                      </span>
+                    )}
                   </>
                 )}
               </Link>

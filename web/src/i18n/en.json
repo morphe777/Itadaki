@@ -479,5 +479,13 @@
   "cook.timers": "Timers",
   "cook.minutes": "{n} min",
   "cook.startTimer": "Timer {n} min",
-  "cook.open": "Kitchen mode"
+  "cook.open": "Kitchen mode",
+  "nav.rate": "Rate",
+  "rate.title": "Rate the meals",
+  "rate.none": "No meal to rate: everything is rated.",
+  "rate.done": "“{dish}”: {rating}.",
+  "rate.comment": "A comment? (optional)",
+  "rate.commentSaved": "Comment saved.",
+  "error.no dish on this meal": "No dish on this meal.",
+  "error.this meal is not tracked": "This meal is outside tracking: it is not rated."
 }

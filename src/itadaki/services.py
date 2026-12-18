@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from itadaki import photos
-from itadaki.domain import country, equipment, ideas, ingredients, kitchen, shopping, timing, versions
+from itadaki.domain import country, equipment, ideas, ingredients, kitchen, rating, shopping, timing, versions
 from itadaki.domain.config import AppConfig, Secrets, secret_hint, slot_key
 from itadaki.domain.week import (
     SlotState,
@@ -127,6 +127,7 @@ def recipe_dict(r: Recipe) -> dict[str, Any]:
         "country": r.country,
         "prep_minutes": r.prep_minutes,
         "cook_minutes": r.cook_minutes,
+        "last_rating": r.last_rating,  # R-RATE-01
         "updated_at": r.updated_at,
     }
 
@@ -546,6 +547,8 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "off_track": s.off_track,
                 "photo_url": slot_photo(db, s),
                 "country": slot_country(db, s),  # R-COUNTRY-01: for the world tour
+                "rating": s.rating,  # R-RATE-01
+                "rating_comment": s.rating_comment,
             }
             for s in week.slots
         ],
@@ -713,6 +716,69 @@ def _needs_of_slot(db: Session, week: Week, slot: Slot, cfg: AppConfig) -> tuple
         shopping.Need(i.name, shopping.scale(i.quantity, guests, recipe.base_servings), i.unit, recipe.name)
         for i in recipe.ingredients
     ]
+
+
+# ---------------------------------------------------------------- ratings (R-RATE-01)
+
+
+def dish_label(db: Session, week: Week, slot: Slot) -> str:
+    """The name of the dish on a meal: placed dish, else fixed meal; "" when the meal has none."""
+    p = next((x for x in week.proposals if x.id == slot.proposal_id), None) if slot.proposal_id else None
+    if p is not None:
+        return proposal_label(db, p)
+    return slot.fixed if slot.fixed_recipe_id else ""
+
+
+def rate_slot(db: Session, week: Week, slot: Slot, value: str, comment: str, now: datetime) -> None:
+    """R-RATE-01: the rating of the meal; the recipe keeps it as its last rating (Failed = failed recipe)."""
+    if not slot.covered or slot.off_track:  # R-SHOP-03: a meal outside tracking has no rating
+        raise HTTPException(409, "this meal is not tracked")
+    recipe, comps = dish_of_slot(db, week, slot)
+    if recipe is None and not comps:
+        raise HTTPException(409, "no dish on this meal")
+    if value not in ("", *rating.RATINGS):
+        raise HTTPException(422, "unknown rating")
+    slot.rating, slot.rating_comment = value, comment.strip()
+    slot.rated_at = now if value else None
+    if recipe is not None and value:
+        recipe.last_rating = value
+        recipe.status = rating.status_after(recipe.status, value)
+
+
+def pending_ratings(db: Session, today: date) -> list[dict[str, Any]]:
+    """R-RATE-01: the past meals of the last 7 days with a dish and no rating yet, most recent first."""
+    first, last = rating.pending_window(today)
+    slots = db.scalars(
+        select(Slot).where(Slot.day >= first, Slot.day <= last, Slot.rating == "").order_by(Slot.day.desc())
+    ).all()
+    out = []
+    for s in sorted(slots, key=lambda x: (x.day, x.meal == "dinner"), reverse=True):
+        if not s.covered or s.off_track:
+            continue
+        label = dish_label(db, s.week, s)
+        if label:
+            out.append(
+                {
+                    "week_id": s.week_id,
+                    "slot_id": s.id,
+                    "day": s.day,
+                    "meal": s.meal,
+                    "label": label,
+                    "photo_url": slot_photo(db, s),
+                }
+            )
+    return out
+
+
+def rated_plates(db: Session) -> list[dict[str, Any]]:
+    """R-RATE-01: composed plates rated Failed or Make again, by combination of components (last rating wins)."""
+    found: dict[tuple[int, ...], str] = {}
+    rows = db.scalars(select(Slot).where(Slot.rating != "", Slot.proposal_id.is_not(None)).order_by(Slot.rated_at))
+    for s in rows:
+        p = db.get(Proposal, s.proposal_id)
+        if p is not None and p.kind == "plate":
+            found[tuple(sorted(p.component_ids))] = s.rating
+    return [{"component_ids": list(k), "rating": v} for k, v in found.items() if v in ("failed", "again")]
 
 
 # ---------------------------------------------------------------- kitchen mode (R-COOK-01)

@@ -25,7 +25,15 @@ from itadaki.engine.llm import LLM, ClaudeLLM, OpenAICompatibleLLM
 from itadaki.engine.prompts import prompt
 from itadaki.engine.schemas import RecipeOut
 from itadaki.models import Component, EngineRun, Idea, Recipe, Week
-from itadaki.services import get_config, get_secrets, new_recipe_from_ai, proposal_label, store_menu, week_counter
+from itadaki.services import (
+    get_config,
+    get_secrets,
+    new_recipe_from_ai,
+    proposal_label,
+    rated_plates,
+    store_menu,
+    week_counter,
+)
 
 log = logging.getLogger("itadaki.engine")
 
@@ -142,6 +150,7 @@ def build_input(
             "equipment": r.equipment,
             "ingredients": [i.name for i in r.ingredients],
             "minutes": timing.total_minutes(r.prep_minutes, r.cook_minutes),  # R-TIME-01: null = unknown
+            "rating": r.last_rating,  # R-RATE-01: again = to make again, good = liked, "" = not rated yet
         }
         for r in recipes
     }
@@ -156,6 +165,7 @@ def build_input(
         }
         for c in db.scalars(select(Component).order_by(Component.id))
     }
+    plates = rated_plates(db)  # R-RATE-01
     days = DAY_NAMES.get(cfg.language, DAY_NAMES["fr"])
     already = [proposal_label(db, p) for p in kept] + fixed
     payload: dict[str, Any] = {
@@ -190,12 +200,14 @@ def build_input(
         "components": list(components.values()),
         "already_planned": already,
         "rejected": rejected,
+        "rated_plates": plates,
     }
     ctx = CheckContext(
         excluded_terms=cfg.excluded_terms(),
         equipment=cfg.equipment,
         used_labels=already,
         used_recipe_ids=[p.recipe_id for p in kept if p.recipe_id is not None],
+        failed_plates=[tuple(x["component_ids"]) for x in plates if x["rating"] == "failed"],
     )
     return EngineInput(
         payload=payload,
