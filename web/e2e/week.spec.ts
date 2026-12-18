@@ -252,3 +252,51 @@ test('recipes: a click outside the recipe window saves and closes it', async ({ 
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('row', { name: /Tarte photo e2e/ }).getByText('60 min')).toBeVisible();
 });
+
+test('windows never scroll sideways (recipe, component, news), desktop and iPad', async ({ page }) => {
+  // Every element of the open window: nothing wider than its box (a hidden « i » bubble used to widen it).
+  const sideways = () =>
+    page.evaluate(() => {
+      const d = document.querySelector('dialog[open]') as HTMLElement;
+      return [d, ...d.querySelectorAll<HTMLElement>('div, form, section')]
+        .filter((e) => e.scrollWidth > e.clientWidth + 1)
+        .map((e) => `${e.tagName}.${e.className} ${e.scrollWidth}>${e.clientWidth}`);
+    });
+  const open = async (opener: Locator) => {
+    await opener.click();
+    await page.locator('dialog[open]').waitFor();
+    expect(await sideways()).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+  };
+  await login(page);
+  for (const width of [1440, 820]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.getByRole('navigation').getByRole('link', { name: 'Recettes', exact: true }).click();
+    await open(page.getByRole('row').nth(1));
+    await open(page.getByRole('button', { name: 'Nouvelle recette' }).first());
+    await page.getByRole('tab', { name: /Composants/ }).click();
+    await open(page.getByRole('button', { name: /Nouveau composant/ }).first());
+    await page.getByRole('tab', { name: /Recettes/ }).click();
+    await open(page.locator('footer').getByRole('button', { name: /^\d+\.\d+\.\d+$/ }));
+  }
+});
+
+test('footer: version, commit and the last engine run, like Kura and Classy; what is new by version', async ({
+  page,
+}) => {
+  await login(page);
+  const footer = page.getByTestId('footer');
+  // The engine ran in the earlier tests (fake AI, ready): « Dernier calcul <day> <time> ✓ ».
+  await expect(footer).toContainText(
+    /^Itadaki \d+\.\d+\.\d+ · \S+ {2}· {2}Dernier calcul \d\d\/\d\d \d\d:\d\d/,
+  );
+  await expect(footer.getByRole('img', { name: 'réussi' })).toBeVisible();
+  await footer.getByRole('button', { name: /^\d+\.\d+\.\d+$/ }).click();
+  const news = page.locator('dialog[open]');
+  await expect(news.getByRole('heading', { level: 3 }).first()).toHaveText(
+    /^\d+\.\d+\.\d+\s*\d{4}-\d\d-\d\d$/,
+  );
+  await expect(news.getByRole('heading', { name: /Unreleased/ })).toHaveCount(0);
+  await expect(news.getByRole('link', { name: 'Historique complet' })).toBeVisible();
+});

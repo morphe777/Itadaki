@@ -65,7 +65,8 @@ export function Checkbox({ className, ...props }: InputHTMLAttributes<HTMLInputE
   );
 }
 
-/** The « i » next to a label: hover or focus (tap on a tablet) shows what the field is for. */
+/** The « i » next to a label: hover or focus (tap on a tablet) shows what the field is for. Hidden, the bubble takes
+ * no room (display: none), so it never widens a window or a page. */
 export function InfoHint({ id, label, hint }: { id: string; label: string; hint: string }) {
   const t = useT();
   return (
@@ -81,7 +82,7 @@ export function InfoHint({ id, label, hint }: { id: string; label: string; hint:
       <span
         role="tooltip"
         id={id}
-        className="pointer-events-none invisible absolute bottom-full left-1/2 z-50 mb-1.5 w-72 -translate-x-1/2 rounded-md bg-foreground px-3 py-2 text-xs leading-5 font-normal text-background opacity-0 shadow-md transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100"
+        className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1.5 hidden w-[min(18rem,calc(100vw-2rem))] -translate-x-1/2 rounded-md bg-foreground px-3 py-2 text-xs leading-5 font-normal text-background shadow-md group-focus-within:block group-hover:block"
       >
         {hint}
       </span>

@@ -97,7 +97,7 @@ export function Layout() {
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-6 py-6 pointer-coarse:px-4">
         <Outlet />
       </main>
-      <Footer loggedIn />
+      <Footer />
       <SearchPalette open={searching} onClose={() => setSearching(false)} />
     </div>
   );

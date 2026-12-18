@@ -3,6 +3,14 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- Footer like the other admin apps: centered line « Itadaki <version> · <commit> », then the app state: AI not set up (link to Administration) and the last engine run, its day and time in Paris, ✓ or failed (link to the week). « What's new » shows the latest versions one by one; the reload pill also follows a new commit.
+
+### Removed
+- One-off needs of the week: the field is gone from the Week page, the API and the engine (the text already written stays in the database, unused).
+
+### Fixed
+- Windows (recipe, component, what's new) could scroll sideways: a hidden « i » bubble still took room.
 
 ## [0.3.0] - 2026-12-18
 ### Added

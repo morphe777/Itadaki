@@ -183,6 +183,11 @@ class AppConfig(BaseModel):
     def ai_provider(self) -> AiProvider | None:
         return next((p for p in self.ai_providers if p.id == self.ai_model.provider_id), None)
 
+    def ai_ready(self, secrets: Secrets) -> bool:
+        """R-FOOT-01: the engine can call an AI: a provider and a model are chosen, and the provider's key is set."""
+        provider = self.ai_provider()
+        return provider is not None and bool(self.ai_model.model) and bool(secrets.get(provider.secret_name()))
+
     def secret_names(self) -> list[str]:
         """Every key the Administration asks for: one per AI provider, one per search provider that needs one."""
         return [p.secret_name() for p in self.ai_providers] + [

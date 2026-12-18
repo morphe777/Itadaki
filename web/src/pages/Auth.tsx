@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Footer } from '@/components/Footer';
+import { BareFooter } from '@/components/Footer';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/input';
@@ -88,7 +88,7 @@ export function AuthPage({ hasPassword }: { hasPassword: boolean }) {
           </form>
         </Card>
       </main>
-      <Footer loggedIn={false} />
+      <BareFooter />
     </div>
   );
 }

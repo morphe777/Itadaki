@@ -455,7 +455,6 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
     return {
         "id": week.id,
         "start_date": week.start_date,
-        "needs": week.needs,
         "checked_habits": week.checked_habits,
         "engine_remarks": week.engine_remarks,
         "counter": {**week_counter(week), "kept": len(kept)},
@@ -741,3 +740,17 @@ def import_dataset(db: Session, data: dict[str, Any]) -> dict[str, int]:
         save_config(db, AppConfig.model_validate(merged))
     db.flush()
     return counts
+
+
+def footer_state(db: Session, fake_llm: bool) -> dict[str, Any]:
+    """R-FOOT-01: the app's own state in the footer: the AI is ready or not, the last engine run of any week."""
+    run = db.scalar(select(EngineRun).order_by(EngineRun.id.desc()).limit(1))
+    last = None
+    if run is not None:
+        week = db.get(Week, run.week_id)
+        last = {
+            "status": run.status,
+            "at": run.finished_at or run.started_at,
+            "week_start": week.start_date if week else None,
+        }
+    return {"ai_ready": fake_llm or get_config(db).ai_ready(get_secrets(db)), "last_run": last}

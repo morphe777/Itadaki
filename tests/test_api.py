@@ -620,3 +620,19 @@ def test_R_PLACE_03_moving_a_dish_onto_a_filled_meal_swaps_them(client):
     w = client.patch(f"/api/weeks/{wid}/slots/{b}", json={"proposal_id": curry}).json()  # Curry dropped on Hachis
     on = {s["id"]: s["proposal_id"] for s in w["slots"]}
     assert (on[a], on[b]) == (hachis, curry)
+
+
+def test_R_FOOT_01_footer_state_ai_ready_and_last_engine_run(client):
+    state = client.get("/api/meta").json()["state"]
+    assert state == {"ai_ready": False, "last_run": None}  # nothing chosen yet: the footer sends to Administration
+    provider = {"id": "anthropic", "kind": "anthropic", "name": "A"}
+    configure(client, ai_providers=[provider], ai_model={"provider_id": "anthropic", "model": "claude-opus-5-5"})
+    assert client.get("/api/meta").json()["state"]["ai_ready"] is False  # no key yet
+    assert client.put("/api/secrets", json={"ai:anthropic": "sk-invented"}).status_code == 200
+    assert client.get("/api/meta").json()["state"]["ai_ready"] is True
+    week = open_week(client)
+    run_engine(client, week["id"])
+    last = client.get("/api/meta").json()["state"]["last_run"]
+    assert last["status"] == "done" and last["week_start"] == week["start_date"] and last["at"]
+    client.post("/api/auth/logout")
+    assert "state" not in client.get("/api/meta").json()  # before login: the name alone
