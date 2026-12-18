@@ -56,7 +56,12 @@ def meta(request: Request, db: Session = DB) -> dict[str, Any]:
     logged = "ui" in caller_access(request, db)
     out: dict[str, Any] = {"name": "Itadaki", "language": services.get_config(db).language}
     if logged:
-        out |= {"version": __version__, "commit": settings_of(request).commit}
+        settings = settings_of(request)
+        out |= {
+            "version": __version__,
+            "commit": settings.commit,
+            "state": services.footer_state(db, settings.fake_llm),
+        }
     return out
 
 
@@ -451,15 +456,12 @@ def get_week(week_id: int, db: Session = DB) -> dict[str, Any]:
 
 
 class WeekPatch(BaseModel):
-    needs: str | None = None
     checked_habits: list[str] | None = None
 
 
 @router.patch("/weeks/{week_id}")
 def patch_week(week_id: int, body: WeekPatch, db: Session = DB) -> dict[str, Any]:
     week = services.load_week(db, week_id)
-    if body.needs is not None:
-        week.needs = body.needs
     if body.checked_habits is not None:
         week.checked_habits = body.checked_habits
     db.flush()

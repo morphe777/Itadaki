@@ -173,7 +173,6 @@ def build_input(
             for s in week.slots
             if s.covered and not s.fixed
         ],
-        "needs": week.needs,
         "instruction": instruction,
         "constraints": {
             "excluded": cfg.excluded_terms(),

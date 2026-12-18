@@ -136,7 +136,6 @@ export interface Proposal {
 export interface Week {
   id: number;
   start_date: string;
-  needs: string;
   checked_habits: string[];
   engine_remarks: string[];
   counter: { covered: number; fixed: number; to_find: number; placed: number; kept: number };
@@ -227,6 +226,14 @@ export interface Meta {
   language: 'fr' | 'en';
   version?: string;
   commit?: string;
+  state?: {
+    ai_ready: boolean;
+    last_run: {
+      status: 'running' | 'done' | 'failed' | 'cancelled';
+      at: string;
+      week_start: string | null;
+    } | null;
+  };
 }
 
 export interface ApiToken {

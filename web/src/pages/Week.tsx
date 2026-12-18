@@ -19,7 +19,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/card';
 import { PageTitle } from '@/components/ui/heading';
-import { Field, Input, Textarea } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
@@ -294,11 +294,6 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
           onPlace={() => a.place.mutate(undefined)}
           placing={a.place.isPending}
         />
-        <section className="max-w-2xl">
-          <Field label={t('week.needs')} hint={t('week.needsHint')}>
-            <NeedsField value={w.needs} onSave={(needs) => a.patchWeek.mutate({ needs })} />
-          </Field>
-        </section>
       </div>
       <DragOverlay dropAnimation={null}>{dragged ? <DragPreview proposal={dragged} /> : null}</DragOverlay>
       <PrintMenu week={w} byId={byId} />
@@ -349,19 +344,6 @@ function Chooser({
         </Button>
       </form>
     </div>
-  );
-}
-
-function NeedsField({ value, onSave }: { value: string; onSave: (v: string) => void }) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  return (
-    <Textarea
-      rows={3}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={() => text !== value && onSave(text)}
-    />
   );
 }
 

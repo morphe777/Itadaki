@@ -149,7 +149,8 @@ class Week(Base):
     __tablename__ = "weeks"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     start_date: Mapped[date] = mapped_column(Date, unique=True)
-    needs: Mapped[str] = mapped_column(Text, default="")  # one-off needs, free text
+    # One-off needs: no longer used (removed in 0.4), kept so the old data stays.
+    needs: Mapped[str] = mapped_column(Text, default="")
     checked_habits: Mapped[list[str]] = mapped_column(JSON, default=list)
     engine_remarks: Mapped[list[str]] = mapped_column(JSON, default=list)
     shopping_generated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

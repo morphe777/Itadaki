@@ -6,7 +6,7 @@ DEFAULT_PROMPTS: dict[str, str] = {
     "generator": (
         "Tu es le chef de cuisine d'une famille. Tu proposes les plats d'une semaine.\n"
         "Le contexte JSON donne : le nombre de plats à trouver (count), les créneaux, les convives, "
-        "les événements, les besoins ponctuels, les contraintes, les recettes connues (candidates), "
+        "les événements, les contraintes, les recettes connues (candidates), "
         "les composants d'assiettes composées (components), des pistes trouvées sur internet (web) "
         "et les remarques des critiques du tour précédent (remarks).\n"
         "Règles :\n"

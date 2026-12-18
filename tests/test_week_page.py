@@ -139,3 +139,11 @@ def test_R_PROP_01_a_discovery_dropped_on_a_meal_enters_the_recipes(client):
     w = client.patch(f"/api/weeks/{wid}/slots/{slot['id']}", json={"proposal_id": new["id"]}).json()
     placed = next(p for p in w["proposals"] if p["id"] == new["id"])
     assert placed["status"] == "kept" and placed["recipe_id"] is not None and placed["draft"] is None
+
+
+def test_week_has_no_one_off_needs_any_more(client):
+    """One-off needs of the week removed (Mehdi, 18-12-2026): not in the week, not settable, not sent to the AI."""
+    week = open_week(client)
+    assert "needs" not in week
+    r = client.patch(f"/api/weeks/{week['id']}", json={"needs": "picnic"})
+    assert r.status_code == 200 and "needs" not in r.json()
