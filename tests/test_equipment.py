@@ -54,4 +54,3 @@ def test_R_EQUIP_01_migration_respells_existing_recipes(tmp_path):
         command.upgrade(cfg, "head")
     rows = sqlite3.connect(tmp_path / "m.db").execute("SELECT equipment FROM recipes").fetchall()
     assert json.loads(rows[0][0]) == ["Four", "Plancha"]
-

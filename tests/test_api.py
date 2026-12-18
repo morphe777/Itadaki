@@ -554,3 +554,53 @@ def test_R_PLACE_01_selected_dishes_go_to_their_planned_meal_else_the_first_free
     assert all(on[s["id"]] is None for s in w["slots"] if s["fixed"] or not s["covered"])
     # Nothing free any more: the next click places nothing.
     assert client.post(f"/api/weeks/{wid}/place").json()["placed_now"] == 0
+
+
+def test_R_RECIPE_01_deleting_a_recipe_removes_it_from_every_week(client):
+    """Bug: after a recipe was deleted, its proposals stayed in the week with « ? » as name."""
+    ids = seed(client)
+    week = open_week(client)
+    wid = week["id"]
+    w = client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": ids["Curry test"]}).json()
+    pid = w["proposals"][0]["id"]
+    slot = next(s for s in w["slots"] if s["covered"] and not s["fixed"])
+    client.patch(f"/api/weeks/{wid}/slots/{slot['id']}", json={"proposal_id": pid})
+    client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": ids["Hachis test"]})
+    assert client.delete(f"/api/recipes/{ids['Curry test']}").status_code == 200
+    w = client.get(f"/api/weeks/{wid}").json()
+    assert [p["label"] for p in w["proposals"]] == ["Hachis test"]
+    assert next(s for s in w["slots"] if s["id"] == slot["id"])["proposal_id"] is None
+
+
+def test_R_RECIPE_01_migration_removes_proposals_of_deleted_recipes(tmp_path):
+    import sqlite3
+
+    from alembic import command
+    from alembic.config import Config
+
+    from itadaki.db import MIGRATIONS_DIR, make_engine
+
+    engine = make_engine(tmp_path / "m.db")
+    cfg = Config()
+    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0007")
+        conn.exec_driver_sql(
+            "INSERT INTO weeks (id, start_date, needs, checked_habits, engine_remarks, updated_at) "
+            "VALUES (1, '2026-12-22', '', '[]', '[]', '2026-12-21 09:00:00')"
+        )
+        for pid, draft in ((1, None), (2, '{"name": "Donburi"}'), (3, "null")):
+            conn.exec_driver_sql(
+                "INSERT INTO proposals (id, week_id, kind, recipe_id, component_ids, source, bonus, status, reason, "
+                "draft) VALUES (?, 1, 'recipe', NULL, '[]', 'known', 0, 'kept', '', ?)",
+                (pid, draft),
+            )
+        conn.exec_driver_sql(
+            "INSERT INTO slots (week_id, position, day, meal, covered, event, fixed, off_track, proposal_id, by_hand) "
+            "VALUES (1, 0, '2026-12-22', 'dinner', 1, '', '', '', 1, 0)"
+        )
+        command.upgrade(cfg, "head")
+    db = sqlite3.connect(tmp_path / "m.db")
+    assert db.execute("SELECT id FROM proposals").fetchall() == [(2,)]  # a discovery draft is not an orphan
+    assert db.execute("SELECT proposal_id FROM slots").fetchall() == [(None,)]

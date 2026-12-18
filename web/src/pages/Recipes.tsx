@@ -185,6 +185,7 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
   const [error, setError] = useState('');
   const done = () => {
     qc.invalidateQueries({ queryKey: ['recipes'] });
+    qc.invalidateQueries({ queryKey: ['week'] }); // R-RECIPE-01: a deleted recipe leaves the weeks
     onClose();
   };
   const save = useMutation({

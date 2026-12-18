@@ -20,6 +20,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - The key of a provider just added can be pasted at once.
 
 ### Fixed
+- A deleted recipe leaves every week: its proposals showed « ? » as name; those left by earlier deletions are removed.
 - Current and coming weeks follow the typical week of Administration (covered meals, fixed meals), except the meals changed by hand in the week; before, a change only reached new weeks.
 - Times sent by the API carry their time zone (the engine timer started at « 60 min »).
 - Vertical scrollbar in the top menu.

@@ -9,7 +9,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from itadaki import __version__, photos, security, services
@@ -19,7 +19,7 @@ from itadaki.domain.config import AppConfig
 from itadaki.domain.week import today_paris, upcoming_week_start
 from itadaki.engine import service as engine
 from itadaki.engine.prompts import DEFAULT_PROMPTS
-from itadaki.models import ApiToken, Component, Idea, Recipe, ShoppingItem
+from itadaki.models import ApiToken, Component, Idea, Proposal, Recipe, ShoppingItem
 
 router = APIRouter(prefix="/api")
 
@@ -243,6 +243,8 @@ def put_recipe(recipe_id: int, body: RecipeIn, db: Session = DB) -> dict[str, An
 def delete_recipe(recipe_id: int, request: Request, db: Session = DB) -> dict[str, bool]:
     r = _recipe(db, recipe_id)
     photo = r.photo
+    # R-RECIPE-01: a deleted recipe leaves every week (its proposals; the meals it was placed on become free).
+    db.execute(delete(Proposal).where(Proposal.recipe_id == r.id))
     db.delete(r)
     db.flush()
     photos.remove(settings_of(request).data_dir, photo)
