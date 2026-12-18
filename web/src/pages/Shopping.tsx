@@ -4,6 +4,7 @@ import { ListChecks, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState, GroupTitle } from '@/components/ui/card';
+import { PageTitle } from '@/components/ui/heading';
 import { Checkbox, compactField, Input, Select } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
@@ -86,7 +87,7 @@ export function ShoppingPage() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="page-title text-xl font-semibold tracking-[-0.01em]">{t('shopping.title')}</h1>
+        <PageTitle>{t('shopping.title')}</PageTitle>
         {list.data.items.length > 0 && <Badge>{list.data.items.length}</Badge>}
         <Button variant="primary" className="ml-auto" onClick={confirmRegenerate} data-testid="generate-list">
           <RefreshCw />

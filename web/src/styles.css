@@ -7,6 +7,7 @@
   --color-surface: #fffdf5;
   --color-surface-sunken: #fdf6e2;
   --color-band: #fff1c7;
+  --color-band-strong: #f7d46e; /* highlighter on the yellow menu bar */
   --color-surface-raised: #ffffff;
   --color-foreground: #3b2a1a;
   --color-muted: #6b5a48;
@@ -58,6 +59,8 @@
   --text-2xl--line-height: 32px;
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  /* Titles and big numbers (spec « Refonte page Semaine »): served by the app, no CDN. */
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
 }
 
 :root {
@@ -72,6 +75,7 @@
     --color-surface: #231b14;
     --color-surface-sunken: #2d241b;
     --color-band: #33281a;
+    --color-band-strong: #6b4a1c;
     --color-surface-raised: #2a2119;
     --color-foreground: #f3e9da;
     --color-muted: #c9b8a2;
@@ -194,8 +198,20 @@ input[type="number"]::-webkit-outer-spin-button {
   }
 }
 
-/* Page title: a light yellow marker under the text. */
+/* The yellow highlighter under the text: active menu tab, page and section titles only. */
+.highlight,
 .page-title {
   background: linear-gradient(transparent 58%, var(--color-band) 58%, var(--color-band) 92%, transparent 92%);
-  padding-inline: 2px;
+  padding-inline: 3px;
+  box-decoration-break: clone;
+}
+
+/* On the yellow menu bar, the highlighter needs a deeper yellow to show. */
+header .highlight {
+  background: linear-gradient(
+    transparent 58%,
+    var(--color-band-strong) 58%,
+    var(--color-band-strong) 92%,
+    transparent 92%
+  );
 }

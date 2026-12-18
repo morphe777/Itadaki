@@ -17,6 +17,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - « Place » button: puts the selected dishes on the free meals, on the meal planned by the AI first, else on the first free meal.
 
 ### Changed
+- Look shared by every page: titles in Bricolage Grotesque (OFL, served by the app), yellow highlighter kept for the active menu tab and the titles, rounder cards (20 px) and buttons (12 px), standard shadcn/ui components (Radix: tooltip, menu, tabs, popover). French texts no longer address the user as « tu ».
 - A click outside the recipe or component window saves and closes it, like « Save » (an invalid form stays open).
 - A placed dish dropped onto a meal holding another dish swaps meals with it (the other dish used to go back to « to place »).
 - Printed menu: A5 portrait filling the page, a list by day (name marked like the page titles, one full line per meal, thin grey rule between days), dates of the week in small print.

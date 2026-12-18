@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils';
 
 // 36 px on desktop (32 px in tables and slots), 44 px on touch screens.
 const field =
-  'h-9 w-full min-w-0 rounded-md border border-border-strong bg-surface px-2.5 text-foreground shadow-xs transition-colors placeholder:text-subtle hover:border-border-hover disabled:bg-surface-sunken disabled:text-muted aria-[invalid=true]:border-danger pointer-coarse:h-11 pointer-coarse:px-3';
+  'h-9 w-full min-w-0 rounded-lg border border-border-strong bg-surface px-2.5 text-foreground shadow-xs transition-colors placeholder:text-subtle hover:border-border-hover disabled:bg-surface-sunken disabled:text-muted aria-[invalid=true]:border-danger pointer-coarse:h-11 pointer-coarse:px-3';
 
 export const compactField = 'h-8 pointer-coarse:h-10';
 
@@ -44,7 +44,7 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return (
     <textarea
       className={cn(
-        'min-h-20 w-full rounded-md border border-border-strong bg-surface px-2.5 py-1.5 leading-5 text-foreground shadow-xs placeholder:text-subtle hover:border-border-hover pointer-coarse:px-3 pointer-coarse:py-2',
+        'min-h-20 w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 leading-5 text-foreground shadow-xs placeholder:text-subtle hover:border-border-hover pointer-coarse:px-3 pointer-coarse:py-2',
         className,
       )}
       {...props}

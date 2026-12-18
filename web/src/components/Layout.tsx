@@ -14,6 +14,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { Footer } from './Footer';
 import { SearchPalette } from './SearchPalette';
 import { Button } from './ui/button';
@@ -60,15 +61,17 @@ export function Layout() {
               <Link
                 key={n.to}
                 to={n.to}
-                className="relative inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap text-muted hover:bg-primary-soft/50 hover:text-foreground pointer-coarse:h-11"
-                activeProps={{
-                  className:
-                    'text-primary! after:absolute after:inset-x-3 after:-bottom-[10px] after:h-0.5 after:rounded-full after:bg-primary pointer-coarse:after:-bottom-[10px]',
-                }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm font-medium whitespace-nowrap text-muted hover:bg-primary-soft/50 hover:text-foreground pointer-coarse:h-11"
+                activeProps={{ className: 'text-foreground! font-semibold' }}
                 activeOptions={{ exact: n.to === '/' }}
               >
-                <n.icon className="size-4" aria-hidden="true" />
-                <span className="max-md:sr-only">{t(n.key)}</span>
+                {({ isActive }) => (
+                  <>
+                    <n.icon className={cn('size-4', isActive && 'text-primary')} aria-hidden="true" />
+                    {/* The highlighter marks the active tab (charte: titles and active tab only). */}
+                    <span className={cn('max-md:sr-only', isActive && 'highlight')}>{t(n.key)}</span>
+                  </>
+                )}
               </Link>
             ))}
           </nav>

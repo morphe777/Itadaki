@@ -8,6 +8,7 @@ import { type PhotoChange, PhotoPicker, savePhoto, Thumb } from '@/components/Re
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
+import { PageTitle } from '@/components/ui/heading';
 import { Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { errorText, useLang, useT } from '@/i18n';
@@ -35,7 +36,7 @@ export function RecipesPage() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-4">
-        <h1 className="page-title text-xl font-semibold tracking-[-0.01em]">{t('nav.recipes')}</h1>
+        <PageTitle>{t('nav.recipes')}</PageTitle>
         <div
           className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-border bg-surface-sunken p-0.5 pointer-coarse:h-12"
           role="tablist"

@@ -4,6 +4,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Layout } from './components/Layout';
 import { ToastProvider } from './components/ui/toast';
+import { TooltipProvider } from './components/ui/tooltip';
 import { LangContext } from './i18n';
 import { ApiError, api, type Meta } from './lib/api';
 import { AdminPage } from './pages/Admin';
@@ -11,6 +12,8 @@ import { AuthPage } from './pages/Auth';
 import { RecipesPage } from './pages/Recipes';
 import { ShoppingPage } from './pages/Shopping';
 import { WeekPage } from './pages/Week';
+import '@fontsource/bricolage-grotesque/700.css';
+import '@fontsource/bricolage-grotesque/800.css';
 import 'flag-icons/css/flag-icons.min.css';
 import './styles.css';
 
@@ -78,13 +81,15 @@ function App() {
   if (!state.data) return null;
   return (
     <LangContext.Provider value={lang}>
-      <ToastProvider>
-        {state.data.logged_in ? (
-          <RouterProvider router={router} />
-        ) : (
-          <AuthPage hasPassword={state.data.has_password} />
-        )}
-      </ToastProvider>
+      <TooltipProvider delayDuration={300}>
+        <ToastProvider>
+          {state.data.logged_in ? (
+            <RouterProvider router={router} />
+          ) : (
+            <AuthPage hasPassword={state.data.has_password} />
+          )}
+        </ToastProvider>
+      </TooltipProvider>
     </LangContext.Provider>
   );
 }

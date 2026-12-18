@@ -4,6 +4,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { EquipmentListEditor } from '@/components/Equipment';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState } from '@/components/ui/card';
+import { PageTitle } from '@/components/ui/heading';
 import { Checkbox, compactField, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
@@ -109,9 +110,7 @@ export function AdminPage() {
           submit();
         }}
       >
-        <h1 className="page-title mb-2 self-start text-xl font-semibold tracking-[-0.01em]">
-          {t('nav.admin')}
-        </h1>
+        <PageTitle className="mb-2 self-start">{t('nav.admin')}</PageTitle>
         <General draft={draft} set={set} />
         <TypicalWeek draft={draft} set={set} />
         <People draft={draft} set={set} />
