@@ -5,7 +5,7 @@ Plans the family's weekly menu with an AI menu engine, then builds the shopping 
 ## Features
 - Week of 14 meal slots, prefilled from a typical week; one engine proposal per free meal, selected in its row or dragged from a carousel of photo cards (mouse, finger or keyboard); « Semaine prête à » card, world tour of the countries and discoveries of the week.
 - Menu engine (LangGraph + Claude): a generator, then a constraint checker, an AI nutritionist and an AI red team, looped a bounded number of times.
-- Shopping list computed from the placed meals, scaled to the number of guests, grouped by store category.
+- Shopping list computed from the placed meals, scaled to the number of guests: one line per ingredient (quantities summed, unit spellings merged), grouped by store category.
 - Recipes (country, equipment, preparation and cooking times, photo), dish ideas and plate components; a maximum time per meal of the typical week.
 - Search everywhere (Cmd+K), printed menu in A5 portrait, day and night themes, French or English interface.
 - REST API (`/api`) and a read-only MCP server (`/mcp`, Bearer token created in Administration).
@@ -29,7 +29,7 @@ cd web && pnpm dev
 ```
 First launch: the one-time code to create the password is written in the server logs.
 
-Import a dataset (recipes, ideas, components, settings) from a JSON file: `uv run itadaki import file.json`.
+Import a dataset (recipes, ideas, components, settings) from a JSON file: `uv run itadaki import file.json`. It completes the base and never overwrites it.
 
 ## Checks
 ```sh

@@ -3,7 +3,13 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-18
+### Added
+- An ingredient has a detail apart from its name: « Carotte » + « en julienne ». The name is what is bought. A name saved with its cut (« Carotte en julienne », « Oignon émincé ») is split on save, and existing recipes and components are split once; products sold minced or grated (« Boeuf haché », « Gruyère râpé ») keep their name. The AI writes the detail apart for its new recipes.
+
 ### Changed
+- Shopping list: one line per ingredient. Case, accents, « œ » and the plural are ignored, the detail too; unit spellings are merged (« pièce(s) », « pièces » and no unit; « c. à s. » and « c. à soupe »; « gousse(s) »). Quantities in different units stay on the same line: « 1 pièce + 200 g ».
 - Footer like the other admin apps: centered line « Itadaki <version> · <commit> », then the app state: AI not set up (link to Administration) and the last engine run, its day and time in Paris, ✓ or failed (link to the week). « What's new » shows the latest versions one by one; the reload pill also follows a new commit.
 
 - `itadaki import` completes the base and never overwrites it: a setting of the dataset is taken only while the base still has its default value (recipes and ideas were already skipped by name).
