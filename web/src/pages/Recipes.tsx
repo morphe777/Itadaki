@@ -1,0 +1,591 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Badge, Card } from '@/components/ui/card';
+import { Dialog } from '@/components/ui/dialog';
+import { Field, Input, Select, Textarea } from '@/components/ui/input';
+import { SortableTable } from '@/components/ui/sortable-table';
+import { errorText, useLang, useT } from '@/i18n';
+import { api, type Component, type Idea, type Recipe } from '@/lib/api';
+import { useRowKeys } from '@/lib/rowKeys';
+import { cn, formatDate, formatQty } from '@/lib/utils';
+
+type Tab = 'recipes' | 'ideas' | 'components';
+
+const splitList = (s: string) =>
+  s
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+export function RecipesPage() {
+  const t = useT();
+  const [tab, setTab] = useState<Tab>('recipes');
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap gap-1" role="tablist">
+        {(['recipes', 'ideas', 'components'] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            className={cn(
+              'rounded-md px-4 py-2 text-sm',
+              tab === k ? 'bg-primary text-primary-foreground' : 'hover:bg-primary-soft',
+            )}
+            onClick={() => setTab(k)}
+          >
+            {t(`recipes.tab.${k}`)}
+          </button>
+        ))}
+      </div>
+      {tab === 'recipes' && <RecipeList />}
+      {tab === 'ideas' && <IdeaList />}
+      {tab === 'components' && <ComponentList />}
+    </div>
+  );
+}
+
+const STATUS_TONE = { validated: 'success', to_test: 'primary', failed: 'danger' } as const;
+
+function RecipeList() {
+  const t = useT();
+  const lang = useLang();
+  const [q, setQ] = useState('');
+  const [editing, setEditing] = useState<Recipe | 'new' | null>(null);
+  const recipes = useQuery({
+    queryKey: ['recipes', q],
+    queryFn: () => api.get<Recipe[]>(`/recipes?q=${encodeURIComponent(q)}`),
+  });
+  return (
+    <Card className="flex flex-col gap-3">
+      <div className="flex items-end gap-2">
+        <Field label={t('recipes.search')} className="max-w-md flex-1">
+          <Input value={q} onChange={(e) => setQ(e.target.value)} />
+        </Field>
+        <Button variant="primary" className="ml-auto" onClick={() => setEditing('new')}>
+          <Plus className="size-4" />
+          {t('recipes.new')}
+        </Button>
+      </div>
+      <SortableTable<Recipe>
+        rows={recipes.data ?? []}
+        rowKey={(r) => r.id}
+        columns={[
+          {
+            key: 'name',
+            label: t('recipes.name'),
+            value: (r) => r.name,
+            render: (r) => (
+              <button
+                type="button"
+                className="text-left font-medium hover:text-primary"
+                onClick={() => setEditing(r)}
+              >
+                {r.name}
+              </button>
+            ),
+          },
+          {
+            key: 'status',
+            label: t('recipes.status'),
+            value: (r) => r.status,
+            className: 'w-32',
+            render: (r) => <Badge tone={STATUS_TONE[r.status]}>{t(`status.${r.status}`)}</Badge>,
+          },
+          { key: 'tags', label: t('recipes.tags'), value: (r) => r.tags.join(', ') },
+          { key: 'servings', label: t('recipes.servings'), value: (r) => r.base_servings, className: 'w-28' },
+          {
+            key: 'updated',
+            label: t('recipes.updated'),
+            value: (r) => r.updated_at,
+            className: 'w-32',
+            render: (r) => formatDate(r.updated_at, lang),
+          },
+          {
+            key: 'edit',
+            label: '',
+            value: () => null,
+            className: 'w-14',
+            render: (r) => (
+              <Button size="icon" variant="ghost" aria-label={t('common.edit')} onClick={() => setEditing(r)}>
+                <Pencil className="size-4" />
+              </Button>
+            ),
+          },
+        ]}
+      />
+      {editing && (
+        <RecipeEditor recipe={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
+      )}
+    </Card>
+  );
+}
+
+function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () => void }) {
+  const t = useT();
+  const lang = useLang();
+  const qc = useQueryClient();
+  const [name, setName] = useState(recipe?.name ?? '');
+  const [servings, setServings] = useState(recipe?.base_servings ?? 4);
+  const [status, setStatus] = useState<Recipe['status']>(recipe?.status ?? 'to_test');
+  const [tags, setTags] = useState(recipe?.tags.join(', ') ?? '');
+  const [equipment, setEquipment] = useState(recipe?.equipment.join(', ') ?? '');
+  const [ingredients, setIngredients] = useState(
+    (recipe?.ingredients ?? []).map((i) => ({ ...i, q: formatQty(i.quantity) })),
+  );
+  const [steps, setSteps] = useState(recipe?.steps.join('\n') ?? '');
+  const rows = useRowKeys(ingredients.length);
+  const [notes, setNotes] = useState(recipe?.notes ?? '');
+  const [url, setUrl] = useState(recipe?.source_url ?? '');
+  const [error, setError] = useState('');
+  const done = () => {
+    qc.invalidateQueries({ queryKey: ['recipes'] });
+    onClose();
+  };
+  const save = useMutation({
+    mutationFn: () => {
+      const body = {
+        name,
+        base_servings: servings,
+        status,
+        tags: splitList(tags),
+        equipment: splitList(equipment),
+        ingredients: ingredients
+          .filter((i) => i.name.trim())
+          .map((i) => ({
+            name: i.name.trim(),
+            quantity: i.q.trim() === '' ? null : Number(i.q.replace(',', '.')),
+            unit: i.unit,
+          })),
+        steps: steps
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        notes,
+        source_url: url,
+      };
+      return recipe ? api.put(`/recipes/${recipe.id}`, body) : api.post('/recipes', body);
+    },
+    onSuccess: done,
+    onError: (e: Error) => setError(errorText(lang, e)),
+  });
+  const remove = useMutation({ mutationFn: () => api.del(`/recipes/${recipe?.id}`), onSuccess: done });
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={recipe ? recipe.name : t('recipes.new')}
+      className="w-[min(960px,calc(100vw-32px))]"
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <div className="grid gap-4 sm:grid-cols-[1fr_120px_160px]">
+          <Field label={t('recipes.name')}>
+            <Input value={name} onChange={(e) => setName(e.target.value)} required />
+          </Field>
+          <Field label={t('recipes.servings')}>
+            <Input
+              type="number"
+              min={1}
+              value={servings}
+              onChange={(e) => setServings(Number(e.target.value))}
+            />
+          </Field>
+          <Field label={t('recipes.status')}>
+            <Select value={status} onChange={(e) => setStatus(e.target.value as Recipe['status'])}>
+              {(['validated', 'to_test', 'failed'] as const).map((s) => (
+                <option key={s} value={s}>
+                  {t(`status.${s}`)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('recipes.tagsHelp')}>
+            <Input value={tags} onChange={(e) => setTags(e.target.value)} />
+          </Field>
+          <Field label={t('recipes.equipmentHelp')}>
+            <Input value={equipment} onChange={(e) => setEquipment(e.target.value)} />
+          </Field>
+        </div>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm text-muted">{t('recipes.ingredients')}</legend>
+          {ingredients.map((ing, n) => (
+            <div key={rows.keys[n]} className="grid grid-cols-[1fr_96px_96px_40px] gap-2">
+              <Input
+                aria-label={t('recipes.ingredient')}
+                value={ing.name}
+                onChange={(e) =>
+                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, name: e.target.value } : x)))
+                }
+              />
+              <Input
+                aria-label={t('shopping.quantity')}
+                inputMode="decimal"
+                value={ing.q}
+                onChange={(e) =>
+                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, q: e.target.value } : x)))
+                }
+              />
+              <Input
+                aria-label={t('shopping.unit')}
+                value={ing.unit}
+                onChange={(e) =>
+                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, unit: e.target.value } : x)))
+                }
+              />
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={t('common.delete')}
+                onClick={() => {
+                  rows.remove(n);
+                  setIngredients(ingredients.filter((_, i) => i !== n));
+                }}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+          ))}
+          <Button
+            className="self-start"
+            onClick={() => setIngredients([...ingredients, { name: '', quantity: null, unit: '', q: '' }])}
+          >
+            <Plus className="size-4" />
+            {t('recipes.addIngredient')}
+          </Button>
+        </fieldset>
+        <Field label={t('recipes.steps')}>
+          <Textarea rows={6} value={steps} onChange={(e) => setSteps(e.target.value)} />
+        </Field>
+        <Field label={t('recipes.notes')}>
+          <Textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </Field>
+        <Field label={t('recipes.source')}>
+          <Input value={url} onChange={(e) => setUrl(e.target.value)} />
+        </Field>
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <div className="flex gap-2">
+          {recipe && (
+            <Button
+              variant="danger"
+              onClick={() =>
+                window.confirm(t('recipes.confirmDelete', { name: recipe.name })) && remove.mutate()
+              }
+            >
+              {t('common.delete')}
+            </Button>
+          )}
+          <Button className="ml-auto" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" variant="primary" disabled={save.isPending}>
+            {t('common.save')}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function IdeaList() {
+  const t = useT();
+  const lang = useLang();
+  const qc = useQueryClient();
+  const ideas = useQuery({ queryKey: ['ideas'], queryFn: () => api.get<Idea[]>('/ideas') });
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['ideas'] });
+    qc.invalidateQueries({ queryKey: ['recipes'] });
+  };
+  const add = useMutation({
+    mutationFn: () => api.post('/ideas', { name }),
+    onSuccess: () => {
+      setName('');
+      refresh();
+    },
+  });
+  const remove = useMutation({ mutationFn: (id: number) => api.del(`/ideas/${id}`), onSuccess: refresh });
+  const toRecipe = useMutation({
+    mutationFn: (id: number) => api.post(`/ideas/${id}/recipe`),
+    onSuccess: refresh,
+    onError: (e: Error) => setError(errorText(lang, e)),
+  });
+  return (
+    <Card className="flex flex-col gap-3">
+      <form
+        className="flex max-w-xl items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) add.mutate();
+        }}
+      >
+        <Field label={t('ideas.new')} className="flex-1">
+          <Input value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Button type="submit">{t('common.add')}</Button>
+      </form>
+      <p className="text-xs text-muted">{t('ideas.help')}</p>
+      {error && <p className="text-sm text-danger">{error}</p>}
+      <SortableTable<Idea>
+        rows={ideas.data ?? []}
+        rowKey={(r) => r.id}
+        columns={[
+          { key: 'name', label: t('recipes.name'), value: (r) => r.name },
+          {
+            key: 'state',
+            label: t('recipes.status'),
+            value: (r) => (r.recipe_id ? 1 : 0),
+            className: 'w-40',
+            render: (r) =>
+              r.recipe_id ? (
+                <Badge tone="success">{t('ideas.done')}</Badge>
+              ) : (
+                <Badge>{t('ideas.open')}</Badge>
+              ),
+          },
+          {
+            key: 'actions',
+            label: '',
+            value: () => null,
+            className: 'w-64',
+            render: (r) => (
+              <div className="flex justify-end gap-1">
+                {!r.recipe_id && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={toRecipe.isPending}
+                    onClick={() => toRecipe.mutate(r.id)}
+                  >
+                    <Sparkles className="size-4" />
+                    {toRecipe.isPending && toRecipe.variables === r.id
+                      ? t('ideas.writing')
+                      : t('ideas.toRecipe')}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t('common.delete')}
+                  onClick={() =>
+                    window.confirm(t('ideas.confirmDelete', { name: r.name })) && remove.mutate(r.id)
+                  }
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+            ),
+          },
+        ]}
+      />
+    </Card>
+  );
+}
+
+function ComponentList() {
+  const t = useT();
+  const qc = useQueryClient();
+  const comps = useQuery({ queryKey: ['components'], queryFn: () => api.get<Component[]>('/components') });
+  const [editing, setEditing] = useState<Component | 'new' | null>(null);
+  return (
+    <Card className="flex flex-col gap-3">
+      <div className="flex">
+        <p className="text-sm text-muted">{t('components.help')}</p>
+        <Button variant="primary" className="ml-auto" onClick={() => setEditing('new')}>
+          <Plus className="size-4" />
+          {t('components.new')}
+        </Button>
+      </div>
+      <SortableTable<Component>
+        rows={comps.data ?? []}
+        rowKey={(r) => r.id}
+        initialSort="category"
+        columns={[
+          {
+            key: 'category',
+            label: t('components.category'),
+            value: (r) => ['protein', 'starch', 'vegetable', 'sauce'].indexOf(r.category),
+            className: 'w-36',
+            render: (r) => t(`category.${r.category}`),
+          },
+          {
+            key: 'name',
+            label: t('recipes.name'),
+            value: (r) => r.name,
+            render: (r) => (
+              <button
+                type="button"
+                className="text-left font-medium hover:text-primary"
+                onClick={() => setEditing(r)}
+              >
+                {r.name}
+              </button>
+            ),
+          },
+          { key: 'tags', label: t('recipes.tags'), value: (r) => r.tags.join(', ') },
+        ]}
+      />
+      {editing && (
+        <ComponentEditor
+          component={editing === 'new' ? null : editing}
+          onClose={() => {
+            setEditing(null);
+            qc.invalidateQueries({ queryKey: ['components'] });
+          }}
+        />
+      )}
+    </Card>
+  );
+}
+
+function ComponentEditor({ component, onClose }: { component: Component | null; onClose: () => void }) {
+  const t = useT();
+  const [name, setName] = useState(component?.name ?? '');
+  const [category, setCategory] = useState<Component['category']>(component?.category ?? 'protein');
+  const [preparation, setPreparation] = useState(component?.preparation ?? '');
+  const [tags, setTags] = useState(component?.tags.join(', ') ?? '');
+  const [equipment, setEquipment] = useState(component?.equipment.join(', ') ?? '');
+  const [ingredients, setIngredients] = useState(
+    (component?.ingredients ?? []).map((i) => ({ ...i, q: formatQty(i.quantity_per_person) })),
+  );
+  const rows = useRowKeys(ingredients.length);
+  const save = useMutation({
+    mutationFn: () => {
+      const body = {
+        name,
+        category,
+        preparation,
+        tags: splitList(tags),
+        equipment: splitList(equipment),
+        ingredients: ingredients
+          .filter((i) => i.name.trim())
+          .map((i) => ({
+            name: i.name.trim(),
+            quantity_per_person: i.q.trim() === '' ? null : Number(i.q.replace(',', '.')),
+            unit: i.unit,
+          })),
+      };
+      return component ? api.put(`/components/${component.id}`, body) : api.post('/components', body);
+    },
+    onSuccess: onClose,
+  });
+  const remove = useMutation({
+    mutationFn: () => api.del(`/components/${component?.id}`),
+    onSuccess: onClose,
+  });
+  return (
+    <Dialog open onClose={onClose} title={component ? component.name : t('components.new')}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <div className="grid gap-4 sm:grid-cols-[1fr_200px]">
+          <Field label={t('recipes.name')}>
+            <Input value={name} onChange={(e) => setName(e.target.value)} required />
+          </Field>
+          <Field label={t('components.category')}>
+            <Select value={category} onChange={(e) => setCategory(e.target.value as Component['category'])}>
+              {(['protein', 'starch', 'vegetable', 'sauce'] as const).map((c) => (
+                <option key={c} value={c}>
+                  {t(`category.${c}`)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('recipes.tagsHelp')}>
+            <Input value={tags} onChange={(e) => setTags(e.target.value)} />
+          </Field>
+          <Field label={t('recipes.equipmentHelp')}>
+            <Input value={equipment} onChange={(e) => setEquipment(e.target.value)} />
+          </Field>
+        </div>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm text-muted">{t('components.ingredientsPerPerson')}</legend>
+          {ingredients.map((ing, n) => (
+            <div key={rows.keys[n]} className="grid grid-cols-[1fr_96px_96px_40px] gap-2">
+              <Input
+                aria-label={t('recipes.ingredient')}
+                value={ing.name}
+                onChange={(e) =>
+                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, name: e.target.value } : x)))
+                }
+              />
+              <Input
+                aria-label={t('shopping.quantity')}
+                inputMode="decimal"
+                value={ing.q}
+                onChange={(e) =>
+                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, q: e.target.value } : x)))
+                }
+              />
+              <Input
+                aria-label={t('shopping.unit')}
+                value={ing.unit}
+                onChange={(e) =>
+                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, unit: e.target.value } : x)))
+                }
+              />
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={t('common.delete')}
+                onClick={() => {
+                  rows.remove(n);
+                  setIngredients(ingredients.filter((_, i) => i !== n));
+                }}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+          ))}
+          <Button
+            className="self-start"
+            onClick={() =>
+              setIngredients([...ingredients, { name: '', quantity_per_person: null, unit: '', q: '' }])
+            }
+          >
+            <Plus className="size-4" />
+            {t('recipes.addIngredient')}
+          </Button>
+        </fieldset>
+        <Field label={t('components.preparation')}>
+          <Textarea rows={4} value={preparation} onChange={(e) => setPreparation(e.target.value)} />
+        </Field>
+        <div className="flex gap-2">
+          {component && (
+            <Button
+              variant="danger"
+              onClick={() =>
+                window.confirm(t('recipes.confirmDelete', { name: component.name })) && remove.mutate()
+              }
+            >
+              {t('common.delete')}
+            </Button>
+          )}
+          <Button className="ml-auto" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" variant="primary">
+            {t('common.save')}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

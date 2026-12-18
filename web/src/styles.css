@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+/* Palette D-18: cream yellow background, dark orange accents, brown text, sage green for « validated »,
+   sun red for alerts. Contrast WCAG AA measured on the background. */
+@theme {
+  --color-background: #fff8e1;
+  --color-surface: #fffdf5;
+  --color-foreground: #3b2a1a;
+  --color-muted: #6b5a48;
+  --color-border: #e8d9b5;
+  --color-primary: #b4460f;
+  --color-primary-hover: #973a0c;
+  --color-primary-foreground: #ffffff;
+  --color-primary-soft: #fbe3cf;
+  --color-success: #3f6b4e;
+  --color-success-soft: #dcebdf;
+  --color-danger: #b3261e;
+  --color-danger-soft: #f8dcd9;
+  --radius-md: 8px;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html,
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+}
+
+/* Fields: 14 px on desktop, 16 px on iPhone / iPad (no zoom on focus). */
+input,
+select,
+textarea {
+  font-size: 14px;
+}
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* A5 print of the menu: only the element marked .print-area. */
+@media print {
+  @page {
+    size: A5 landscape;
+    margin: 8mm;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    inset: 0;
+  }
+}

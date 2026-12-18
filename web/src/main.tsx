@@ -1,0 +1,87 @@
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Layout } from './components/Layout';
+import { LangContext } from './i18n';
+import { ApiError, api, type Meta } from './lib/api';
+import { AdminPage } from './pages/Admin';
+import { AuthPage } from './pages/Auth';
+import { RecipesPage } from './pages/Recipes';
+import { ShoppingPage } from './pages/Shopping';
+import { WeekPage } from './pages/Week';
+import './styles.css';
+
+const rootRoute = createRootRoute({ component: Layout });
+const weekRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  validateSearch: (s: Record<string, unknown>): { start?: string } =>
+    typeof s.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.start) ? { start: s.start } : {},
+  component: WeekPage,
+});
+const shoppingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/courses',
+  validateSearch: (s: Record<string, unknown>): { start?: string } =>
+    typeof s.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.start) ? { start: s.start } : {},
+  component: ShoppingPage,
+});
+const recipesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/recettes',
+  component: RecipesPage,
+});
+const adminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/administration',
+  component: AdminPage,
+});
+
+const router = createRouter({
+  routeTree: rootRoute.addChildren([weekRoute, shoppingRoute, recipesRoute, adminRoute]),
+});
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router;
+  }
+}
+
+// Session expired: any 401 sends back to the login page.
+const onError = (error: Error) => {
+  if (error instanceof ApiError && error.status === 401)
+    queryClient.invalidateQueries({ queryKey: ['auth'] });
+};
+const queryClient: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onError }),
+  mutationCache: new MutationCache({ onError }),
+  defaultOptions: { queries: { retry: false, staleTime: 10_000 } },
+});
+
+function App() {
+  const state = useQuery({
+    queryKey: ['auth'],
+    queryFn: () => api.get<{ has_password: boolean; logged_in: boolean }>('/auth/state'),
+  });
+  const meta = useQuery({ queryKey: ['meta'], queryFn: () => api.get<Meta>('/meta') });
+  const lang = meta.data?.language ?? 'fr';
+  if (!state.data) return null;
+  return (
+    <LangContext.Provider value={lang}>
+      {state.data.logged_in ? (
+        <RouterProvider router={router} />
+      ) : (
+        <AuthPage hasPassword={state.data.has_password} />
+      )}
+    </LangContext.Provider>
+  );
+}
+
+createRoot(document.getElementById('root') as HTMLElement).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <App />
+    </QueryClientProvider>
+  </StrictMode>,
+);
