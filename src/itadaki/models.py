@@ -197,7 +197,7 @@ class Proposal(Base):
     kind: Mapped[str] = mapped_column(String(8))  # recipe | plate
     recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
     component_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
-    source: Mapped[str] = mapped_column(String(12))  # known | plate | new | manual
+    source: Mapped[str] = mapped_column(String(12))  # known | plate | new | manual | base (R-IDEAS-01)
     bonus: Mapped[bool] = mapped_column(default=False)
     status: Mapped[str] = mapped_column(String(10), default="proposed")  # proposed | kept | rejected
     # R-PLACE-01: position of the slot the engine planned this dish for; None when it planned none.
@@ -226,7 +226,8 @@ class EngineRun(Base):
     __tablename__ = "engine_runs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     week_id: Mapped[int] = mapped_column(ForeignKey("weeks.id", ondelete="CASCADE"), index=True)
-    status: Mapped[str] = mapped_column(String(10), default="running")  # running | done | failed
+    status: Mapped[str] = mapped_column(String(10), default="running")  # running | done | failed | cancelled
+    cancel_requested: Mapped[bool] = mapped_column(default=False)  # R-ENG-03: stop at the next step
     requested: Mapped[int] = mapped_column(Integer, default=0)
     instruction: Mapped[str] = mapped_column(Text, default="")
     iterations: Mapped[int] = mapped_column(Integer, default=0)

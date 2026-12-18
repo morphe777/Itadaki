@@ -226,6 +226,21 @@ def start_run(sessions: Callable[[], Any], week_id: int, replace_id: int | None,
     return run_id
 
 
+class RunCancelled(Exception):
+    """R-ENG-03: the user stopped the run; raised at the next step."""
+
+
+def cancel_run(sessions: Callable[[], Any], week_id: int) -> bool:
+    """R-ENG-03: ask the running run of the week to stop. It stops at its next step: an AI call already started goes
+    to its end (and is paid). False when nothing runs."""
+    with sessions() as db, db.begin():
+        run = db.scalar(select(EngineRun).where(EngineRun.week_id == week_id, EngineRun.status == "running"))
+        if run is None:
+            return False
+        run.cancel_requested = True
+        return True
+
+
 def execute_run(sessions: Callable[[], Any], run_id: int, replace_id: int | None, llm: LLM) -> None:
     """Background job. Reads in one transaction, calls the AI outside any transaction, writes in another one."""
     try:
@@ -240,6 +255,8 @@ def execute_run(sessions: Callable[[], Any], run_id: int, replace_id: int | None
             """R-ENG-02: each step in its own short transaction, read by the week page while the run goes on."""
             with sessions() as db, db.begin():
                 r = db.get(EngineRun, run_id)
+                if r.cancel_requested:
+                    raise RunCancelled
                 r.step, r.step_started_at = step, datetime.now(UTC)
                 if turn:
                     r.iterations = turn
@@ -255,6 +272,12 @@ def execute_run(sessions: Callable[[], Any], run_id: int, replace_id: int | None
             run.status = "done"
             run.iterations = result.iterations
             run.remarks = result.remarks
+            run.finished_at = datetime.now(UTC)
+    except RunCancelled:
+        log.info("engine_run_cancelled", extra={"run_id": run_id})
+        with sessions() as db, db.begin():
+            run = db.get(EngineRun, run_id)
+            run.status = "cancelled"
             run.finished_at = datetime.now(UTC)
     except Exception as exc:
         detail = exc.detail if isinstance(exc, HTTPException) else str(exc)

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from itadaki import photos
-from itadaki.domain import country, equipment, shopping, timing
+from itadaki.domain import country, equipment, ideas, shopping, timing
 from itadaki.domain.config import AppConfig, Secrets, secret_hint, slot_key
 from itadaki.domain.week import (
     SlotState,
@@ -243,6 +243,15 @@ def slot_photo(db: Session, s: Slot) -> str:
     return photos.url_of(recipe.photo) if recipe is not None else ""
 
 
+def slot_country(db: Session, s: Slot) -> str:
+    """R-COUNTRY-01: the country of the dish on a meal: the dish placed, else its fixed recipe."""
+    proposal = db.get(Proposal, s.proposal_id) if s.proposal_id else None
+    if proposal is not None:
+        return proposal_country(proposal)
+    recipe = db.get(Recipe, s.fixed_recipe_id) if s.fixed_recipe_id else None
+    return recipe.country if recipe is not None else ""
+
+
 def proposal_country(p: Proposal) -> str:
     """R-COUNTRY-01: the country of the recipe, or of the discovery draft (its tags count too)."""
     if p.recipe:
@@ -303,38 +312,128 @@ def load_typical_week(week: Week, cfg: AppConfig, keep_by_hand: bool = False) ->
     week.slots = slots  # slots outside the new range are deleted; their dishes go back to « kept, to place »
 
 
+def _free(s: Slot) -> bool:
+    """A free meal: covered, not fixed, nothing on it."""
+    return s.covered and not s.fixed and not s.proposal_id and not s.off_track
+
+
+def _fits(cfg: AppConfig, p: Proposal, s: Slot) -> bool:
+    """R-PLACE-02 on a free meal."""
+    return _free(s) and timing.fits(proposal_minutes(p), slot_max_minutes(cfg, s))
+
+
+def place_one(week: Week, cfg: AppConfig, p: Proposal, planned_first: bool = True) -> bool:
+    """R-PLACE-01/02 for one dish: its planned meal when free and the dish fits its time, else the first free meal,
+    in time order, where it fits. False when it fits nowhere (it stays « to place »)."""
+    slots = sorted(week.slots, key=lambda s: s.position)
+    planned = next((s for s in slots if s.position == p.planned_position), None) if planned_first else None
+    if planned is not None and _fits(cfg, p, planned):
+        target: Slot | None = planned
+    else:
+        target = next((s for s in slots if _fits(cfg, p, s)), None)
+    if target is None:
+        return False
+    target.proposal_id = p.id
+    return True
+
+
 def place_selected(week: Week, cfg: AppConfig) -> int:
     """R-PLACE-01/02: place every selected dish not placed yet: on the meal the engine planned for it when that meal
     is free and the dish fits its time, else on the first free meal, in time order, where it fits. The dishes left
-    for that second pass go longest first, so the short meals stay for the short dishes. A free meal: covered, not
-    fixed, nothing on it. A dish that fits nowhere stays to place. Returns the number of dishes placed."""
-
-    def free(s: Slot) -> bool:
-        return s.covered and not s.fixed and not s.proposal_id and not s.off_track
-
-    def fits(p: Proposal, s: Slot) -> bool:
-        return timing.fits(proposal_minutes(p), slot_max_minutes(cfg, s))
-
+    for that second pass go longest first, so the short meals stay for the short dishes. A dish that fits nowhere
+    stays to place. Returns the number of dishes placed."""
     placed_ids = {s.proposal_id for s in week.slots if s.proposal_id}
     waiting = [p for p in week.proposals if p.status == "kept" and p.id not in placed_ids]
-    slots = sorted(week.slots, key=lambda s: s.position)
-    by_position = {s.position: s for s in slots}
-    later = []
     count = 0
+    later = []
     for p in waiting:
-        planned = by_position.get(p.planned_position) if p.planned_position is not None else None
-        if planned is not None and free(planned) and fits(p, planned):
+        planned = next((s for s in week.slots if s.position == p.planned_position), None)
+        if planned is not None and _fits(cfg, p, planned):
             planned.proposal_id = p.id
             count += 1
         else:
             later.append(p)
     later.sort(key=lambda p: -(proposal_minutes(p) or 0))
     for p in later:
-        slot = next((s for s in slots if free(s) and fits(p, s)), None)
-        if slot is not None:
-            slot.proposal_id = p.id
-            count += 1
+        count += place_one(week, cfg, p, planned_first=False)
     return count
+
+
+def select_proposal(db: Session, week: Week, cfg: AppConfig, proposal_id: int) -> bool:
+    """R-PLACE-04: ✓ Select keeps the dish and places it at once (R-PLACE-01/02). Returns False when it fits
+    nowhere: it is kept, « to place »."""
+    set_proposal_status(db, week, proposal_id, "kept")
+    p = next(x for x in week.proposals if x.id == proposal_id)
+    if any(s.proposal_id == p.id for s in week.slots):
+        return True
+    return place_one(week, cfg, p)
+
+
+def other_dish(db: Session, week: Week, cfg: AppConfig, proposal_id: int) -> Proposal:
+    """R-PROP-02: « Other dish », without AI: the proposal is rejected and its planned meal gets the next unused
+    other idea (bonus dish still proposed, not placed) that fits that meal's time. 409 when there is none."""
+    p = next((x for x in week.proposals if x.id == proposal_id), None)
+    if p is None:
+        raise not_found("proposal")
+    meal = next((s for s in week.slots if s.position == p.planned_position), None)
+    limit = slot_max_minutes(cfg, meal) if meal is not None else None
+    placed = {s.proposal_id for s in week.slots if s.proposal_id}
+    spare = next(
+        (
+            x
+            for x in week.proposals
+            if x.bonus and x.status == "proposed" and x.id not in placed and timing.fits(proposal_minutes(x), limit)
+        ),
+        None,
+    )
+    if spare is None:
+        raise HTTPException(409, "no other idea left")
+    set_proposal_status(db, week, p.id, "rejected")
+    spare.bonus, spare.planned_position = False, p.planned_position
+    return spare
+
+
+def clear_pending(week: Week) -> int:
+    """R-PROP-03: « Clear all » removes the proposals still waiting for a choice; placed, selected and rejected
+    dishes stay. Returns how many were removed."""
+    pending = [p for p in week.proposals if p.status == "proposed"]
+    for p in pending:
+        week.proposals.remove(p)
+    return len(pending)
+
+
+def top_up_ideas(db: Session, week: Week, cfg: AppConfig) -> int:
+    """R-IDEAS-01: complete the other ideas of the week up to ideas.IDEAS_TOTAL with recipes of the base."""
+    waiting = [p for p in week.proposals if p.bonus and p.status == "proposed"]
+    missing = ideas.IDEAS_TOTAL - len(waiting)
+    if missing <= 0:
+        return 0
+    in_week = {p.recipe_id for p in week.proposals if p.recipe_id}
+    in_week |= {s.fixed_recipe_id for s in week.slots if s.fixed_recipe_id}
+    since = week.start_date - timedelta(weeks=ideas.RECENT_WEEKS)
+    last: dict[int, date] = {}
+    recent: set[int] = set()
+    for w in db.scalars(select(Week).where(Week.start_date < week.start_date)):
+        by_id = {x.id: x for x in w.proposals}
+        for sl in w.slots:
+            p = by_id.get(sl.proposal_id) if sl.proposal_id else None
+            if p is None or not p.recipe_id:
+                continue
+            last[p.recipe_id] = max(sl.day, last.get(p.recipe_id, date.min))
+            if w.start_date >= since:
+                recent.add(p.recipe_id)
+    candidates = [
+        ideas.Candidate(r.id, r.country, last.get(r.id))
+        for r in db.scalars(select(Recipe).where(Recipe.status != "failed"))
+        if r.id not in in_week and r.id not in recent
+    ]
+    countries = {proposal_country(p) for p in week.proposals if p.status != "rejected"}
+    reason = "Idée prise dans les recettes." if cfg.language == "fr" else "Idea taken from the recipes."
+    chosen = ideas.pick(candidates, countries, missing)
+    for rid in chosen:
+        week.proposals.append(Proposal(kind="recipe", recipe_id=rid, source="base", bonus=True, reason=reason))
+    db.flush()
+    return len(chosen)
 
 
 def follow_typical_week(db: Session, cfg: AppConfig, today: date) -> None:
@@ -376,6 +475,7 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "proposal_id": s.proposal_id,
                 "off_track": s.off_track,
                 "photo_url": slot_photo(db, s),
+                "country": slot_country(db, s),  # R-COUNTRY-01: for the world tour
             }
             for s in week.slots
         ],
@@ -394,6 +494,8 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "bonus": p.bonus,
                 "status": p.status,
                 "reason": p.reason,
+                "planned_position": p.planned_position,  # R-PLACE-01: the meal planned by the engine
+                "photo_url": photos.url_of(p.recipe.photo) if p.recipe else "",
             }
             for p in week.proposals
         ],
@@ -510,6 +612,7 @@ def store_menu(db: Session, week: Week, menu: MenuOut, remarks: list[str], repla
         add(item, True)
     week.engine_remarks = remarks
     db.flush()
+    top_up_ideas(db, week, get_config(db))  # R-IDEAS-01
 
 
 # ---------------------------------------------------------------- shopping list

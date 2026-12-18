@@ -524,6 +524,42 @@ def patch_proposal(week_id: int, proposal_id: int, body: ProposalPatch, db: Sess
     return services.week_dict(db, week)
 
 
+@router.post("/weeks/{week_id}/proposals/{proposal_id}/select")
+def select_proposal(week_id: int, proposal_id: int, db: Session = DB) -> dict[str, Any]:
+    """R-PLACE-04: ✓ Select: keep the dish and place it at once; placed=false when it fits nowhere (« to place »)."""
+    week = services.load_week(db, week_id)
+    placed = services.select_proposal(db, week, services.get_config(db), proposal_id)
+    db.flush()
+    return {**services.week_dict(db, week), "placed": placed}
+
+
+@router.post("/weeks/{week_id}/proposals/{proposal_id}/other")
+def other_dish(week_id: int, proposal_id: int, db: Session = DB) -> dict[str, Any]:
+    """R-PROP-02: « Other dish » without AI; 409 when no other idea fits."""
+    week = services.load_week(db, week_id)
+    services.other_dish(db, week, services.get_config(db), proposal_id)
+    db.flush()
+    return services.week_dict(db, week)
+
+
+@router.delete("/weeks/{week_id}/proposals")
+def clear_proposals(week_id: int, db: Session = DB) -> dict[str, Any]:
+    """R-PROP-03: « Clear all »: the proposals waiting for a choice go; placed, selected and rejected dishes stay."""
+    week = services.load_week(db, week_id)
+    removed = services.clear_pending(week)
+    db.flush()
+    return {**services.week_dict(db, week), "removed": removed}
+
+
+@router.post("/weeks/{week_id}/engine/cancel")
+def cancel_engine(week_id: int, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-ENG-03: stop the running run at its next step. 409 when nothing runs."""
+    services.load_week(db, week_id)
+    if not engine.cancel_run(request.app.state.db.sessions, week_id):
+        raise HTTPException(409, "the engine is not running for this week")
+    return {"cancelling": True}
+
+
 class EngineIn(BaseModel):
     replace_proposal_id: int | None = None
     instruction: str = Field(default="", max_length=500)

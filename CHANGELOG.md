@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - Search everywhere with Cmd+K (Ctrl+K) or the magnifier of the top bar: recipes, components, ideas, weeks and shopping lists, one block per domain; arrows, Enter and Escape.
 - « Equipment » column in the recipe and component lists; a tag naming an item of the equipment list becomes equipment (existing tags moved). Search finds recipes by their equipment.
 - Preparation and cooking times of a recipe (form, « Time » column; the AI gives them for its discoveries). Each meal of the typical week may have a maximum time: « Place » and the AI only put a dish where preparation + cooking fits.
+- Week page API: select places the dish at once; « other dish » without AI; clear the proposals waiting for a choice; other ideas completed up to 8 with recipes of the base (never served recently, countries varied); a running engine can be stopped (at its next step).
 - « Place » button: puts the selected dishes on the free meals, on the meal planned by the AI first, else on the first free meal.
 
 ### Changed
