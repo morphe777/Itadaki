@@ -1,0 +1,18 @@
+# Itadaki: production stack (Portainer or docker compose).
+# Data: bind mount (./data by default) holding the SQLite base itadaki.db, owned by UID:GID 1000:1000 on the host.
+# First launch: the one-time code to create the password is written in the container logs.
+# API keys (Claude, Tavily) and the SearXNG address are set in the app: Administration > API keys / Menu engine.
+services:
+  itadaki:
+    image: morphe777/itadaki:latest
+    container_name: itadaki
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "${ITADAKI_BIND_IP:-127.0.0.1}:4540:4540"
+    volumes:
+      - ${ITADAKI_DATA_DIR:-./data}:/data
+    environment:
+      TZ: Europe/Paris
+      # true behind an HTTPS reverse proxy (session cookie « Secure »); false for plain HTTP on the local network.
+      ITADAKI_SECURE_COOKIES: ${ITADAKI_SECURE_COOKIES:-true}
