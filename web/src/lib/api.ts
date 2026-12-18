@@ -69,6 +69,22 @@ export interface Recipe {
   updated_at: string;
 }
 
+/** R-RATE-01: Raté / Bien / À refaire; "" = not rated. */
+export type Rating = '' | 'failed' | 'good' | 'again';
+
+/** R-VERSION-01 */
+export interface RecipeVersion {
+  id: number;
+  number: number;
+  created_at: string;
+  base_servings: number;
+  ingredients: Ingredient[];
+  steps: string[];
+  rating: Rating;
+  comment: string;
+  changes: { name: string; change: 'added' | 'removed' | 'changed'; main: string; version: string }[];
+}
+
 export interface ComponentIngredient {
   name: string;
   quantity_per_person: number | null;

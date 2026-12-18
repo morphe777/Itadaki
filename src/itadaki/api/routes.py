@@ -12,14 +12,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from itadaki import __version__, photos, search, security, services
+from itadaki import __version__, photos, search, security, services, webpage
 from itadaki.api.access import enforce
 from itadaki.config import Settings
 from itadaki.domain.config import AppConfig
-from itadaki.domain.week import today_paris, upcoming_week_start
+from itadaki.domain.week import slot_guests, today_paris, upcoming_week_start
 from itadaki.engine import service as engine
 from itadaki.engine.prompts import DEFAULT_PROMPTS
-from itadaki.models import ApiToken, Component, Idea, Proposal, Recipe, ShoppingItem
+from itadaki.models import ApiToken, Component, Idea, Proposal, Recipe, RecipeVersion, ShoppingItem
 
 router = APIRouter(prefix="/api")
 
@@ -266,7 +266,104 @@ def delete_recipe(recipe_id: int, request: Request, db: Session = DB) -> dict[st
     return {"ok": True}
 
 
+@router.get("/recipes/{recipe_id}/kitchen")
+def recipe_kitchen(
+    recipe_id: int, guests: int | None = Query(default=None, ge=1, le=50), db: Session = DB
+) -> dict[str, Any]:
+    """R-COOK-01: the recipe for the kitchen, quantities for guests (default: its servings)."""
+    r = _recipe(db, recipe_id)
+    return services.kitchen_dict(r, [], guests or r.base_servings)
+
+
+# ---------------------------------------------------------------- recipe versions (R-VERSION-01)
+
+
+class VersionIn(BaseModel):
+    base_servings: int | None = Field(default=None, ge=1, le=50)
+    ingredients: list[IngredientIn] | None = None
+    steps: list[str] | None = None
+    rating: Literal["", "failed", "good", "again"] | None = None  # R-RATE-01
+    comment: str | None = Field(default=None, max_length=4000)
+
+
+class NewVersionIn(BaseModel):
+    comment: str = Field(default="", max_length=4000)
+
+
+def _version(r: Recipe, version_id: int) -> RecipeVersion:
+    v = next((x for x in r.versions if x.id == version_id), None)
+    if v is None:
+        raise services.not_found("version")
+    return v
+
+
+@router.get("/recipes/{recipe_id}/versions")
+def list_versions(recipe_id: int, db: Session = DB) -> list[dict[str, Any]]:
+    r = _recipe(db, recipe_id)
+    return [services.version_dict(r, v) for v in r.versions]
+
+
+@router.post("/recipes/{recipe_id}/versions")
+def create_version(recipe_id: int, body: NewVersionIn, db: Session = DB) -> dict[str, Any]:
+    """A new version starts as a copy of the main recipe."""
+    r = _recipe(db, recipe_id)
+    v = services.new_version(r, body.comment)
+    db.flush()
+    return services.version_dict(r, v)
+
+
+@router.put("/recipes/{recipe_id}/versions/{version_id}")
+def put_version(recipe_id: int, version_id: int, body: VersionIn, db: Session = DB) -> dict[str, Any]:
+    r = _recipe(db, recipe_id)
+    v = _version(r, version_id)
+    services.apply_version(v, body.model_dump())
+    db.flush()
+    return services.version_dict(r, v)
+
+
+@router.delete("/recipes/{recipe_id}/versions/{version_id}")
+def delete_version(recipe_id: int, version_id: int, db: Session = DB) -> dict[str, bool]:
+    r = _recipe(db, recipe_id)
+    r.versions.remove(_version(r, version_id))
+    db.flush()
+    return {"ok": True}
+
+
+@router.post("/recipes/{recipe_id}/versions/{version_id}/promote")
+def promote_version(recipe_id: int, version_id: int, db: Session = DB) -> dict[str, Any]:
+    """The version becomes the main recipe; the former main recipe is kept as a version."""
+    r = _recipe(db, recipe_id)
+    services.promote_version(r, _version(r, version_id), services.get_config(db).equipment)
+    db.flush()
+    return services.recipe_dict(r)
+
+
 # ---------------------------------------------------------------- photos (R-PHOTO-01..03)
+
+
+class RecipeImportIn(BaseModel):
+    url: str = Field(min_length=8, max_length=500)
+
+
+@router.post("/recipes/import")
+def import_recipe(body: RecipeImportIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-IMPORT-02: the recipe of a web page, written by the AI in the app format, at « to test ».
+
+    image_url: the picture of the page, for the browser to shrink and save as the recipe photo (R-PHOTO-01)."""
+    url = body.url.strip()
+    known = db.scalars(select(Recipe).where(Recipe.source_url == url)).first()
+    if known is not None:
+        raise HTTPException(409, "recipe already imported from this address")
+    html, final_url = webpage.download(url)
+    page = webpage.read(final_url, html)
+    if not page.recipe and len(page.text) < 200:
+        raise HTTPException(422, "no recipe found on this page")
+    cfg = services.get_config(db)
+    llm = request.app.state.llm_factory(cfg, services.get_secrets(db))
+    r = engine.url_to_recipe(db, page, cfg, llm)
+    r.source_url = url
+    db.flush()
+    return {**services.recipe_dict(r), "image_url": page.image}
 
 
 @router.put("/recipes/{recipe_id}/photo")
@@ -493,6 +590,22 @@ def patch_slot(week_id: int, slot_id: int, body: SlotPatch, db: Session = DB) ->
     services.update_slot(db, week, slot_id, body.model_dump(exclude_unset=True))
     db.flush()
     return services.week_dict(db, week)
+
+
+@router.get("/weeks/{week_id}/slots/{slot_id}/kitchen")
+def slot_kitchen(
+    week_id: int, slot_id: int, guests: int | None = Query(default=None, ge=1, le=50), db: Session = DB
+) -> dict[str, Any]:
+    """R-COOK-01: the dish of a meal for the kitchen, quantities for its guests (or guests when given)."""
+    week = services.load_week(db, week_id)
+    slot = next((s for s in week.slots if s.id == slot_id), None)
+    if slot is None:
+        raise services.not_found("slot")
+    recipe, comps = services.dish_of_slot(db, week, slot)
+    if recipe is None and not comps:
+        raise HTTPException(404, "nothing to cook on this meal")
+    cfg = services.get_config(db)
+    return services.kitchen_dict(recipe, comps, guests or slot_guests(cfg, slot.day, slot.meal, slot.guests))
 
 
 @router.post("/weeks/{week_id}/place")

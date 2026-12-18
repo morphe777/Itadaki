@@ -90,12 +90,12 @@ def _public(host: str) -> bool:
     return bool(addresses) and all(ipaddress.ip_address(str(a).split("%")[0]).is_global for a in addresses)
 
 
-def check_url(url: str) -> None:
+def check_url(url: str, what: str = "picture") -> None:
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise HTTPException(422, "picture address must start with http:// or https://")
+        raise HTTPException(422, f"{what} address must start with http:// or https://")
     if not _public(parts.hostname):
-        raise HTTPException(422, "picture address must be a public internet address")
+        raise HTTPException(422, f"{what} address must be a public internet address")
 
 
 def download(url: str) -> tuple[bytes, str]:

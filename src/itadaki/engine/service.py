@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from itadaki import webpage
 from itadaki.config import Settings
 from itadaki.domain import timing
 from itadaki.domain.checker import CheckContext
@@ -306,4 +307,23 @@ def idea_to_recipe(db: Session, idea: Idea, cfg: AppConfig, llm: LLM) -> Recipe:
     )
     recipe = new_recipe_from_ai(db, out, f"Écrite par l'IA depuis l'idée « {idea.name} ».")
     idea.recipe_id = recipe.id
+    return recipe
+
+
+def url_to_recipe(db: Session, page: webpage.Page, cfg: AppConfig, llm: LLM) -> Recipe:
+    """R-IMPORT-02: the recipe of a web page, written in the normalized format by the AI, at « to test »."""
+    content: dict[str, object] = {"url": page.url, "title": page.title}
+    if page.recipe:
+        content["recipe"] = page.recipe
+    else:
+        content["text"] = page.text
+    out = llm.structured(
+        task="url_to_recipe",
+        system=prompt(cfg.prompts, "url_to_recipe"),
+        payload={"page": content, "equipment": cfg.equipment},
+        schema=RecipeOut,
+    )
+    recipe = new_recipe_from_ai(db, out, "")
+    recipe.origin = "import"
+    recipe.source_url = page.url
     return recipe

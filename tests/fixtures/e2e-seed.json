@@ -8,7 +8,7 @@
      "steps": ["Trancher.", "Cuire au four."]},
     {"name": "Omelette test", "base_servings": 2, "status": "validated", "tags": ["rapide"],
      "ingredients": [{"name": "Oeuf", "quantity": 4, "unit": "pièce"}, {"name": "Oignon", "quantity": 1, "unit": "pièce"}],
-     "steps": ["Battre.", "Cuire."]}
+     "steps": ["Battre.", "Cuire 3 min à feu doux."]}
   ],
   "ideas": [{"name": "Tajine test"}],
   "config": {"consumables": [{"name": "Lessive", "category": "Maison"}]}

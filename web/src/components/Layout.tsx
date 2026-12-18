@@ -3,6 +3,7 @@ import { Link, Outlet } from '@tanstack/react-router';
 import {
   BookOpen,
   CalendarDays,
+  CookingPot,
   LogOut,
   Moon,
   Search,
@@ -23,6 +24,7 @@ const NAV = [
   { to: '/', key: 'nav.week', icon: CalendarDays },
   { to: '/courses', key: 'nav.shopping', icon: ShoppingBasket },
   { to: '/recettes', key: 'nav.recipes', icon: BookOpen },
+  { to: '/cuisine', key: 'nav.kitchen', icon: CookingPot },
   { to: '/administration', key: 'nav.admin', icon: Settings },
 ] as const;
 

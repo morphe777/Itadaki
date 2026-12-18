@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from itadaki import photos
-from itadaki.domain import country, equipment, ideas, ingredients, shopping, timing
+from itadaki.domain import country, equipment, ideas, ingredients, kitchen, shopping, timing, versions
 from itadaki.domain.config import AppConfig, Secrets, secret_hint, slot_key
 from itadaki.domain.week import (
     SlotState,
@@ -30,6 +30,7 @@ from itadaki.models import (
     Proposal,
     Recipe,
     RecipeIngredient,
+    RecipeVersion,
     Setting,
     ShoppingItem,
     Slot,
@@ -157,6 +158,63 @@ def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
             for n, i in enumerate(data["ingredients"])
         ]
     return r
+
+
+# ---------------------------------------------------------------- recipe versions (R-VERSION-01)
+
+
+def _main_ingredients(r: Recipe) -> list[dict[str, Any]]:
+    return [{"name": i.name, "quantity": i.quantity, "unit": i.unit, "detail": i.detail} for i in r.ingredients]
+
+
+def version_dict(r: Recipe, v: RecipeVersion) -> dict[str, Any]:
+    return {
+        "id": v.id,
+        "number": v.number,
+        "created_at": v.created_at,
+        "base_servings": v.base_servings,
+        "ingredients": v.ingredients,
+        "steps": v.steps,
+        "rating": v.rating,
+        "comment": v.comment,
+        "changes": versions.compare(_main_ingredients(r), v.ingredients),
+    }
+
+
+def new_version(r: Recipe, comment: str = "") -> RecipeVersion:
+    """A copy of the main recipe, numbered after the last version."""
+    v = RecipeVersion(
+        number=max((x.number for x in r.versions), default=1) + 1,
+        base_servings=r.base_servings,
+        ingredients=_main_ingredients(r),
+        steps=list(r.steps),
+        comment=comment,
+    )
+    r.versions.append(v)
+    return v
+
+
+def apply_version(v: RecipeVersion, data: dict[str, Any]) -> None:
+    for key in ("base_servings", "steps", "comment"):
+        if data.get(key) is not None:
+            setattr(v, key, data[key])
+    if data.get("rating") is not None:
+        if data["rating"] not in ("", *versions.RATINGS):
+            raise HTTPException(422, "unknown rating")
+        v.rating = data["rating"]
+    if data.get("ingredients") is not None:
+        v.ingredients = [
+            {"quantity": i.get("quantity"), "unit": i.get("unit") or "", **_name_and_detail(i)}
+            for i in data["ingredients"]
+        ]
+
+
+def promote_version(r: Recipe, v: RecipeVersion, catalog: list[str]) -> None:
+    """R-VERSION-01: the version becomes the main recipe; the former main recipe is kept as a new version."""
+    new_version(r, "Ancienne version principale")
+    apply_recipe(r, {"base_servings": v.base_servings, "steps": v.steps, "ingredients": v.ingredients}, catalog)
+    r.versions.remove(v)
+    r.updated_at = datetime.now(UTC)  # the recipe changed even when only its ingredients did
 
 
 def search_recipes(db: Session, query: str = "", status: str = "", tag: str = "") -> list[Recipe]:
@@ -655,6 +713,65 @@ def _needs_of_slot(db: Session, week: Week, slot: Slot, cfg: AppConfig) -> tuple
         shopping.Need(i.name, shopping.scale(i.quantity, guests, recipe.base_servings), i.unit, recipe.name)
         for i in recipe.ingredients
     ]
+
+
+# ---------------------------------------------------------------- kitchen mode (R-COOK-01)
+
+
+def dish_of_slot(db: Session, week: Week, slot: Slot) -> tuple[Recipe | None, list[Component]]:
+    """The recipe, or the components of the composed plate, placed (or fixed) on a meal."""
+    if slot.proposal_id:
+        p = next((x for x in week.proposals if x.id == slot.proposal_id), None)
+        if p is not None and p.kind == "plate":
+            return None, [c for c in (db.get(Component, i) for i in p.component_ids) if c is not None]
+        return (p.recipe if p is not None else None), []
+    if slot.fixed and slot.fixed_recipe_id:
+        return db.get(Recipe, slot.fixed_recipe_id), []
+    return None, []
+
+
+def _steps(texts: list[str]) -> list[dict[str, Any]]:
+    return [{"text": s, "timers": kitchen.timers(s)} for s in texts]
+
+
+def kitchen_dict(recipe: Recipe | None, comps: list[Component], guests: int) -> dict[str, Any]:
+    """R-COOK-01: quantities for the guests (recipe: × guests / servings; component: per person), units kept."""
+    if recipe is not None:
+        sections = [
+            {
+                "title": recipe.name,
+                "ingredients": [
+                    {
+                        "name": i.name,
+                        "detail": i.detail,
+                        "quantity": shopping.scale(i.quantity, guests, recipe.base_servings),
+                        "unit": i.unit,
+                    }
+                    for i in recipe.ingredients
+                ],
+                "steps": _steps(recipe.steps),
+            }
+        ]
+        title, photo, base = recipe.name, photos.url_of(recipe.photo), recipe.base_servings
+    else:
+        sections = [
+            {
+                "title": c.name,
+                "ingredients": [
+                    {
+                        "name": i.name,
+                        "detail": i.detail,
+                        "quantity": shopping.per_person(i.quantity_per_person, guests),
+                        "unit": i.unit,
+                    }
+                    for i in c.ingredients
+                ],
+                "steps": _steps([line for line in c.preparation.splitlines() if line.strip()]),
+            }
+            for c in comps
+        ]
+        title, photo, base = " + ".join(c.name for c in comps), "", None
+    return {"title": title, "photo_url": photo, "guests": guests, "base_servings": base, "sections": sections}
 
 
 def category_of(db: Session, name: str) -> str:

@@ -1,10 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { BookOpen, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
+import {
+  BookOpen,
+  CalendarPlus,
+  CookingPot,
+  Globe,
+  Loader2,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { EquipmentPicker } from '@/components/Equipment';
 import { countryOptions, Flag } from '@/components/Flag';
+import { fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
 import { type PhotoChange, PhotoPicker, savePhoto, Thumb } from '@/components/RecipePhoto';
+import { RecipeVersions } from '@/components/RecipeVersions';
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
@@ -14,6 +26,7 @@ import { SortableTable } from '@/components/ui/sortable-table';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Component, type Idea, type Recipe } from '@/lib/api';
 import { useConfig } from '@/lib/hooks';
+import { fetchPicture, shrink } from '@/lib/image';
 import { useRowKeys } from '@/lib/rowKeys';
 import { cn, formatDate, formatQty } from '@/lib/utils';
 
@@ -66,6 +79,17 @@ export function RecipesPage() {
 }
 
 /** R-TIME-01: preparation + cooking, counting only what is known; null when both are unknown. */
+/** A dated note starts with the day in Paris (JJ-MM-AAAA), like every date of the app. */
+const todayParis = () =>
+  new Intl.DateTimeFormat('fr-FR', {
+    timeZone: 'Europe/Paris',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  })
+    .format(new Date())
+    .replaceAll('/', '-');
+
 const totalMinutes = (r: Recipe) =>
   r.prep_minutes === null && r.cook_minutes === null ? null : (r.prep_minutes ?? 0) + (r.cook_minutes ?? 0);
 const minutesText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
@@ -100,6 +124,8 @@ function RecipeList({ openId }: { openId?: number }) {
   const lang = useLang();
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<Recipe | 'new' | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [suggested, setSuggested] = useState('');
   useOpenFromSearch(openId, loadRecipe, setEditing);
   const recipes = useQuery({
     queryKey: ['recipes', q],
@@ -121,7 +147,11 @@ function RecipeList({ openId }: { openId?: number }) {
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
-        <Button variant="primary" className="ml-auto" onClick={() => setEditing('new')}>
+        <Button variant="ghost" className="ml-auto text-primary" onClick={() => setImporting(true)}>
+          <Globe />
+          {t('recipes.import')}
+        </Button>
+        <Button variant="primary" onClick={() => setEditing('new')}>
           <Plus />
           {t('recipes.new')}
         </Button>
@@ -222,13 +252,97 @@ function RecipeList({ openId }: { openId?: number }) {
         ]}
       />
       {editing && (
-        <RecipeEditor recipe={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
+        <RecipeEditor
+          key={editing === 'new' ? 'new' : `${editing.id}-${editing.updated_at}`}
+          recipe={editing === 'new' ? null : editing}
+          suggestedPhoto={suggested}
+          onReplaced={setEditing}
+          onClose={() => {
+            setEditing(null);
+            setSuggested('');
+          }}
+        />
+      )}
+      {importing && (
+        <ImportDialog
+          onClose={() => setImporting(false)}
+          onDone={(r) => {
+            setImporting(false);
+            setSuggested(r.image_url);
+            setEditing(r);
+          }}
+        />
       )}
     </div>
   );
 }
 
-function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () => void }) {
+/** R-IMPORT-02: a recipe from a web page, rewritten by the AI; it opens for review once saved. */
+function ImportDialog({
+  onClose,
+  onDone,
+}: {
+  onClose: () => void;
+  onDone: (r: Recipe & { image_url: string }) => void;
+}) {
+  const t = useT();
+  const lang = useLang();
+  const qc = useQueryClient();
+  const [url, setUrl] = useState('');
+  const run = useMutation({
+    mutationFn: () => api.post<Recipe & { image_url: string }>('/recipes/import', { url: url.trim() }),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['recipes'] });
+      onDone(r);
+    },
+  });
+  return (
+    <Dialog open onClose={onClose} title={t('recipes.import')} className="w-[min(560px,calc(100vw-32px))]">
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (url.trim()) run.mutate();
+        }}
+      >
+        <Field label={t('recipes.importUrl')} hint={t('recipes.importHint')}>
+          <Input
+            type="url"
+            required
+            autoFocus
+            placeholder="https://"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+        </Field>
+        {run.isPending && (
+          <p className="flex items-center gap-2 text-sm text-muted">
+            <Loader2 className="size-4 animate-spin" />
+            {t('recipes.importing')}
+          </p>
+        )}
+        {run.error && <p className="text-sm text-danger">{errorText(lang, run.error)}</p>}
+        <Button type="submit" variant="primary" className="self-end" disabled={run.isPending || !url.trim()}>
+          {t('recipes.importGo')}
+        </Button>
+      </form>
+    </Dialog>
+  );
+}
+
+function RecipeEditor({
+  recipe,
+  suggestedPhoto = '',
+  onClose,
+  onReplaced,
+}: {
+  recipe: Recipe | null;
+  suggestedPhoto?: string;
+  onClose: () => void;
+  /** R-VERSION-01: a promoted version replaces the main recipe: the form opens again on it. */
+  onReplaced?: (r: Recipe) => void;
+}) {
+  const navigate = useNavigate();
   const t = useT();
   const lang = useLang();
   const qc = useQueryClient();
@@ -238,14 +352,25 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
   const [tags, setTags] = useState(recipe?.tags.join(', ') ?? '');
   const [equipment, setEquipment] = useState(recipe?.equipment ?? []);
   const catalog = useConfig().data?.equipment ?? [];
-  const [ingredients, setIngredients] = useState(
-    (recipe?.ingredients ?? []).map((i) => ({ ...i, q: formatQty(i.quantity) })),
-  );
+  const [ingredients, setIngredients] = useState(toRows(recipe?.ingredients ?? []));
   const [steps, setSteps] = useState(recipe?.steps.join('\n') ?? '');
-  const rows = useRowKeys(ingredients.length);
   const [notes, setNotes] = useState(recipe?.notes ?? '');
   const [url, setUrl] = useState(recipe?.source_url ?? '');
   const [photo, setPhoto] = useState<PhotoChange>(null);
+  // R-IMPORT-02: the picture of an imported page is offered as the photo, saved with the form.
+  useEffect(() => {
+    if (!suggestedPhoto) return;
+    let gone = false;
+    fetchPicture(suggestedPhoto)
+      .then(shrink)
+      .then((blob) => {
+        if (!gone) setPhoto({ blob, preview: URL.createObjectURL(blob) });
+      })
+      .catch((e) => console.warn('page picture not taken (the photo buttons stay available)', e));
+    return () => {
+      gone = true;
+    };
+  }, [suggestedPhoto]);
   const [country, setCountry] = useState(recipe?.country ?? '');
   const [prep, setPrep] = useState(minutesText(recipe?.prep_minutes));
   const [cook, setCook] = useState(minutesText(recipe?.cook_minutes));
@@ -263,14 +388,7 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
         status,
         tags: splitList(tags),
         equipment,
-        ingredients: ingredients
-          .filter((i) => i.name.trim())
-          .map((i) => ({
-            name: i.name.trim(),
-            quantity: i.q.trim() === '' ? null : Number(i.q.replace(',', '.')),
-            unit: i.unit,
-            detail: (i.detail ?? '').trim(),
-          })),
+        ingredients: fromRows(ingredients),
         steps: steps
           .split('\n')
           .map((s) => s.trim())
@@ -357,74 +475,23 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
             <EquipmentPicker catalog={catalog} value={equipment} onChange={setEquipment} />
           </GroupField>
         </div>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-muted">{t('recipes.ingredients')}</legend>
-          {ingredients.map((ing, n) => (
-            <div
-              key={rows.keys[n]}
-              className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_72px_88px_auto] items-center gap-2"
-            >
-              <Input
-                aria-label={t('recipes.ingredient')}
-                value={ing.name}
-                onChange={(e) =>
-                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, name: e.target.value } : x)))
-                }
-              />
-              <Input
-                aria-label={t('recipes.ingredientDetail')}
-                placeholder={t('recipes.ingredientDetailPlaceholder')}
-                value={ing.detail ?? ''}
-                onChange={(e) =>
-                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, detail: e.target.value } : x)))
-                }
-              />
-              <Input
-                aria-label={t('shopping.quantity')}
-                inputMode="decimal"
-                value={ing.q}
-                onChange={(e) =>
-                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, q: e.target.value } : x)))
-                }
-              />
-              <Input
-                aria-label={t('shopping.unit')}
-                value={ing.unit}
-                onChange={(e) =>
-                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, unit: e.target.value } : x)))
-                }
-              />
-              <Button
-                size="icon-sm"
-                variant="danger-ghost"
-                aria-label={t('common.delete')}
-                onClick={() => {
-                  rows.remove(n);
-                  setIngredients(ingredients.filter((_, i) => i !== n));
-                }}
-              >
-                <Trash2 />
-              </Button>
-            </div>
-          ))}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="self-start text-primary"
-            onClick={() =>
-              setIngredients([...ingredients, { name: '', quantity: null, unit: '', detail: '', q: '' }])
-            }
-          >
-            <Plus />
-            {t('recipes.addIngredient')}
-          </Button>
-        </fieldset>
+        <IngredientRows legend={t('recipes.ingredients')} value={ingredients} onChange={setIngredients} />
         <Field label={t('recipes.steps')}>
           <Textarea rows={6} value={steps} onChange={(e) => setSteps(e.target.value)} />
         </Field>
         <Field label={t('recipes.notes')}>
           <Textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="-mt-2 self-start text-primary"
+          onClick={() => setNotes(`${todayParis()} : \n${notes}`)}
+        >
+          <CalendarPlus />
+          {t('recipes.datedNote')}
+        </Button>
+        {recipe && onReplaced && <RecipeVersions recipe={recipe} onPromoted={onReplaced} />}
         <Field label={t('recipes.source')}>
           <Input value={url} onChange={(e) => setUrl(e.target.value)} />
         </Field>
@@ -438,6 +505,12 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
               }
             >
               {t('common.delete')}
+            </Button>
+          )}
+          {recipe && (
+            <Button onClick={() => navigate({ to: '/cuisine', search: { recipe: recipe.id } })}>
+              <CookingPot />
+              {t('cook.open')}
             </Button>
           )}
           <Button className="ml-auto" onClick={onClose}>

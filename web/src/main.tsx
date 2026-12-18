@@ -9,6 +9,7 @@ import { LangContext } from './i18n';
 import { ApiError, api, type Meta } from './lib/api';
 import { AdminPage } from './pages/Admin';
 import { AuthPage } from './pages/Auth';
+import { KitchenPage, type KitchenSearch } from './pages/Kitchen';
 import { RecipesPage } from './pages/Recipes';
 import { ShoppingPage } from './pages/Shopping';
 import { WeekPage } from './pages/Week';
@@ -44,6 +45,17 @@ const recipesRoute = createRoute({
   }),
   component: RecipesPage,
 });
+const kitchenRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/cuisine',
+  // R-COOK-01: a meal of a week, or a recipe; nothing = the meals of the week.
+  validateSearch: (s: Record<string, unknown>): KitchenSearch => ({
+    week: typeof s.week === 'number' ? s.week : undefined,
+    slot: typeof s.slot === 'number' ? s.slot : undefined,
+    recipe: typeof s.recipe === 'number' ? s.recipe : undefined,
+  }),
+  component: KitchenPage,
+});
 const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/administration',
@@ -51,7 +63,7 @@ const adminRoute = createRoute({
 });
 
 const router = createRouter({
-  routeTree: rootRoute.addChildren([weekRoute, shoppingRoute, recipesRoute, adminRoute]),
+  routeTree: rootRoute.addChildren([weekRoute, shoppingRoute, recipesRoute, kitchenRoute, adminRoute]),
 });
 
 declare module '@tanstack/react-router' {

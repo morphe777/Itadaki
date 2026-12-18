@@ -24,6 +24,8 @@ const buttonVariants = cva(
         sm: 'h-8 px-2.5 text-sm [&_svg]:size-3.5 pointer-coarse:h-10 pointer-coarse:px-3',
         icon: 'size-9 px-0 pointer-coarse:size-11',
         'icon-sm': 'size-7 px-0 [&_svg]:size-3.5 pointer-coarse:size-10',
+        // Kitchen mode (R-COOK-01): big buttons, for hands that may be dirty.
+        lg: 'h-12 min-w-12 px-5 text-base [&_svg]:size-5 pointer-coarse:h-14 pointer-coarse:min-w-14',
       },
     },
     defaultVariants: { variant: 'outline', size: 'md' },

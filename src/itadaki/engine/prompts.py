@@ -48,6 +48,15 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "Respecte les "
         "exclusions (excluded) et les équipements disponibles (equipment). En français."
     ),
+    "url_to_recipe": (
+        "Tu reçois une recette trouvée sur une page web (page) : la recette structurée de la page (recipe, "
+        "schema.org) quand elle existe, sinon le texte de la page (text). Réécris-la au format de l'app, sans "
+        "blabla : nom court, nombre de personnes de base (celui de la page), ingrédients avec quantité et unité "
+        "(g, kg, ml, cl, l, pièce, c. à s., c. à c.), name = ce qu'on achète (« Carotte »), detail = la découpe "
+        "(« en julienne »), étapes courtes et claires à l'infinitif, tags (ni pays ni équipement), équipements "
+        "nécessaires, pays de la cuisine (country, code ISO à 2 lettres), temps de préparation et de cuisson en "
+        "minutes. Garde les quantités de la page, n'invente rien : une donnée absente reste vide. En français."
+    ),
 }
 
 

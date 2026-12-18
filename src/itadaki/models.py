@@ -87,6 +87,7 @@ class Recipe(Base):
     ingredients: Mapped[list[RecipeIngredient]] = relationship(
         back_populates="recipe", cascade="all, delete-orphan", order_by="RecipeIngredient.position"
     )
+    versions: Mapped[list[RecipeVersion]] = relationship(cascade="all, delete-orphan", order_by="RecipeVersion.number")
 
 
 class RecipeIngredient(Base):
@@ -99,6 +100,21 @@ class RecipeIngredient(Base):
     unit: Mapped[str] = mapped_column(String(24), default="")
     detail: Mapped[str] = mapped_column(String(160), default="")  # R-ING-01: « en julienne »
     recipe: Mapped[Recipe] = relationship(back_populates="ingredients")
+
+
+class RecipeVersion(Base):
+    """R-VERSION-01: a dated variant of a recipe (ingredients, steps, servings), with a rating and a comment."""
+
+    __tablename__ = "recipe_versions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    base_servings: Mapped[int] = mapped_column(Integer, default=4)
+    ingredients: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    steps: Mapped[list[str]] = mapped_column(JSON, default=list)
+    rating: Mapped[str] = mapped_column(String(8), default="")  # R-RATE-01: "" | failed | good | again
+    comment: Mapped[str] = mapped_column(Text, default="")
 
 
 class Component(Base):

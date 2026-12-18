@@ -3,6 +3,10 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- Import a recipe from a web page (« Import from a web page » in Recipes): the server reads the page (public addresses only), takes its schema.org recipe or else its text, and the AI rewrites it in the app format; it enters « to test » with its address, and the picture of the page is offered as its photo. One import per address.
+- Recipe versions: a dated variant of the ingredients, quantities and steps, with a rating (Failed, Good, Make again) and a comment; compared with the main recipe (added, removed, changed); « Make it the main recipe » keeps the former main recipe as a version. « Add a dated note » starts the notes with today's date.
+- Kitchen mode (« Kitchen » in the menu, or « Kitchen mode » in a recipe): the meals of the week, then one dish with its quantities for the guests of the meal (+ / −), one step at a time with big buttons, a timer for each duration written in a step, the screen kept on.
 
 ## [0.4.0] - 2026-12-18
 ### Added

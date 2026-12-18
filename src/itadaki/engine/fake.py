@@ -31,6 +31,10 @@ class FakeLLM:
             return CritiqueOut(ok=True, remarks=[])  # type: ignore[return-value]
         if task == "idea_to_recipe":
             return self._recipe(str(payload.get("idea", "Idée")))  # type: ignore[return-value]
+        if task == "url_to_recipe":
+            page = payload["page"]
+            name = (page.get("recipe") or {}).get("name") or page.get("title") or "Recette importée"
+            return self._recipe(str(name))  # type: ignore[return-value]
         raise ValueError(task)
 
     def _recipe(self, name: str) -> RecipeOut:

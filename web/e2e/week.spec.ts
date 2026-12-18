@@ -302,3 +302,58 @@ test('footer: version, commit and the last engine run, like Kura and Classy; wha
   await expect(news.getByRole('heading', { name: /Unreleased/ })).toHaveCount(0);
   await expect(news.getByRole('link', { name: 'Historique complet' })).toBeVisible();
 });
+
+test('recipe versions: a new version is changed, compared, then made the main recipe', async ({ page }) => {
+  await login(page);
+  await page.getByRole('navigation').getByRole('link', { name: 'Recettes', exact: true }).click();
+  await page.getByRole('button', { name: 'Omelette test' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Omelette test' });
+  const versions = dialog.getByRole('region', { name: 'Versions' });
+  await versions.getByRole('button', { name: 'Nouvelle version' }).click();
+  await expect(versions.getByTestId('version-changes')).toHaveText('Identique à la recette principale');
+  await versions.getByLabel('Quantité').first().fill('6');
+  await versions.getByLabel('Note').selectOption({ label: 'À refaire' });
+  await versions.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(versions.getByTestId('version-changes')).toHaveText('1 ≠');
+  await expect(versions.getByText('4 pièce → 6 pièce')).toBeVisible();
+  page.once('dialog', (d) => d.accept());
+  await versions.getByRole('button', { name: 'En faire la recette principale' }).click();
+  // The form opens again on the new main recipe; the former one is kept as version 3.
+  const reopened = page.getByRole('dialog', { name: 'Omelette test' });
+  await expect(reopened.getByLabel('Quantité').first()).toHaveValue('6');
+  await expect(reopened.getByRole('region', { name: 'Versions' }).getByText('Version 3')).toBeVisible();
+  await expect(
+    reopened.getByRole('region', { name: 'Versions' }).getByText('Ancienne version principale'),
+  ).toBeVisible();
+});
+
+test('kitchen mode: quantities for the guests, one step at a time, a timer from the step', async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByRole('navigation').getByRole('link', { name: 'Recettes', exact: true }).click();
+  await page.getByRole('button', { name: 'Gratin test' }).click();
+  await page
+    .getByRole('dialog', { name: 'Gratin test' })
+    .getByRole('button', { name: 'Mode cuisine' })
+    .click();
+  const kitchen = page.getByTestId('kitchen');
+  await expect(kitchen.getByTestId('cook-guests')).toHaveText('4');
+  await expect(kitchen.getByText('1 kg')).toBeVisible();
+  await kitchen.getByRole('button', { name: 'Un convive de moins' }).click();
+  await kitchen.getByRole('button', { name: 'Un convive de moins' }).click();
+  await expect(kitchen.getByTestId('cook-guests')).toHaveText('2');
+  await expect(kitchen.getByText('0.5 kg')).toBeVisible();
+  await expect(kitchen.getByTestId('cook-step')).toHaveText('Étape 1 sur 2');
+  await kitchen.getByRole('button', { name: 'Suivante' }).click();
+  await expect(kitchen.getByText('Cuire au four.')).toBeVisible();
+  await page.getByRole('navigation').getByRole('link', { name: 'Recettes', exact: true }).click();
+  await page.getByRole('button', { name: 'Omelette test' }).click();
+  await page
+    .getByRole('dialog', { name: 'Omelette test' })
+    .getByRole('button', { name: 'Mode cuisine' })
+    .click();
+  await kitchen.getByRole('button', { name: 'Suivante' }).click();
+  await kitchen.getByRole('button', { name: 'Minuteur 3 min' }).click();
+  await expect(kitchen.getByTestId('timer-left')).toHaveText(/^(3:00|2:5\d)$/);
+});
