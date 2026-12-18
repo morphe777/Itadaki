@@ -1,0 +1,344 @@
+from itadaki.api.access import ACCESS
+from tests.conftest import PASSWORD, seed
+
+
+def test_every_api_route_is_declared_in_the_access_list(app):
+    paths = app.openapi()["paths"]
+    routes = {(m.upper(), p) for p, ops in paths.items() for m in ops}
+    assert routes == set(ACCESS)
+
+
+def test_first_launch_requires_the_one_time_code(anon, app):
+    assert anon.get("/api/auth/state").json() == {"has_password": False, "logged_in": False}
+    assert anon.post("/api/auth/setup", json={"code": "WRONG", "password": PASSWORD}).status_code == 403
+    code = app.state.setup_code.value  # a wrong code burns the old one: a new one is in the logs
+    assert anon.post("/api/auth/setup", json={"code": code, "password": PASSWORD}).status_code == 200
+    assert anon.get("/api/auth/state").json()["logged_in"] is True
+    assert anon.post("/api/auth/setup", json={"code": code, "password": PASSWORD}).status_code == 409
+
+
+def test_login_logout(client):
+    client.post("/api/auth/logout")
+    assert client.get("/api/config").status_code == 401
+    assert client.post("/api/auth/login", json={"password": "nope"}).status_code == 401
+    assert client.post("/api/auth/login", json={"password": PASSWORD}).status_code == 200
+    assert client.get("/api/config").status_code == 200
+
+
+def test_meta_shows_version_only_when_logged_in(client):
+    m = client.get("/api/meta").json()
+    assert m["commit"] == "abc1234" and "version" in m
+    client.post("/api/auth/logout")
+    assert "version" not in client.get("/api/meta").json()
+
+
+def test_tokens_read_and_write_rights(client):
+    read = client.post("/api/tokens", json={"name": "agent", "scope": "read"}).json()["token"]
+    write = client.post("/api/tokens", json={"name": "bot", "scope": "write"}).json()["token"]
+    client.post("/api/auth/logout")
+    h_read = {"authorization": f"Bearer {read}"}
+    h_write = {"authorization": f"Bearer {write}"}
+    assert client.get("/api/recipes", headers=h_read).status_code == 200
+    assert client.post("/api/recipes", json={"name": "X"}, headers=h_read).status_code == 403
+    assert client.post("/api/recipes", json={"name": "X"}, headers=h_write).status_code == 200
+    assert client.get("/api/tokens", headers=h_write).status_code == 403  # ui only
+    assert client.get("/api/recipes", headers={"authorization": "Bearer nope"}).status_code == 401
+
+
+def test_failed_call_writes_nothing(client):
+    # One API call = one transaction: a 422 after a change leaves the database untouched.
+    r = client.post("/api/recipes", json={"name": "A"}).json()
+    bad = client.put(f"/api/recipes/{r['id']}", json={"name": "B", "status": "nope"})
+    assert bad.status_code == 422
+    assert client.get(f"/api/recipes/{r['id']}").json()["name"] == "A"
+
+
+def test_recipe_search(client):
+    seed(client)
+    names = [r["name"] for r in client.get("/api/recipes", params={"q": "coco"}).json()]
+    assert names == ["Curry test"]
+    assert [r["name"] for r in client.get("/api/recipes", params={"status": "failed"}).json()] == ["Gratin raté"]
+
+
+def run_engine(client, wid, **body):
+    """Start the engine and wait for the background run to finish."""
+    import time
+
+    r = client.post(f"/api/weeks/{wid}/engine", json=body)
+    assert r.status_code == 200, r.text
+    for _ in range(200):
+        week = client.get(f"/api/weeks/{wid}").json()
+        if week["last_run"]["status"] != "running":
+            return week
+        time.sleep(0.02)
+    raise AssertionError("engine still running")
+
+
+def configure(client, **kw):
+    cfg = client.get("/api/config").json()
+    cfg.update(kw)
+    r = client.put("/api/config", json=cfg)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def open_week(client):
+    start = client.get("/api/weeks/current").json()["start_date"]
+    assert start == "2026-12-22"
+    assert client.get(f"/api/weeks/by-date/{start}").json() is None  # a GET never creates the week
+    return client.post(f"/api/weeks/by-date/{start}").json()
+
+
+def test_week_is_prefilled_from_typical_week_and_resumed(client):
+    cfg = client.get("/api/config").json()
+    for s in cfg["typical_week"]:
+        if s["key"] == "wed-lunch":
+            s["fixed"] = "Raviolis"
+        if s["key"] in ("thu-lunch", "fri-lunch"):
+            s["covered"] = False
+    configure(
+        client, typical_week=cfg["typical_week"], people=[{"name": "A"}, {"name": "B", "presence": ["fri-dinner"]}]
+    )
+    week = open_week(client)
+    assert week["counter"] == {"covered": 12, "fixed": 1, "to_find": 11, "placed": 0, "kept": 0}
+    fri = next(s for s in week["slots"] if s["day"] == "2026-12-25" and s["meal"] == "dinner")
+    assert fri["guests"] == 2
+    client.patch(f"/api/weeks/{week['id']}/slots/{fri['id']}", json={"guests": 6, "event": "Amis"})
+    again = client.post("/api/weeks/by-date/2026-12-24").json()  # any date of the week resumes it
+    assert again["id"] == week["id"]
+    assert next(s for s in again["slots"] if s["id"] == fri["id"])["guests"] == 6
+
+
+def test_R_WEEK_04_load_typical_week_keeps_placed_dishes(client):
+    ids = seed(client)
+    wid = open_week(client)["id"]  # opened before any configuration: 14 covered slots
+    w = client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": ids["Hachis test"]}).json()
+    tue, wed = w["slots"][0], w["slots"][1]  # Tuesday dinner, Wednesday lunch
+    client.patch(f"/api/weeks/{wid}/slots/{tue['id']}", json={"proposal_id": w["proposals"][0]["id"]})
+    w = client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": ids["Curry test"]}).json()
+    client.patch(f"/api/weeks/{wid}/slots/{wed['id']}", json={"proposal_id": w["proposals"][1]["id"]})
+    cfg = client.get("/api/config").json()
+    for s in cfg["typical_week"]:
+        s["covered"] = s["key"] in ("tue-dinner", "wed-dinner")
+        s["fixed"] = ""
+    configure(client, typical_week=cfg["typical_week"], people=[{"name": "A"}])
+    w = client.post(f"/api/weeks/{wid}/typical").json()
+    assert w["counter"] == {"covered": 2, "fixed": 0, "to_find": 2, "placed": 1, "kept": 2}
+    assert w["slots"][0]["proposal_id"] is not None and w["slots"][0]["guests"] == 1
+    assert w["slots"][1]["proposal_id"] is None
+
+
+def test_engine_run_then_keep_reject_place_and_shopping(client, box):
+    ids = seed(client)
+    cfg = client.get("/api/config").json()
+    for s in cfg["typical_week"]:
+        s["covered"] = s["key"] in ("tue-dinner", "wed-dinner", "thu-dinner")
+    configure(
+        client, typical_week=cfg["typical_week"], people=[{"name": "A"}, {"name": "B"}], new_per_week=1, bonus_count=1
+    )
+    week = open_week(client)
+    wid = week["id"]
+    assert week["counter"]["to_find"] == 3
+
+    week = run_engine(client, wid)
+    assert week["last_run"]["status"] == "done"
+    main = [p for p in week["proposals"] if not p["bonus"]]
+    assert len(main) == 3
+    assert ids["Gratin raté"] not in [p["recipe_id"] for p in week["proposals"]]
+    new = next(p for p in main if p["source"] == "new")
+    assert new["recipe_status"] == "to_test"
+
+    # reject one, relaunch for the missing place: rejected stays, unkept proposals are replaced
+    keep = [p for p in main if p["id"] != new["id"]]
+    for p in keep:
+        client.patch(f"/api/weeks/{wid}/proposals/{p['id']}", json={"status": "kept"})
+    client.patch(f"/api/weeks/{wid}/proposals/{new['id']}", json={"status": "rejected"})
+    week = run_engine(client, wid)
+    gen = [p for t, p in box.llm.calls if t == "generator"][-1]
+    assert new["label"] in gen["rejected"]
+    proposed = [p for p in week["proposals"] if p["status"] == "proposed" and not p["bonus"]]
+    assert len(proposed) == 1
+
+    # place the dishes: a dish placed is kept, one dish per slot
+    slots = [s for s in week["slots"] if s["covered"]]
+    placed = [*keep, proposed[0]]
+    for slot, p in zip(slots, placed):
+        week = client.patch(f"/api/weeks/{wid}/slots/{slot['id']}", json={"proposal_id": p["id"]}).json()
+    assert week["counter"]["placed"] == 3
+    moved = client.patch(f"/api/weeks/{wid}/slots/{slots[1]['id']}", json={"proposal_id": placed[0]["id"]}).json()
+    assert next(s for s in moved["slots"] if s["id"] == slots[0]["id"])["proposal_id"] is None
+
+    # shopping list: off-track meal ignored, notepad kept, categories learned
+    client.patch(f"/api/weeks/{wid}/slots/{slots[0]['id']}", json={"off_track": "Restaurant"})
+    client.post(f"/api/weeks/{wid}/shopping/items", json={"name": "Piles"})
+    lst = client.post(f"/api/weeks/{wid}/shopping").json()
+    names = [i["name"] for i in lst["items"]]
+    assert "Piles" in names
+    item = lst["items"][0]
+    client.patch(f"/api/weeks/{wid}/shopping/items/{item['id']}", json={"category": "Épicerie"})
+    lst = client.post(f"/api/weeks/{wid}/shopping").json()
+    assert next(i for i in lst["items"] if i["name"] == item["name"])["category"] == "Épicerie"
+
+
+def test_shopping_scales_quantities_to_guests(client):
+    ids = seed(client)
+    cfg = client.get("/api/config").json()
+    for s in cfg["typical_week"]:
+        s["covered"] = s["key"] in ("tue-dinner", "wed-dinner")
+    configure(client, typical_week=cfg["typical_week"], people=[{"name": "A"}, {"name": "B"}])
+    week = open_week(client)
+    wid = week["id"]
+    w = client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": ids["Hachis test"]}).json()
+    w = client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": ids["Pâtes test"]}).json()
+    slots = [s for s in w["slots"] if s["covered"]]
+    client.patch(f"/api/weeks/{wid}/slots/{slots[0]['id']}", json={"proposal_id": w["proposals"][0]["id"], "guests": 2})
+    client.patch(f"/api/weeks/{wid}/slots/{slots[1]['id']}", json={"proposal_id": w["proposals"][1]["id"], "guests": 6})
+    items = {i["name"]: i for i in client.post(f"/api/weeks/{wid}/shopping").json()["items"]}
+    # Hachis (4 p.) for 2: 500 g potatoes, 250 g beef, 10 cl milk. Pâtes (4 p.) for 6: 750 g, 75 cl milk
+    assert (items["Pomme de terre"]["quantity"], items["Pomme de terre"]["unit"]) == (500, "g")
+    assert (items["Boeuf haché"]["quantity"], items["Boeuf haché"]["unit"]) == (250, "g")
+    assert (items["Lait"]["quantity"], items["Lait"]["unit"]) == (85, "cl")
+    assert (items["Pâtes"]["quantity"], items["Pâtes"]["unit"]) == (750, "g")
+
+
+def test_habits_and_consumables_checked_for_the_week(client):
+    configure(
+        client, habits=[{"name": "Compote", "category": "Dessert"}], consumables=[{"name": "PQ", "category": "Hygiène"}]
+    )
+    week = open_week(client)
+    client.patch(f"/api/weeks/{week['id']}", json={"checked_habits": ["PQ"]})
+    items = client.post(f"/api/weeks/{week['id']}/shopping").json()["items"]
+    assert [(i["name"], i["origin"], i["category"]) for i in items] == [("PQ", "consumable", "Hygiène")]
+
+
+def test_regenerate_one_meal_with_an_instruction(client, box):
+    seed(client)
+    cfg = client.get("/api/config").json()
+    for s in cfg["typical_week"]:
+        s["covered"] = s["key"] == "tue-dinner"
+    configure(client, typical_week=cfg["typical_week"], new_per_week=0, bonus_count=0)
+    wid = open_week(client)["id"]
+    p = run_engine(client, wid)["proposals"][0]
+    run_engine(client, wid, replace_proposal_id=p["id"], instruction="plus gourmand")
+    gen = [x for t, x in box.llm.calls if t == "generator"][-1]
+    assert gen["instruction"] == "plus gourmand" and gen["count"] == 1
+    statuses = {x["id"]: x["status"] for x in client.get(f"/api/weeks/{wid}").json()["proposals"]}
+    assert statuses[p["id"]] == "rejected"
+
+
+def test_engine_with_nothing_to_find_is_refused(client):
+    cfg = client.get("/api/config").json()
+    for s in cfg["typical_week"]:
+        s["covered"] = False
+    configure(client, typical_week=cfg["typical_week"])
+    wid = open_week(client)["id"]
+    assert client.post(f"/api/weeks/{wid}/engine", json={}).status_code == 409
+
+
+def test_engine_failure_is_recorded(client, box):
+    class Broken:
+        def structured(self, **kw):
+            raise RuntimeError("API down")
+
+    seed(client)
+    box.llm = Broken()
+    wid = open_week(client)["id"]
+    run = run_engine(client, wid)["last_run"]
+    assert run["status"] == "failed" and "API down" in run["error"]
+    assert client.post(f"/api/weeks/{wid}/engine", json={}).status_code == 200  # can be relaunched
+
+
+def test_idea_to_recipe(client):
+    idea = client.post("/api/ideas", json={"name": "Tajine de légumes"}).json()
+    r = client.post(f"/api/ideas/{idea['id']}/recipe").json()
+    assert r["name"] == "Tajine de légumes" and r["status"] == "to_test" and r["origin"] == "ai"
+    assert client.post(f"/api/ideas/{idea['id']}/recipe").status_code == 409
+
+
+def test_components_validation(client):
+    ok = client.post(
+        "/api/components",
+        json={
+            "name": "Riz",
+            "category": "starch",
+            "ingredients": [{"name": "Riz", "quantity_per_person": 80, "unit": "g"}],
+        },
+    )
+    assert ok.status_code == 200
+    assert client.post("/api/components", json={"name": "X", "category": "dessert"}).status_code == 422
+
+
+def test_R_PROP_01_discovery_enters_recipe_base_only_when_kept(client):
+    seed(client)
+    wid = open_week(client)["id"]
+    count = lambda: len(client.get("/api/recipes").json())  # noqa: E731
+    before = count()
+    week = run_engine(client, wid)
+    new = [p for p in week["proposals"] if p["source"] == "new"]
+    assert len(new) >= 2 and all(p["recipe_id"] is None and p["recipe_status"] == "to_test" for p in new)
+    assert count() == before
+    client.patch(f"/api/weeks/{wid}/proposals/{new[0]['id']}", json={"status": "rejected"})
+    assert count() == before
+    week = client.patch(f"/api/weeks/{wid}/proposals/{new[1]['id']}", json={"status": "kept"}).json()
+    kept = next(p for p in week["proposals"] if p["id"] == new[1]["id"])
+    assert kept["recipe_id"] is not None and kept["draft"] is None and kept["label"] == new[1]["label"]
+    recipe = client.get(f"/api/recipes/{kept['recipe_id']}").json()
+    assert recipe["status"] == "to_test" and recipe["name"] == new[1]["label"]
+    assert count() == before + 1
+
+
+def test_R_SEC_01_api_keys_set_in_administration_are_never_returned(client):
+    assert client.get("/api/secrets").json()["anthropic_api_key"] == {"set": False, "hint": ""}
+    r = client.put("/api/secrets", json={"anthropic_api_key": "sk-ant-invented-key-1234", "tavily_api_key": None})
+    assert r.json() == {
+        "anthropic_api_key": {"set": True, "hint": "…1234"},
+        "tavily_api_key": {"set": False, "hint": ""},
+    }
+    assert "invented" not in client.get("/api/secrets").text
+    assert "invented" not in client.get("/api/config").text
+    # None keeps the key, "" deletes it.
+    client.put("/api/secrets", json={"tavily_api_key": "tvly-invented-5678"})
+    assert client.get("/api/secrets").json()["anthropic_api_key"]["set"] is True
+    client.put("/api/secrets", json={"anthropic_api_key": ""})
+    assert client.get("/api/secrets").json()["anthropic_api_key"]["set"] is False
+    # API tokens (MCP, agents) can neither read nor write the keys.
+    token = client.post("/api/tokens", json={"name": "agent", "scope": "write"}).json()["token"]
+    client.post("/api/auth/logout")
+    h = {"authorization": f"Bearer {token}"}
+    assert client.get("/api/secrets", headers=h).status_code == 403
+    assert client.put("/api/secrets", json={"anthropic_api_key": "x"}, headers=h).status_code == 403
+
+
+def test_R_SEC_01_engine_without_claude_key_is_refused_before_any_run(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from itadaki.app import create_app
+    from itadaki.config import Settings
+
+    from .conftest import NOW, PASSWORD
+
+    app = create_app(Settings(data_dir=tmp_path / "d", secure_cookies=False), clock=lambda: NOW)
+    with TestClient(app) as c:
+        c.post("/api/auth/setup", json={"code": app.state.setup_code.value, "password": PASSWORD})
+        wid = open_week(c)["id"]
+        r = c.post(f"/api/weeks/{wid}/engine", json={})
+        assert r.status_code == 409 and "Administration" in r.text
+        assert c.get(f"/api/weeks/{wid}").json()["last_run"] is None
+
+
+def test_R_WEEK_02_slot_count_is_set_in_administration(client):
+    ids = seed(client)
+    wid = open_week(client)["id"]  # 14 slots by default
+    w = client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": ids["Hachis test"]}).json()
+    last = w["slots"][13]  # next Tuesday lunch
+    client.patch(f"/api/weeks/{wid}/slots/{last['id']}", json={"proposal_id": w["proposals"][0]["id"]})
+    configure(client, slot_count=13)
+    w = client.post(f"/api/weeks/{wid}/typical").json()
+    assert len(w["slots"]) == 13 and w["slots"][-1]["day"] == "2026-12-28" and w["slots"][-1]["meal"] == "dinner"
+    assert w["counter"]["kept"] == 1 and w["counter"]["placed"] == 0  # the dish goes back to « kept, to place »
+    nxt = client.post("/api/weeks/by-date/2026-12-29").json()
+    assert len(nxt["slots"]) == 13
+    configure(client, slot_count=14)
+    w = client.post(f"/api/weeks/{wid}/typical").json()
+    assert len(w["slots"]) == 14
+    assert client.put("/api/config", json={**client.get("/api/config").json(), "slot_count": 15}).status_code == 422

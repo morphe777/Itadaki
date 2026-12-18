@@ -1,0 +1,15 @@
+{
+  "recipes": [
+    {"name": "Poulet curry test", "base_servings": 4, "status": "validated", "tags": ["indien"],
+     "ingredients": [{"name": "Poulet", "quantity": 600, "unit": "g"}, {"name": "Lait de coco", "quantity": 40, "unit": "cl"}],
+     "steps": ["Cuire le poulet.", "Ajouter le lait de coco."]},
+    {"name": "Gratin test", "base_servings": 4, "status": "validated", "tags": ["four"],
+     "ingredients": [{"name": "Pomme de terre", "quantity": 1, "unit": "kg"}, {"name": "Crème", "quantity": 20, "unit": "cl"}],
+     "steps": ["Trancher.", "Cuire au four."]},
+    {"name": "Omelette test", "base_servings": 2, "status": "validated", "tags": ["rapide"],
+     "ingredients": [{"name": "Oeuf", "quantity": 4, "unit": "pièce"}],
+     "steps": ["Battre.", "Cuire."]}
+  ],
+  "ideas": [{"name": "Tajine test"}],
+  "config": {"consumables": [{"name": "Lessive", "category": "Maison"}]}
+}
