@@ -141,6 +141,8 @@ def create_app(
             target = (web_dir / path).resolve()
             if path and target.is_file() and web_dir.resolve() in target.parents:
                 return FileResponse(target)
-            return FileResponse(web_dir / "index.html")
+            # The page names the current hashed assets: the browser must ask again each time, or it keeps running
+            # the interface of a previous version after an update.
+            return FileResponse(web_dir / "index.html", headers={"Cache-Control": "no-cache"})
 
     return api
