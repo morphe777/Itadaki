@@ -108,14 +108,21 @@ export function AdminPage() {
           submit();
         }}
       >
-        <h1 className="mb-2 text-xl font-semibold tracking-[-0.01em]">{t('nav.admin')}</h1>
+        <h1 className="page-title mb-2 self-start text-xl font-semibold tracking-[-0.01em]">
+          {t('nav.admin')}
+        </h1>
         <General draft={draft} set={set} />
         <TypicalWeek draft={draft} set={set} />
         <People draft={draft} set={set} />
         <Constraints draft={draft} set={set} />
         <Engine draft={draft} set={set} />
-        <AiSection draft={draft} set={set} saved={config.data} />
-        <SearchSection draft={draft} set={set} saved={config.data} />
+        <AiSection draft={draft} set={set} saved={config.data} saveConfig={() => save.mutateAsync(draft)} />
+        <SearchSection
+          draft={draft}
+          set={set}
+          saved={config.data}
+          saveConfig={() => save.mutateAsync(draft)}
+        />
         <ShoppingSettings draft={draft} set={set} />
         <Prompts draft={draft} set={set} />
         <Tokens />
@@ -156,6 +163,11 @@ export function AdminPage() {
 interface SectionProps {
   draft: AppConfig;
   set: (patch: Partial<AppConfig>) => void;
+}
+
+interface ProviderSectionProps extends SectionProps {
+  saved: AppConfig;
+  saveConfig: () => Promise<unknown>;
 }
 
 /** One section: title and help on the left, fields on the right (stacked on narrow screens). */
@@ -653,9 +665,19 @@ function PresenceGrid({
   );
 }
 
-/** R-SEC-01: the key of one provider. Saved at once (not with the form), never shown back. A provider must be
- * saved in the configuration before its key can be entered. */
-function KeyField({ name, label, saved }: { name: string; label: string; saved: boolean }) {
+/** R-SEC-01: the key of one provider. Saved at once (not with the form), never shown back. The key of a provider
+ * not saved yet: its button saves the configuration first, then the key. */
+function KeyField({
+  name,
+  label,
+  saved,
+  saveConfig,
+}: {
+  name: string;
+  label: string;
+  saved: boolean;
+  saveConfig: () => Promise<unknown>;
+}) {
   const t = useT();
   const lang = useLang();
   const toast = useToast();
@@ -663,7 +685,10 @@ function KeyField({ name, label, saved }: { name: string; label: string; saved: 
   const status = useQuery({ queryKey: ['secrets'], queryFn: () => api.get<SecretsStatus>('/secrets') });
   const [value, setValue] = useState('');
   const save = useMutation({
-    mutationFn: (v: string) => api.put<SecretsStatus>('/secrets', { [name]: v }),
+    mutationFn: async (v: string) => {
+      if (!saved) await saveConfig();
+      return api.put<SecretsStatus>('/secrets', { [name]: v });
+    },
     onSuccess: (data, v) => {
       qc.setQueryData(['secrets'], data);
       setValue('');
@@ -672,7 +697,6 @@ function KeyField({ name, label, saved }: { name: string; label: string; saved: 
     onError: (e) => toast(errorText(lang, e), { tone: 'error' }),
   });
   const s = status.data?.[name];
-  if (!saved) return <p className="text-xs text-subtle">{t('admin.keyAfterSave')}</p>;
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
@@ -705,7 +729,7 @@ function KeyField({ name, label, saved }: { name: string; label: string; saved: 
         >
           {t('common.save')}
         </Button>
-        {s?.set && (
+        {saved && s?.set && (
           <Button
             size="icon"
             variant="danger-ghost"
@@ -717,6 +741,7 @@ function KeyField({ name, label, saved }: { name: string; label: string; saved: 
           </Button>
         )}
       </div>
+      {!saved && <p className="text-xs text-subtle">{t('admin.keyAlsoSavesConfig')}</p>}
     </div>
   );
 }
@@ -741,7 +766,7 @@ function ProviderAvatar({ name }: { name: string }) {
 }
 
 /** R-AI-01 / R-AI-02: AI providers (each with its key), and the model used by the engine. */
-function AiSection({ draft, set, saved }: SectionProps & { saved: AppConfig }) {
+function AiSection({ draft, set, saved, saveConfig }: ProviderSectionProps) {
   const t = useT();
   const lang = useLang();
   const toast = useToast();
@@ -847,7 +872,7 @@ function AiSection({ draft, set, saved }: SectionProps & { saved: AppConfig }) {
                 />
               </Field>
             )}
-            <KeyField name={`ai:${p.id}`} label={p.name} saved={savedIds.has(p.id)} />
+            <KeyField name={`ai:${p.id}`} label={p.name} saved={savedIds.has(p.id)} saveConfig={saveConfig} />
           </li>
         ))}
       </ul>
@@ -892,7 +917,7 @@ function AddMenu<K extends string>({
 }
 
 /** R-SEARCH-01: internet search providers; every enabled one is queried by the engine. */
-function SearchSection({ draft, set, saved }: SectionProps & { saved: AppConfig }) {
+function SearchSection({ draft, set, saved, saveConfig }: ProviderSectionProps) {
   const t = useT();
   const savedIds = new Set(saved.search_providers.map((p) => p.id));
   const update = (id: string, patch: Partial<SearchProvider>) =>
@@ -962,7 +987,12 @@ function SearchSection({ draft, set, saved }: SectionProps & { saved: AppConfig 
                 />
               </Field>
             ) : (
-              <KeyField name={`search:${p.id}`} label={p.name} saved={savedIds.has(p.id)} />
+              <KeyField
+                name={`search:${p.id}`}
+                label={p.name}
+                saved={savedIds.has(p.id)}
+                saveConfig={saveConfig}
+              />
             )}
           </li>
         ))}

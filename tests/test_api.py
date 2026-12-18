@@ -1,3 +1,5 @@
+import time
+
 from itadaki.api.access import ACCESS
 from tests.conftest import PASSWORD, seed
 
@@ -235,6 +237,40 @@ def test_engine_with_nothing_to_find_is_refused(client):
     assert client.post(f"/api/weeks/{wid}/engine", json={}).status_code == 409
 
 
+def test_R_ENG_02_progress_is_shown_while_the_engine_runs(client, box):
+    import threading
+
+    from itadaki.engine.fake import FakeLLM
+
+    release = threading.Event()
+    reached = threading.Event()
+
+    class Waiting(FakeLLM):
+        def structured(self, *, task, **kw):
+            if task == "generator":
+                reached.set()
+                release.wait(5)
+            return super().structured(task=task, **kw)
+
+    seed(client)
+    configure(client, max_iterations=2)
+    box.llm = Waiting()
+    wid = open_week(client)["id"]
+    assert client.post(f"/api/weeks/{wid}/engine", json={}).status_code == 200
+    assert reached.wait(5)
+    run = client.get(f"/api/weeks/{wid}").json()["last_run"]
+    assert run["status"] == "running"
+    assert (run["step"], run["turn"], run["max_turns"]) == ("generate", 1, 2)
+    assert run["step_started_at"] is not None
+    release.set()
+    for _ in range(100):
+        run = client.get(f"/api/weeks/{wid}").json()["last_run"]
+        if run["status"] != "running":
+            break
+        time.sleep(0.05)
+    assert run["status"] == "done" and run["step"] == "save"
+
+
 def test_engine_failure_is_recorded(client, box):
     class Broken:
         def structured(self, **kw):
@@ -440,3 +476,14 @@ def test_R_WEEK_05_migration_puts_existing_slots_on_automatic(tmp_path):
         )
         command.upgrade(cfg, "head")
     assert sqlite3.connect(tmp_path / "m.db").execute("SELECT guests FROM slots").fetchall() == [(None,)]
+
+
+def test_dates_sent_by_the_api_carry_their_utc_offset(client, box):
+    """Bug: SQLite gives back dates without time zone; the browser read them as Paris time (« 60 min » at start)."""
+    seed(client)
+    wid = open_week(client)["id"]
+    run = run_engine(client, wid)["last_run"]
+    for key in ("started_at", "finished_at", "step_started_at"):
+        assert run[key].endswith(("+00:00", "Z")), (key, run[key])
+    recipe = client.get("/api/recipes").json()[0]
+    assert recipe["updated_at"].endswith(("+00:00", "Z"))

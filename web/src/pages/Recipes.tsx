@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { type PhotoChange, PhotoPicker, savePhoto, Thumb } from '@/components/RecipePhoto';
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
@@ -25,7 +26,7 @@ export function RecipesPage() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-4">
-        <h1 className="text-xl font-semibold tracking-[-0.01em]">{t('nav.recipes')}</h1>
+        <h1 className="page-title text-xl font-semibold tracking-[-0.01em]">{t('nav.recipes')}</h1>
         <div
           className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-border bg-surface-sunken p-0.5 pointer-coarse:h-12"
           role="tablist"
@@ -111,16 +112,19 @@ function RecipeList() {
             label: t('recipes.name'),
             value: (r) => r.name,
             render: (r) => (
-              <button
-                type="button"
-                className="truncate text-left font-medium group-hover/row:text-primary"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setEditing(r);
-                }}
-              >
-                {r.name}
-              </button>
+              <span className="flex min-w-0 items-center gap-2">
+                <Thumb url={r.photo_url} className="size-8" />
+                <button
+                  type="button"
+                  className="truncate text-left font-medium group-hover/row:text-primary"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditing(r);
+                  }}
+                >
+                  {r.name}
+                </button>
+              </span>
             ),
           },
           {
@@ -174,13 +178,14 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
   const rows = useRowKeys(ingredients.length);
   const [notes, setNotes] = useState(recipe?.notes ?? '');
   const [url, setUrl] = useState(recipe?.source_url ?? '');
+  const [photo, setPhoto] = useState<PhotoChange>(null);
   const [error, setError] = useState('');
   const done = () => {
     qc.invalidateQueries({ queryKey: ['recipes'] });
     onClose();
   };
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const body = {
         name,
         base_servings: servings,
@@ -201,7 +206,12 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
         notes,
         source_url: url,
       };
-      return recipe ? api.put(`/recipes/${recipe.id}`, body) : api.post('/recipes', body);
+      const saved = await (recipe
+        ? api.put<Recipe>(`/recipes/${recipe.id}`, body)
+        : api.post<Recipe>('/recipes', body));
+      // R-PHOTO-01: the photo is saved with the form, once the recipe exists.
+      await savePhoto(saved.id, photo);
+      return saved;
     },
     onSuccess: done,
     onError: (e: Error) => setError(errorText(lang, e)),
@@ -221,6 +231,7 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
           save.mutate();
         }}
       >
+        <PhotoPicker name={name} current={recipe?.photo_url ?? ''} change={photo} onChange={setPhoto} />
         <div className="grid gap-4 sm:grid-cols-[1fr_120px_160px]">
           <Field label={t('recipes.name')}>
             <Input value={name} onChange={(e) => setName(e.target.value)} required />

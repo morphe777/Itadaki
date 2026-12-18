@@ -8,11 +8,12 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const raw = body instanceof Blob;
   const res = await fetch(`/api${path}`, {
     method,
     credentials: 'same-origin',
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined ? {} : { 'content-type': raw ? body.type : 'application/json' },
+    body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
   });
   if (!res.ok) {
     let detail = res.statusText;
@@ -55,6 +56,8 @@ export interface Recipe {
   notes: string;
   source_url: string;
   origin: string;
+  /** R-PHOTO-01: empty when the recipe has no photo. */
+  photo_url: string;
   updated_at: string;
 }
 
@@ -96,6 +99,8 @@ export interface Slot {
   fixed_recipe_id: number | null;
   proposal_id: number | null;
   off_track: string;
+  /** R-PHOTO-01: photo of the recipe placed (or fixed) on this slot, empty when none. */
+  photo_url: string;
 }
 
 export interface Proposal {
@@ -128,6 +133,11 @@ export interface Week {
     status: 'running' | 'done' | 'failed';
     iterations: number;
     error: string;
+    /** R-ENG-02: progress while it runs. */
+    step: '' | 'search' | 'generate' | 'check' | 'save';
+    turn: number;
+    max_turns: number;
+    step_started_at: string | null;
     started_at: string;
     finished_at: string | null;
   } | null;

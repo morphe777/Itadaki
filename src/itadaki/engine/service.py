@@ -66,6 +66,22 @@ def make_search(cfg: AppConfig, secrets: Secrets) -> Callable[[str], list[websea
     return websearch.combined(searches) if searches else None
 
 
+def make_image_search(cfg: AppConfig, secrets: Secrets) -> Callable[[str], list[websearch.ImageResult]] | None:
+    """R-PHOTO-03: every enabled search provider, asked for pictures, merged."""
+    searches: list[Callable[[str], list[websearch.ImageResult]]] = []
+    for s in cfg.search_providers:
+        key = secrets.get(s.secret_name())
+        if not s.enabled or (s.needs_key() and not key):
+            continue
+        if s.kind == "tavily":
+            searches.append(partial(websearch.tavily_images, key))
+        elif s.kind == "brave":
+            searches.append(partial(websearch.brave_images, key))
+        else:
+            searches.append(partial(websearch.searxng_images, s.url))
+    return websearch.combined(searches) if searches else None
+
+
 def uses_claude_web_search(cfg: AppConfig) -> bool:
     """R-SEARCH-02: Claude's own web search works only with a Claude model."""
     provider = cfg.ai_provider()
@@ -214,7 +230,20 @@ def execute_run(sessions: Callable[[], Any], run_id: int, replace_id: int | None
             week = db.get(Week, run.week_id)
             cfg = get_config(db)
             inp = build_input(db, week, cfg, get_secrets(db), replace_id, run.instruction)
+            run.max_turns = cfg.max_iterations
+
+        def on_step(step: str, turn: int) -> None:
+            """R-ENG-02: each step in its own short transaction, read by the week page while the run goes on."""
+            with sessions() as db, db.begin():
+                r = db.get(EngineRun, run_id)
+                r.step, r.step_started_at = step, datetime.now(UTC)
+                if turn:
+                    r.iterations = turn
+            log.info("engine_step", extra={"run_id": run_id, "step": step, "turn": turn})
+
+        inp.on_step = on_step
         result = run_engine(inp, llm)
+        on_step("save", 0)
         with sessions() as db, db.begin():
             run = db.get(EngineRun, run_id)
             week = db.get(Week, run.week_id)

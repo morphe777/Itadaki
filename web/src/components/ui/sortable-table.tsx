@@ -49,7 +49,7 @@ export function SortableTable<T>({
     <div className="overflow-x-auto rounded-lg border border-border bg-surface shadow-sm">
       <table className="w-full table-fixed border-collapse text-sm">
         <thead>
-          <tr className="bg-surface-sunken">
+          <tr className="bg-band">
             {columns.map((c) => {
               const active = sort.key === c.key;
               const Icon = active ? (sort.dir === 1 ? ChevronUp : ChevronDown) : ChevronsUpDown;

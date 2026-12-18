@@ -64,8 +64,12 @@ test('plan a week: typical week, engine, keep, place by drag and drop, shopping 
   await expect(page.getByTestId('proposal')).toHaveCount(3);
 
   // Keep all, then drag the first kept dish onto the first slot.
-  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Garder' }).first().click();
-  await expect(page.getByRole('button', { name: 'Garder' })).toHaveCount(0);
+  const keep = page.getByRole('button', { name: 'Sélectionner', exact: true });
+  for (let left = 2; left >= 0; left--) {
+    await keep.first().click();
+    await expect(keep).toHaveCount(left); // wait for the saved week before the next click
+  }
+  await expect(page.getByRole('button', { name: 'Sélectionner', exact: true })).toHaveCount(0);
   const dish = page
     .getByTestId('proposal')
     .first()
@@ -86,7 +90,7 @@ test('plan a week: typical week, engine, keep, place by drag and drop, shopping 
   await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
   await page.getByRole('textbox', { name: 'Ajouter' }).fill('Gratin inventé e2e');
   await page.getByRole('button', { name: /Créer la recette « Gratin inventé e2e »/ }).click();
-  await expect(page.getByText('« Gratin inventé e2e » ajouté aux plats gardés')).toBeVisible();
+  await expect(page.getByText('« Gratin inventé e2e » ajouté aux plats sélectionnés')).toBeVisible();
   await expect(page.getByTestId('proposal').filter({ hasText: 'Gratin inventé e2e' })).toBeVisible();
 
   // Shopping list: computed for 2 guests from a 4-servings recipe, plus a notepad line.
@@ -96,4 +100,31 @@ test('plan a week: typical week, engine, keep, place by drag and drop, shopping 
   await page.getByTestId('notepad').fill('Piles');
   await page.getByRole('button', { name: 'Ajouter' }).click();
   await expect(page.locator('tbody input[value="Piles"]')).toBeVisible();
+});
+
+test('admin: the key of a provider just added can be pasted at once', async ({ page }) => {
+  // Bug: the key field of a new provider only appeared after saving the configuration.
+  await login(page);
+  await page.getByRole('link', { name: 'Administration' }).click();
+  await page.getByRole('button', { name: 'Brave' }).click();
+  const key = page.getByLabel(/^Clé d'API Brave/).last();
+  await key.fill('brave-invented-key-9876');
+  await key.locator('xpath=..').getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.getByText(/Clé de « Brave.* » enregistrée/)).toBeVisible();
+  await expect(page.getByText('Enregistrée (…9876)').last()).toBeVisible();
+});
+
+test('recipes: a photo added in the recipe form shows in the list', async ({ page }) => {
+  await login(page);
+  await page.getByRole('link', { name: 'Recettes', exact: true }).click();
+  await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Nom').first().fill('Tarte photo e2e');
+  await dialog
+    .locator('input[type="file"]')
+    .setInputFiles(new URL('./fixtures/dish.png', import.meta.url).pathname);
+  await expect(dialog.getByRole('button', { name: 'Changer la photo' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  const row = page.getByRole('row', { name: /Tarte photo e2e/ });
+  await expect(row.locator('img[src^="/api/photos/"]')).toBeVisible();
 });

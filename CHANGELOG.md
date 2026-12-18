@@ -2,6 +2,25 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
+## [Unreleased]
+### Added
+- Recipe photos: add one from the device or pick one found on the internet by the search providers; shown in the recipe list and on the meal where the dish is placed. Pictures are shrunk by the browser and stored in the data folder; internet pictures are downloaded only from public addresses.
+- Engine progress while it runs: current step, turn, elapsed time.
+- Night theme; the theme follows the device (auto) or is set to day or night.
+- Log line for each call to an AI provider (duration, tokens).
+
+### Changed
+- Web searches and search providers are queried at the same time.
+- « Keep » is now « Select »; dish names are always shown in full; the select button is an icon.
+- Day colors: white page, very pale yellow cards, yellow top bar and table headers; centered menu.
+- The placed-meals counter turns red, orange, then green.
+- Help texts of the proposal lists moved behind « i »; dish descriptions on two lines at most.
+- The key of a provider just added can be pasted at once.
+
+### Fixed
+- Times sent by the API carry their time zone (the engine timer started at « 60 min »).
+- Vertical scrollbar in the top menu.
+
 ## [0.2.0] - 2026-12-18
 ### Added
 - Several AI providers in Administration (Anthropic, OpenAI, OpenRouter, OpenAI-compatible API), each with its key; the model is chosen per provider, with the provider's model list.

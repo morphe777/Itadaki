@@ -8,6 +8,12 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-512.png" />
     <title>Itadaki</title>
+    <script>
+      // Day or night before the first paint: the choice saved on this device, else the device setting.
+      const saved = localStorage.getItem('theme');
+      const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+      if (dark) document.documentElement.dataset.theme = 'dark';
+    </script>
   </head>
   <body>
     <div id="root"></div>

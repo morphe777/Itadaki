@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from itadaki import photos
 from itadaki.domain import shopping
 from itadaki.domain.config import AppConfig, Secrets, secret_hint
 from itadaki.domain.week import (
@@ -111,6 +112,7 @@ def recipe_dict(r: Recipe) -> dict[str, Any]:
         "notes": r.notes,
         "source_url": r.source_url,
         "origin": r.origin,
+        "photo_url": photos.url_of(r.photo),
         "updated_at": r.updated_at,
     }
 
@@ -210,6 +212,15 @@ def load_week(db: Session, week_id: int) -> Week:
     return week
 
 
+def slot_photo(db: Session, s: Slot) -> str:
+    """R-PHOTO-01: the photo shown on a slot: the recipe placed there, else its fixed recipe."""
+    proposal = db.get(Proposal, s.proposal_id) if s.proposal_id else None
+    recipe = proposal.recipe if proposal is not None else None
+    if recipe is None and s.fixed_recipe_id:
+        recipe = db.get(Recipe, s.fixed_recipe_id)
+    return photos.url_of(recipe.photo) if recipe is not None else ""
+
+
 def proposal_label(db: Session, p: Proposal) -> str:
     if p.kind == "recipe":
         if p.recipe:
@@ -274,6 +285,7 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "fixed_recipe_id": s.fixed_recipe_id,
                 "proposal_id": s.proposal_id,
                 "off_track": s.off_track,
+                "photo_url": slot_photo(db, s),
             }
             for s in week.slots
         ],
@@ -300,6 +312,11 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
             "status": run.status,
             "iterations": run.iterations,
             "error": run.error,
+            # R-ENG-02: progress while it runs
+            "step": run.step,
+            "turn": run.iterations,
+            "max_turns": run.max_turns,
+            "step_started_at": run.step_started_at,
             "started_at": run.started_at,
             "finished_at": run.finished_at,
         },

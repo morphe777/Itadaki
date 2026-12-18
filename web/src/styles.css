@@ -1,17 +1,18 @@
 @import "tailwindcss";
 
-/* Palette D-18 (unchanged): cream yellow background, dark orange accents, brown text, sage green for
-   « validated », sun red for alerts. Every other color is a tint of these. Contrast WCAG AA measured. */
+/* Palette D-18: cream yellow, dark orange accents, brown text, sage green for « validated », sun red for alerts.
+   Day: white page, very pale yellow cards; stronger yellow (band) on the top bar, table headers and page titles. Night (data-theme="dark" on <html>): warm dark browns, same hues. */
 @theme {
-  --color-background: #fff8e1;
-  --color-surface: #fffdf7;
-  --color-surface-sunken: #fbf1d6;
+  --color-background: #ffffff;
+  --color-surface: #fffdf5;
+  --color-surface-sunken: #fdf6e2;
+  --color-band: #fff1c7;
   --color-surface-raised: #ffffff;
   --color-foreground: #3b2a1a;
   --color-muted: #6b5a48;
   --color-subtle: #8a7660;
-  --color-border: #ecdcb8;
-  --color-border-strong: #d9c397;
+  --color-border: #f1e6cb;
+  --color-border-strong: #e0c995;
   --color-border-hover: #c7ab78;
   --color-primary: #b4460f;
   --color-primary-hover: #9a3b0c;
@@ -57,6 +58,48 @@
   --text-2xl--line-height: 32px;
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+/* Night theme: the same tokens, overridden. On screen only: the printed menu stays on white paper. */
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --color-background: #17120d;
+    --color-surface: #231b14;
+    --color-surface-sunken: #2d241b;
+    --color-band: #33281a;
+    --color-surface-raised: #2a2119;
+    --color-foreground: #f3e9da;
+    --color-muted: #c9b8a2;
+    --color-subtle: #a08d77;
+    --color-border: #3a2f24;
+    --color-border-strong: #52443a;
+    --color-border-hover: #6e5c4b;
+    --color-primary: #f08a4b;
+    --color-primary-hover: #f59d64;
+    --color-primary-active: #f7ad7c;
+    --color-primary-foreground: #1f1006;
+    --color-primary-soft: #43281a;
+    --color-primary-softer: #2f2017;
+    --color-primary-border: #74401f;
+    --color-success: #8cc29c;
+    --color-success-hover: #a1cfae;
+    --color-success-soft: #1f3326;
+    --color-success-border: #3a5c44;
+    --color-danger: #f29086;
+    --color-danger-hover: #f5a79f;
+    --color-danger-soft: #3f201c;
+    --color-danger-border: #6e322b;
+    --color-ring: rgb(240 138 75 / 0.4);
+    --shadow-xs: 0 1px 0 rgb(0 0 0 / 0.2);
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.4);
+    --shadow-lg: 0 16px 40px -8px rgb(0 0 0 / 0.6);
+  }
 }
 
 html,
@@ -147,4 +190,10 @@ input[type="number"]::-webkit-outer-spin-button {
     position: absolute;
     inset: 0;
   }
+}
+
+/* Page title: a light yellow marker under the text. */
+.page-title {
+  background: linear-gradient(transparent 58%, var(--color-band) 58%, var(--color-band) 92%, transparent 92%);
+  padding-inline: 2px;
 }

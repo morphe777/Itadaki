@@ -1,7 +1,11 @@
+import time
+
 from itadaki.domain.checker import CheckContext
+from itadaki.engine import websearch
 from itadaki.engine.fake import FakeLLM
 from itadaki.engine.graph import EngineInput, run_engine
 from itadaki.engine.schemas import MenuItemOut, MenuOut
+from itadaki.engine.websearch import WebResult
 
 
 def make_input(count=3, max_iterations=3, new_count=1, **kw):
@@ -87,3 +91,44 @@ def test_web_search_failure_does_not_stop_the_engine():
 
     res = run_engine(make_input(search=broken, queries=["x"]), FakeLLM())
     assert res.remarks == []
+
+
+class SlowLLM(FakeLLM):
+    """Each critic takes 0.4 s: run one after the other, a turn would take 0.8 s."""
+
+    def structured(self, *, task, system, payload, schema, web_search=False):
+        if task in ("nutritionist", "red_team"):
+            time.sleep(0.4)
+        return super().structured(task=task, system=system, payload=payload, schema=schema, web_search=web_search)
+
+
+def test_R_ENG_01_both_critics_run_at_the_same_time():
+    started = time.monotonic()
+    run_engine(make_input(max_iterations=1), SlowLLM())
+    assert time.monotonic() - started < 0.7
+
+
+def test_R_ENG_01_web_searches_run_at_the_same_time():
+    def slow_search(q):
+        time.sleep(0.3)
+        return [WebResult(q, f"https://r.example.test/{q}", "")]
+
+    started = time.monotonic()
+    run_engine(make_input(search=slow_search, queries=["a", "b", "c"]), FakeLLM())
+    assert time.monotonic() - started < 0.6
+
+
+def test_R_ENG_02_each_step_is_reported():
+    steps: list[tuple[str, int]] = []
+    run_engine(make_input(on_step=lambda s, n: steps.append((s, n))), FakeLLM(rejections={"red_team": 1}))
+    assert steps == [("search", 0), ("generate", 1), ("check", 1), ("generate", 2), ("check", 2)]
+
+
+def test_R_SEARCH_01_providers_are_queried_at_the_same_time():
+    def slow(q):
+        time.sleep(0.3)
+        return [WebResult("t", f"https://r.example.test/{id(slow)}", "s")]
+
+    started = time.monotonic()
+    websearch.combined([slow, slow, slow])("q")
+    assert time.monotonic() - started < 0.6

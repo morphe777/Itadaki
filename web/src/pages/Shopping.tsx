@@ -86,7 +86,7 @@ export function ShoppingPage() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold tracking-[-0.01em]">{t('shopping.title')}</h1>
+        <h1 className="page-title text-xl font-semibold tracking-[-0.01em]">{t('shopping.title')}</h1>
         {list.data.items.length > 0 && <Badge>{list.data.items.length}</Badge>}
         <Button variant="primary" className="ml-auto" onClick={confirmRegenerate} data-testid="generate-list">
           <RefreshCw />

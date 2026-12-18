@@ -39,7 +39,7 @@ export function AuthPage({ hasPassword }: { hasPassword: boolean }) {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <main className="grid flex-1 place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,#fde7c7_0%,transparent_70%)] px-4 py-10">
+      <main className="grid flex-1 place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,var(--color-primary-soft)_0%,transparent_70%)] px-4 py-10">
         <Card className="w-full max-w-[380px] rounded-xl bg-surface-raised p-8 shadow-lg">
           <form onSubmit={submit} className="flex flex-col gap-4">
             <div className="mb-2 flex flex-col items-center text-center">

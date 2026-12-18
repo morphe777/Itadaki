@@ -13,10 +13,10 @@ const buttonVariants = cva(
         outline:
           'border border-border-strong bg-surface text-foreground shadow-xs hover:border-border-hover hover:bg-primary-softer active:bg-primary-soft',
         ghost: 'text-muted hover:bg-primary-soft/60 hover:text-foreground active:bg-primary-soft',
-        success: 'bg-success text-white shadow-sm hover:bg-success-hover',
+        success: 'bg-success text-background shadow-sm hover:bg-success-hover',
         'success-outline':
           'border border-success-border bg-surface text-success hover:bg-success-soft active:bg-success-soft',
-        danger: 'bg-danger text-white shadow-sm hover:bg-danger-hover',
+        danger: 'bg-danger text-background shadow-sm hover:bg-danger-hover',
         'danger-ghost': 'text-muted hover:bg-danger-soft hover:text-danger',
       },
       size: {

@@ -33,6 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { Thumb } from '@/components/RecipePhoto';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState, GroupTitle } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
@@ -151,21 +152,23 @@ export function WeekPage() {
               <ChevronRight />
             </Button>
           </div>
-          <h1 className="text-xl font-semibold tracking-[-0.01em]">
+          <h1 className="page-title text-xl font-semibold tracking-[-0.01em]">
             {t('week.title', { date: dayLabel(w.start_date, lang) })}
           </h1>
           <div className="flex items-center gap-2">
             <span
               data-testid="counter"
-              className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-medium tabular text-muted"
+              className={cn(
+                'rounded-full border px-2.5 py-0.5 text-xs font-medium tabular transition-colors',
+                // Three colors, easy to tell apart: nothing or little placed, half way, all placed.
+                progress >= 100
+                  ? 'border-success-border bg-success-soft text-success'
+                  : progress >= 50
+                    ? 'border-primary-border bg-primary-soft text-primary'
+                    : 'border-danger-border bg-danger-soft text-danger',
+              )}
             >
               {t('week.counter', { placed: w.counter.placed, toFind: w.counter.to_find })}
-            </span>
-            <span aria-hidden="true" className="h-1 w-20 overflow-hidden rounded-full bg-primary-soft">
-              <span
-                className="block h-full rounded-full bg-primary transition-all"
-                style={{ width: `${progress}%` }}
-              />
             </span>
           </div>
           <div className="ml-auto flex items-center gap-1">
@@ -198,6 +201,7 @@ export function WeekPage() {
                 {running ? <Loader2 className="animate-spin" /> : <Sparkles />}
                 {running ? t('week.engineRunning') : t('week.runEngine', { count: missing })}
               </Button>
+              {running && w.last_run && <EngineProgress run={w.last_run} />}
               {w.last_run?.status === 'failed' && (
                 <p role="alert" className="text-sm text-danger">
                   {t('week.engineFailed', { error: w.last_run.error })}
@@ -249,6 +253,59 @@ export function WeekPage() {
         }}
       />
     </DndContext>
+  );
+}
+
+/** Seconds since an ISO date, refreshed every second. */
+function useElapsed(iso: string | null | undefined): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return iso ? Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000)) : 0;
+}
+
+function duration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return m ? `${m} min ${String(s).padStart(2, '0')} s` : `${s} s`;
+}
+
+/** R-ENG-02: what the engine is doing, its turn, and for how long. */
+function EngineProgress({ run }: { run: NonNullable<Week['last_run']> }) {
+  const t = useT();
+  const total = useElapsed(run.started_at);
+  const inStep = useElapsed(run.step_started_at);
+  const steps = ['search', 'generate', 'check', 'save'] as const;
+  const index = Math.max(0, steps.indexOf(run.step || 'search'));
+  return (
+    <div
+      role="status"
+      className="flex flex-col gap-2 rounded-lg border border-border bg-surface-sunken/50 p-3 text-sm"
+    >
+      <div className="flex items-center gap-2 font-medium">
+        <Loader2 className="size-4 animate-spin text-primary" aria-hidden="true" />
+        {t(`engine.step.${run.step || 'search'}`)}
+        {run.turn > 0 && run.max_turns > 0 && (
+          <span className="text-muted">· {t('engine.turn', { turn: run.turn, max: run.max_turns })}</span>
+        )}
+      </div>
+      <ol className="flex gap-1" aria-hidden="true">
+        {steps.map((s, i) => (
+          <li
+            key={s}
+            className={cn(
+              'h-1 flex-1 rounded-full',
+              i < index ? 'bg-primary' : i === index ? 'bg-primary/50' : 'bg-border',
+            )}
+          />
+        ))}
+      </ol>
+      <p className="text-xs text-muted tabular">
+        {t('engine.elapsed', { step: duration(inStep), total: duration(total) })}
+      </p>
+    </div>
   );
 }
 
@@ -370,8 +427,8 @@ function SlotCell({
       ref={setNodeRef}
       data-testid={`slot-${slot.position}`}
       className={cn(
-        'group relative flex min-h-[76px] min-w-0 flex-col gap-1 rounded-lg border p-2 transition-colors',
-        !slot.covered && 'border-dashed border-border bg-transparent',
+        'group relative flex min-h-[64px] min-w-0 flex-col gap-1 rounded-lg border p-2 transition-colors',
+        !slot.covered && 'min-h-0 border-dashed border-border bg-transparent',
         free && 'border-dashed border-border-strong bg-surface-sunken/40',
         slot.covered && !free && 'border-border bg-surface shadow-xs',
         slot.covered && slot.fixed && 'border-l-[3px] border-l-subtle/50',
@@ -389,15 +446,17 @@ function SlotCell({
         </label>
         {!slot.covered && <span className="text-xs text-subtle italic">{t('week.notCovered')}</span>}
         {slot.covered && slot.fixed && (
-          <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-            <Lock className="size-3 shrink-0 text-subtle" aria-hidden="true" />
-            <span className="truncate">{slot.fixed}</span>
+          <span className="flex min-w-0 items-start gap-1.5 text-sm font-medium">
+            {slot.photo_url && <Thumb url={slot.photo_url} className="size-10" />}
+            <Lock className="mt-1 size-3 shrink-0 text-subtle" aria-hidden="true" />
+            <span className="break-words">{slot.fixed}</span>
           </span>
         )}
         {slot.covered && <GuestsControl slot={slot} onChange={(guests) => onPatch(slot.id, { guests })} />}
       </div>
       {slot.covered && !slot.fixed && placed && (
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="flex min-w-0 items-start gap-1.5">
+          {slot.photo_url && <Thumb url={slot.photo_url} className="size-10" />}
           <DishChip proposal={placed} placed />
           <Button
             variant="danger-ghost"
@@ -418,7 +477,12 @@ function SlotCell({
         />
       )}
       {slot.covered && (
-        <div className="mt-auto flex items-center gap-1">
+        <div
+          className={cn(
+            'mt-auto items-center gap-1',
+            slot.event ? 'flex' : 'hidden group-focus-within:flex group-hover:flex pointer-coarse:flex',
+          )}
+        >
           <PartyPopper
             aria-hidden="true"
             className={cn('size-3.5 shrink-0', slot.event ? 'text-primary' : 'text-subtle/50')}
@@ -427,10 +491,7 @@ function SlotCell({
             value={slot.event}
             placeholder={t('week.event')}
             onSave={(event) => onPatch(slot.id, { event })}
-            className={cn(
-              'h-6 text-xs placeholder:text-transparent group-hover:placeholder:text-subtle focus:placeholder:text-subtle pointer-coarse:placeholder:text-subtle',
-              slot.event && 'font-medium text-primary',
-            )}
+            className={cn('h-6 text-xs', slot.event && 'font-medium text-primary')}
           />
         </div>
       )}
@@ -501,6 +562,7 @@ function GuestsControl({ slot, onChange }: { slot: Slot; onChange: (guests: numb
   );
 }
 
+/** The dish name is always shown in full (on several lines if needed): it is what the choice is made on. */
 function DishChip({ proposal, placed = false }: { proposal: Proposal; placed?: boolean }) {
   const t = useT();
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
@@ -513,7 +575,7 @@ function DishChip({ proposal, placed = false }: { proposal: Proposal; placed?: b
       style={{ transform: CSS.Translate.toString(transform) }}
       title={proposal.label}
       className={cn(
-        'flex min-w-0 flex-1 cursor-grab touch-none items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm font-medium active:cursor-grabbing',
+        'flex min-w-0 flex-1 cursor-grab touch-none items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-sm font-medium active:cursor-grabbing',
         placed ? 'border border-success-border bg-success-soft text-success' : 'hover:bg-primary-softer',
         isDragging && 'z-10 rotate-1 bg-surface-raised opacity-90 shadow-lg',
       )}
@@ -521,8 +583,8 @@ function DishChip({ proposal, placed = false }: { proposal: Proposal; placed?: b
       {...attributes}
       aria-label={t('week.dragDish', { dish: proposal.label })}
     >
-      <GripVertical className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
-      <span className="truncate">{proposal.label}</span>
+      <GripVertical className="mt-0.5 size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+      <span className="break-words">{proposal.label}</span>
     </button>
   );
 }
@@ -542,70 +604,99 @@ function ProposalRow({
 }) {
   const t = useT();
   const reason = p.reason && !['ok', 'bonus'].includes(p.reason.trim().toLowerCase()) ? p.reason : '';
+  const badges = (
+    <>
+      {p.source === 'new' && (
+        <Badge tone="primary" title={t('source.newHint')}>
+          <Sparkles className="size-3" aria-hidden="true" />
+          {t('source.new')}
+        </Badge>
+      )}
+      {p.recipe_status === 'to_test' && p.source !== 'new' && <Badge>{t('status.to_test')}</Badge>}
+    </>
+  );
+  const actions = (
+    <>
+      {p.status === 'proposed' && (
+        <Button
+          size="icon-sm"
+          variant="success-outline"
+          aria-label={t('week.keep')}
+          title={t('week.keepHint')}
+          onClick={() => onStatus(p.id, 'kept')}
+        >
+          <Check />
+        </Button>
+      )}
+      {p.status === 'rejected' ? (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={t('week.keep')}
+          title={t('week.keepHint')}
+          onClick={() => onStatus(p.id, 'kept')}
+        >
+          <Undo2 />
+        </Button>
+      ) : (
+        <>
+          <Button
+            size="icon-sm"
+            variant="danger-ghost"
+            aria-label={t('week.reject')}
+            title={t('week.rejectHint')}
+            onClick={() => onStatus(p.id, 'rejected')}
+          >
+            <X />
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t('week.regenerate')}
+            title={t('week.regenerateHint')}
+            disabled={running}
+            onClick={() => onRegenerate(p)}
+          >
+            <RefreshCw />
+          </Button>
+        </>
+      )}
+    </>
+  );
   return (
     <div
       data-testid="proposal"
       className={cn(
-        'group/row flex flex-col gap-1 rounded-md px-1 py-1 hover:bg-primary-softer/70',
+        'group/row flex flex-col gap-1 rounded-md border-b border-border/60 px-1 py-1.5 last:border-0 hover:bg-primary-softer/70',
         flash && 'motion-safe:animate-[flash_1.6s_ease-out]',
       )}
     >
-      <div className="flex min-w-0 items-center gap-1">
-        {p.status === 'rejected' ? (
-          <span className="flex-1 truncate px-1.5 text-sm text-subtle line-through">{p.label}</span>
-        ) : (
-          <DishChip proposal={p} />
-        )}
-        <span className="flex shrink-0 items-center gap-0.5">
-          {p.source === 'new' && <Badge tone="primary">{t('source.new')}</Badge>}
-          {p.recipe_status === 'to_test' && p.source !== 'new' && <Badge>{t('status.to_test')}</Badge>}
-          {p.status === 'proposed' && (
-            <Button
-              size="icon-sm"
-              variant="success-outline"
-              aria-label={t('week.keep')}
-              title={t('week.keep')}
-              onClick={() => onStatus(p.id, 'kept')}
-            >
-              <Check />
-            </Button>
+      {p.status === 'proposed' ? (
+        <>
+          <div className="flex min-w-0 items-start gap-1">
+            <DishChip proposal={p} />
+            <span className="flex shrink-0 items-center gap-0.5">{actions}</span>
+          </div>
+          {(p.source === 'new' || p.recipe_status === 'to_test') && (
+            <div className="flex flex-wrap items-center gap-1 pl-6">{badges}</div>
           )}
+        </>
+      ) : (
+        <div className="flex min-w-0 items-center gap-1">
           {p.status === 'rejected' ? (
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={t('week.keep')}
-              title={t('week.keep')}
-              onClick={() => onStatus(p.id, 'kept')}
-            >
-              <Undo2 />
-            </Button>
+            <span className="flex-1 px-1.5 text-sm text-subtle line-through">{p.label}</span>
           ) : (
-            <>
-              <Button
-                size="icon-sm"
-                variant="danger-ghost"
-                aria-label={t('week.reject')}
-                title={t('week.reject')}
-                onClick={() => onStatus(p.id, 'rejected')}
-              >
-                <X />
-              </Button>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label={t('week.regenerate')}
-                title={t('week.regenerate')}
-                disabled={running}
-                onClick={() => onRegenerate(p)}
-              >
-                <RefreshCw />
-              </Button>
-            </>
+            <DishChip proposal={p} />
           )}
-        </span>
-      </div>
-      {reason && p.status !== 'rejected' && <p className="line-clamp-2 pl-7 text-xs text-muted">{reason}</p>}
+          {badges}
+          <span className="flex shrink-0 items-center gap-0.5">{actions}</span>
+        </div>
+      )}
+      {reason && p.status !== 'rejected' && (
+        <p className="line-clamp-2 pl-6 text-xs leading-4 text-muted" title={reason}>
+          {reason}
+        </p>
+      )}
     </div>
   );
 }
@@ -649,7 +740,9 @@ function ProposalsPanel({
     <Card className="flex flex-col gap-4 p-4">
       <section className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
-          <GroupTitle count={week.counter.kept}>{t('week.keptToPlace')}</GroupTitle>
+          <GroupTitle count={week.counter.kept} hint={t('week.keptEmpty')}>
+            {t('week.keptToPlace')}
+          </GroupTitle>
           <Button
             variant="ghost"
             size="sm"
@@ -669,12 +762,16 @@ function ProposalsPanel({
           />
         )}
         {kept.map(row)}
-        {kept.length === 0 && !adding && <p className="py-2 text-xs text-subtle">{t('week.keptEmpty')}</p>}
       </section>
       {groups.map((g) =>
         g.items.length === 0 ? null : (
           <section key={g.key} className="flex flex-col gap-1.5 border-t border-border pt-3">
-            <GroupTitle count={g.items.length}>{t(g.key)}</GroupTitle>
+            <GroupTitle
+              count={g.items.length}
+              hint={g.key === 'week.toDecide' ? t('week.toDecideHelp') : undefined}
+            >
+              {t(g.key)}
+            </GroupTitle>
             {g.items.map(row)}
           </section>
         ),
@@ -786,11 +883,11 @@ function AddRecipe({
                   onMouseEnter={() => setActive(i)}
                   onClick={() => choose(r)}
                   className={cn(
-                    'flex h-8 w-full items-center gap-2 px-3 text-left text-sm disabled:text-subtle pointer-coarse:h-11',
+                    'flex min-h-8 w-full items-center gap-2 px-3 py-1 text-left text-sm disabled:text-subtle pointer-coarse:min-h-11',
                     i === current && 'bg-primary-softer',
                   )}
                 >
-                  <span className="truncate">{r.name}</span>
+                  <span className="break-words">{r.name}</span>
                   {already ? (
                     <span className="ml-auto text-2xs text-subtle">{t('week.alreadyInWeek')}</span>
                   ) : (

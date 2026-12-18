@@ -1,5 +1,6 @@
-import type { HTMLAttributes } from 'react';
+import { type HTMLAttributes, useId } from 'react';
 import { cn } from '@/lib/utils';
+import { InfoHint } from './input';
 
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
@@ -7,16 +8,20 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   );
 }
 
-/** Small uppercase title of a group (« À garder ou rejeter »), with an optional count. */
+/** Small uppercase title of a group (« À sélectionner ou rejeter »), with an optional count. */
 export function GroupTitle({
   children,
   count,
+  hint,
   className,
 }: {
   children: React.ReactNode;
   count?: number;
+  /** Shown behind an « i » next to the title. */
+  hint?: string;
   className?: string;
 }) {
+  const hintId = useId();
   return (
     <h3
       className={cn(
@@ -30,6 +35,7 @@ export function GroupTitle({
           {count}
         </span>
       )}
+      {hint && <InfoHint id={hintId} label={String(children)} hint={hint} />}
     </h3>
   );
 }

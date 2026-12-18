@@ -130,13 +130,26 @@ class OpenAICompatibleLLM:
                 },
                 timeout=600,
             )
+            data = r.json() if r.status_code < 400 else {}
+            choice = (data.get("choices") or [{}])[0]
+            # One line per HTTP call, failed ones included: what a slow or failing provider does is visible.
+            log.info(
+                "llm_http_call",
+                extra={
+                    "task": task,
+                    "model": self.model,
+                    "status": r.status_code,
+                    "duration_ms": int((time.monotonic() - started) * 1000),
+                    "finish_reason": choice.get("finish_reason"),
+                    "usage": data.get("usage"),
+                },
+            )
             if r.status_code >= 400:
                 raise LLMError(f"{task}: HTTP {r.status_code} {r.text[:300]}")
-            data = r.json()
             usage = data.get("usage") or {}
             usage_in += int(usage.get("prompt_tokens") or 0)
             usage_out += int(usage.get("completion_tokens") or 0)
-            message = (data.get("choices") or [{}])[0].get("message") or {}
+            message = choice.get("message") or {}
             if message.get("refusal"):
                 raise LLMError(f"{task}: request declined by the model")
             content = message.get("content") or ""

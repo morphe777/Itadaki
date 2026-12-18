@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from typing import Protocol
 
 import httpx
 
@@ -17,6 +19,19 @@ class WebResult:
     title: str
     url: str
     snippet: str
+
+
+@dataclass(frozen=True)
+class ImageResult:
+    """A picture found on the internet (R-PHOTO-03): a small preview, and the picture itself."""
+
+    thumbnail: str
+    url: str
+
+
+class _HasUrl(Protocol):
+    @property
+    def url(self) -> str: ...
 
 
 def tavily(api_key: str, query: str, max_results: int = 5) -> list[WebResult]:
@@ -53,21 +68,80 @@ def brave(api_key: str, query: str, max_results: int = 5) -> list[WebResult]:
     return [WebResult(x.get("title", ""), x.get("url", ""), x.get("description", "")) for x in results]
 
 
-def combined(searches: list[Callable[[str], list[WebResult]]]) -> Callable[[str], list[WebResult]]:
+def tavily_images(api_key: str, query: str, max_results: int = 8) -> list[ImageResult]:
+    """POST https://api.tavily.com/search with include_images: top-level images[] of {url, description}
+    (docs.tavily.com, API reference > Search). No preview: the picture is its own preview."""
+    r = httpx.post(
+        "https://api.tavily.com/search",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"query": query, "search_depth": "basic", "max_results": 5, "include_images": True},
+        timeout=30,
+    )
+    r.raise_for_status()
+    images = r.json().get("images", [])[:max_results]
+    urls = [x if isinstance(x, str) else x.get("url", "") for x in images]
+    return [ImageResult(u, u) for u in urls if u]
+
+
+def brave_images(api_key: str, query: str, max_results: int = 8) -> list[ImageResult]:
+    """GET https://api.search.brave.com/res/v1/images/search (Brave Search API, Image search > Get started):
+    results[].thumbnail.src (preview through Brave), results[].properties.url (the picture). Must be in the plan
+    of the key."""
+    r = httpx.get(
+        "https://api.search.brave.com/res/v1/images/search",
+        headers={"X-Subscription-Token": api_key, "Accept": "application/json"},
+        params={"q": query, "count": max_results, "safesearch": "strict"},
+        timeout=30,
+    )
+    r.raise_for_status()
+    out = []
+    for x in r.json().get("results", [])[:max_results]:
+        url = (x.get("properties") or {}).get("url", "")
+        thumb = (x.get("thumbnail") or {}).get("src", "") or url
+        if url:
+            out.append(ImageResult(thumb, url))
+    return out
+
+
+def searxng_images(base_url: str, query: str, max_results: int = 8) -> list[ImageResult]:
+    """GET <instance>/search?q=…&categories=images&format=json. Fields img_src and thumbnail_src: the names of the
+    image result type (docs.searxng.org, Result types > Image); the JSON output is not documented."""
+    r = httpx.get(
+        f"{base_url.rstrip('/')}/search",
+        params={"q": query, "format": "json", "categories": "images"},
+        timeout=30,
+    )
+    r.raise_for_status()
+    out = []
+    for x in r.json().get("results", []):
+        url = x.get("img_src", "")
+        if url.startswith(("http://", "https://")):
+            thumb = x.get("thumbnail_src", "") or url
+            out.append(ImageResult(thumb if thumb.startswith(("http://", "https://")) else url, url))
+    return out[:max_results]
+
+
+def _ask[R: _HasUrl](one: Callable[[str], list[R]], query: str) -> list[R] | None:
+    """One provider; None when it fails (a provider down must not stop the others)."""
+    try:
+        return one(query)
+    except Exception as exc:
+        log.warning("web_search_provider_failed", extra={"query": query, "error": str(exc)})
+        return None
+
+
+def combined[R: _HasUrl](searches: list[Callable[[str], list[R]]]) -> Callable[[str], list[R]]:
     """Query every provider; one that fails is skipped (logged), the others still answer."""
 
-    def search(query: str) -> list[WebResult]:
+    def search(query: str) -> list[R]:
         seen: set[str] = set()
-        out: list[WebResult] = []
-        failures = 0
-        for one in searches:
-            try:
-                results = one(query)
-            except Exception as exc:  # a provider down must not stop the others
-                failures += 1
-                log.warning("web_search_provider_failed", extra={"query": query, "error": str(exc)})
-                continue
-            for r in results:
+        out: list[R] = []
+        # R-ENG-01: every provider at the same time; results merged in provider order.
+        with ThreadPoolExecutor(max_workers=len(searches)) as pool:
+            answers = list(pool.map(lambda one: _ask(one, query), searches))
+        failures = sum(1 for a in answers if a is None)
+        for results in answers:
+            for r in results or []:
                 if r.url not in seen:
                     seen.add(r.url)
                     out.append(r)

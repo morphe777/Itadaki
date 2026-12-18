@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
@@ -45,6 +46,8 @@ class EngineInput:
     claude_web_search: bool = False  # R-SEARCH-02: Claude's own web search inside the generator call
     search: Callable[[str], list[WebResult]] | None = None  # R-SEARCH-01: every enabled search provider
     queries: list[str] = field(default_factory=list)
+    # R-ENG-02: called at each step (« search », « generate », « check ») with the turn number, for the progress.
+    on_step: Callable[[str, int], None] | None = None
 
 
 @dataclass
@@ -106,17 +109,32 @@ def describe(menu: MenuOut, inp: EngineInput) -> list[dict[str, Any]]:
 
 
 def build_graph(inp: EngineInput, llm: LLM) -> Any:
+    def step(name: str, turn: int) -> None:
+        if inp.on_step is not None:
+            inp.on_step(name, turn)
+
     def collect(state: State) -> State:
+        step("search", 0)
         web: list[dict[str, str]] = []
-        if inp.search is not None:
-            for q in inp.queries:
+        search = inp.search
+        if search is not None and inp.queries:
+
+            def one(q: str) -> list[WebResult]:
                 try:
-                    web += [{"title": r.title, "url": r.url, "snippet": r.snippet} for r in inp.search(q)]
+                    return search(q)
                 except Exception as exc:  # the search is a help, not a requirement: go on without it
                     log.warning("web_search_failed", extra={"query": q, "error": str(exc)})
+                    return []
+
+            # R-ENG-01: every query at the same time; results kept in query order.
+            with ThreadPoolExecutor(max_workers=len(inp.queries)) as pool:
+                for results in pool.map(one, inp.queries):
+                    web += [{"title": r.title, "url": r.url, "snippet": r.snippet} for r in results]
         return {"web": web, "iteration": 0, "remarks": []}
 
     def generate(state: State) -> State:
+        turn = state.get("iteration", 0) + 1
+        step("generate", turn)
         payload = {
             **inp.payload,
             "count": inp.count,
@@ -131,7 +149,8 @@ def build_graph(inp: EngineInput, llm: LLM) -> Any:
             schema=MenuOut,
             web_search=inp.claude_web_search,
         )
-        return {"menu": menu.model_dump(), "iteration": state.get("iteration", 0) + 1}
+        step("check", turn)  # the checker and both critics now run at the same time
+        return {"menu": menu.model_dump(), "iteration": turn}
 
     def checker(state: State) -> State:
         menu = MenuOut.model_validate(state["menu"])

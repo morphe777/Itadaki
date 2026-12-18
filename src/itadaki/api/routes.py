@@ -6,12 +6,13 @@ from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from itadaki import __version__, security, services
+from itadaki import __version__, photos, security, services
 from itadaki.api.access import enforce
 from itadaki.config import Settings
 from itadaki.domain.config import AppConfig
@@ -237,9 +238,69 @@ def put_recipe(recipe_id: int, body: RecipeIn, db: Session = DB) -> dict[str, An
 
 
 @router.delete("/recipes/{recipe_id}")
-def delete_recipe(recipe_id: int, db: Session = DB) -> dict[str, bool]:
-    db.delete(_recipe(db, recipe_id))
+def delete_recipe(recipe_id: int, request: Request, db: Session = DB) -> dict[str, bool]:
+    r = _recipe(db, recipe_id)
+    photo = r.photo
+    db.delete(r)
+    db.flush()
+    photos.remove(settings_of(request).data_dir, photo)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- photos (R-PHOTO-01..03)
+
+
+@router.put("/recipes/{recipe_id}/photo")
+def put_photo(
+    recipe_id: int, request: Request, data: bytes = Body(media_type="image/jpeg"), db: Session = DB
+) -> dict[str, Any]:
+    """The photo itself as the request body (JPEG, PNG or WebP). Replaces the previous one."""
+    r = _recipe(db, recipe_id)
+    data_dir = settings_of(request).data_dir
+    old = r.photo
+    r.photo = photos.save(data_dir, r.id, data)
+    db.flush()
+    photos.remove(data_dir, old)
+    return services.recipe_dict(r)
+
+
+@router.delete("/recipes/{recipe_id}/photo")
+def delete_photo(recipe_id: int, request: Request, db: Session = DB) -> dict[str, Any]:
+    r = _recipe(db, recipe_id)
+    old, r.photo = r.photo, ""
+    db.flush()
+    photos.remove(settings_of(request).data_dir, old)
+    return services.recipe_dict(r)
+
+
+@router.get("/photos/{name}")
+def get_photo(name: str, request: Request, db: Session = DB) -> FileResponse:
+    path = photos.path_of(settings_of(request).data_dir, name)
+    media = photos.MEDIA_TYPES[path.suffix.lstrip(".")]
+    # A new photo gets a new name: this one never changes.
+    return FileResponse(path, media_type=media, headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@router.get("/photo-search")
+def photo_search(q: str = Query(min_length=1, max_length=200), db: Session = DB) -> list[dict[str, str]]:
+    """R-PHOTO-03: pictures of a dish (its name in q) found by the search providers."""
+    cfg = services.get_config(db)
+    search = engine.make_image_search(cfg, services.get_secrets(db))
+    if search is None:
+        raise HTTPException(409, "no internet search provider: add one in Administration")
+    word = "recipe" if cfg.language == "en" else "recette"
+    try:
+        found = search(f"{q.strip()} {word}")
+    except RuntimeError as exc:
+        raise HTTPException(502, "every search provider failed") from exc
+    return [{"thumbnail": x.thumbnail, "url": x.url} for x in found[:12]]
+
+
+@router.get("/photo-proxy")
+def photo_proxy(url: str, db: Session = DB) -> Response:  # db: access is checked there (ui only)
+    """R-PHOTO-02: a picture of the internet, downloaded by the server so the browser can shrink it."""
+    data, media = photos.download(url)
+    return Response(data, media_type=media, headers={"Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------- components
