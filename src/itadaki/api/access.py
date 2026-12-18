@@ -1,0 +1,99 @@
+"""Who may call what. ONE list: every API route is declared read, write or ui (browser session only).
+
+- ui: only a logged-in browser session.
+- read: a session, a read token or a write token.
+- write: a session or a write token.
+A route missing from this list is refused (tested).
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Literal
+
+from fastapi import HTTPException, Request
+from sqlalchemy.orm import Session
+
+from itadaki import security
+
+Access = Literal["public", "ui", "read", "write"]
+
+ACCESS: dict[tuple[str, str], Access] = {
+    # meta and authentication
+    ("GET", "/api/health"): "public",
+    ("GET", "/api/meta"): "public",
+    ("GET", "/api/auth/state"): "public",
+    ("POST", "/api/auth/setup"): "public",
+    ("POST", "/api/auth/login"): "public",
+    ("POST", "/api/auth/logout"): "ui",
+    ("GET", "/api/secrets"): "ui",
+    ("PUT", "/api/secrets"): "ui",
+    ("GET", "/api/tokens"): "ui",
+    ("POST", "/api/tokens"): "ui",
+    ("DELETE", "/api/tokens/{token_id}"): "ui",
+    # configuration (Administration)
+    ("GET", "/api/config"): "read",
+    ("PUT", "/api/config"): "write",
+    ("GET", "/api/prompts/defaults"): "read",
+    # recipes, components, ideas
+    ("GET", "/api/recipes"): "read",
+    ("POST", "/api/recipes"): "write",
+    ("GET", "/api/recipes/{recipe_id}"): "read",
+    ("PUT", "/api/recipes/{recipe_id}"): "write",
+    ("DELETE", "/api/recipes/{recipe_id}"): "write",
+    ("GET", "/api/components"): "read",
+    ("POST", "/api/components"): "write",
+    ("PUT", "/api/components/{component_id}"): "write",
+    ("DELETE", "/api/components/{component_id}"): "write",
+    ("GET", "/api/ideas"): "read",
+    ("POST", "/api/ideas"): "write",
+    ("DELETE", "/api/ideas/{idea_id}"): "write",
+    ("POST", "/api/ideas/{idea_id}/recipe"): "write",
+    # weeks
+    ("GET", "/api/weeks/current"): "read",
+    ("GET", "/api/weeks/by-date/{start}"): "read",
+    ("POST", "/api/weeks/by-date/{start}"): "write",
+    ("GET", "/api/weeks/{week_id}"): "read",
+    ("PATCH", "/api/weeks/{week_id}"): "write",
+    ("POST", "/api/weeks/{week_id}/typical"): "write",
+    ("PATCH", "/api/weeks/{week_id}/slots/{slot_id}"): "write",
+    ("POST", "/api/weeks/{week_id}/proposals"): "write",
+    ("PATCH", "/api/weeks/{week_id}/proposals/{proposal_id}"): "write",
+    ("POST", "/api/weeks/{week_id}/engine"): "write",
+    ("GET", "/api/weeks/{week_id}/shopping"): "read",
+    ("POST", "/api/weeks/{week_id}/shopping"): "write",
+    ("POST", "/api/weeks/{week_id}/shopping/items"): "write",
+    ("PATCH", "/api/weeks/{week_id}/shopping/items/{item_id}"): "write",
+    ("DELETE", "/api/weeks/{week_id}/shopping/items/{item_id}"): "write",
+}
+
+
+def caller_access(request: Request, db: Session) -> set[str]:
+    """What the caller may do: {'ui','read','write'} for a session, {'read'} or {'read','write'} for a token."""
+    now = datetime.now(UTC)
+    cookie = request.cookies.get(security.SESSION_COOKIE)
+    if cookie and security.session_valid(db, cookie, now):
+        return {"ui", "read", "write"}
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        scope = security.token_scope(db, auth[7:].strip())
+        if scope == "write":
+            return {"read", "write"}
+        if scope == "read":
+            return {"read"}
+    return set()
+
+
+def enforce(request: Request, db: Session) -> None:
+    route = request.scope.get("route")
+    path = getattr(route, "path", "")
+    needed = ACCESS.get((request.method, path))
+    if needed is None:
+        raise HTTPException(403, "route not declared")
+    if needed == "public":
+        return
+    granted = caller_access(request, db)
+    if not granted:
+        raise HTTPException(401, "authentication required")
+    if needed not in granted:
+        raise HTTPException(403, "not allowed")

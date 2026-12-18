@@ -1,0 +1,507 @@
+"""Use cases on the database. Called by the API routes only (the front and MCP go through the API)."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from typing import Any
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from itadaki.domain import shopping
+from itadaki.domain.config import AppConfig, Secrets, secret_hint
+from itadaki.domain.week import SlotState, align_week_start, counter, initial_slot_values, week_slots
+from itadaki.engine.schemas import MenuItemOut, MenuOut, RecipeOut
+from itadaki.models import (
+    Component,
+    ComponentIngredient,
+    EngineRun,
+    Idea,
+    IngredientCategory,
+    Proposal,
+    Recipe,
+    RecipeIngredient,
+    Setting,
+    ShoppingItem,
+    Slot,
+    Week,
+)
+
+CONFIG_KEY = "app_config"
+COMPONENT_CATEGORIES = ("protein", "starch", "vegetable", "sauce")
+RECIPE_STATUSES = ("validated", "to_test", "failed")
+
+
+def not_found(what: str) -> HTTPException:
+    return HTTPException(404, f"{what} not found")
+
+
+# ---------------------------------------------------------------- configuration
+
+
+def get_config(db: Session) -> AppConfig:
+    row = db.get(Setting, CONFIG_KEY)
+    return AppConfig.model_validate(row.value) if row else AppConfig()
+
+
+def save_config(db: Session, cfg: AppConfig) -> AppConfig:
+    db.merge(Setting(key=CONFIG_KEY, value=cfg.model_dump(mode="json")))
+    return cfg
+
+
+SECRETS_KEY = "secrets"
+
+
+def get_secrets(db: Session) -> Secrets:
+    row = db.get(Setting, SECRETS_KEY)
+    return Secrets.model_validate(row.value) if row else Secrets()
+
+
+def save_secrets(db: Session, changes: dict[str, str | None]) -> Secrets:
+    """R-SEC-01: None keeps the stored value, "" deletes it, any other text replaces it."""
+    data = get_secrets(db).model_dump()
+    for name, value in changes.items():
+        if name in data and value is not None:
+            data[name] = value.strip()
+    secrets = Secrets.model_validate(data)
+    db.merge(Setting(key=SECRETS_KEY, value=secrets.model_dump()))
+    return secrets
+
+
+def secrets_status(secrets: Secrets) -> dict[str, dict[str, Any]]:
+    return {name: {"set": bool(v), "hint": secret_hint(v)} for name, v in secrets.model_dump().items()}
+
+
+# ---------------------------------------------------------------- recipes
+
+
+def recipe_dict(r: Recipe) -> dict[str, Any]:
+    return {
+        "id": r.id,
+        "name": r.name,
+        "base_servings": r.base_servings,
+        "ingredients": [{"name": i.name, "quantity": i.quantity, "unit": i.unit} for i in r.ingredients],
+        "steps": r.steps,
+        "tags": r.tags,
+        "equipment": r.equipment,
+        "status": r.status,
+        "notes": r.notes,
+        "source_url": r.source_url,
+        "origin": r.origin,
+        "updated_at": r.updated_at,
+    }
+
+
+def apply_recipe(r: Recipe, data: dict[str, Any]) -> Recipe:
+    for key in ("name", "base_servings", "steps", "tags", "equipment", "status", "notes", "source_url"):
+        if key in data and data[key] is not None:
+            setattr(r, key, data[key])
+    if r.status not in RECIPE_STATUSES:
+        raise HTTPException(422, "unknown recipe status")
+    if "ingredients" in data and data["ingredients"] is not None:
+        r.ingredients = [
+            RecipeIngredient(position=n, name=i["name"], quantity=i.get("quantity"), unit=i.get("unit") or "")
+            for n, i in enumerate(data["ingredients"])
+        ]
+    return r
+
+
+def search_recipes(db: Session, query: str = "", status: str = "", tag: str = "") -> list[Recipe]:
+    rows = db.scalars(select(Recipe).order_by(Recipe.name)).all()
+    q = shopping.normalize_name(query)
+    out = []
+    for r in rows:
+        if status and r.status != status:
+            continue
+        if tag and shopping.normalize_name(tag) not in [shopping.normalize_name(t) for t in r.tags]:
+            continue
+        if q:
+            text = " ".join([r.name, *r.tags, *(i.name for i in r.ingredients)])
+            if q not in shopping.normalize_name(text):
+                continue
+        out.append(r)
+    return out
+
+
+def new_recipe_from_ai(db: Session, out: RecipeOut, note: str) -> Recipe:
+    r = Recipe(origin="ai", status="to_test", notes=note)
+    apply_recipe(r, out.model_dump())
+    db.add(r)
+    db.flush()
+    return r
+
+
+# ---------------------------------------------------------------- components
+
+
+def component_dict(c: Component) -> dict[str, Any]:
+    return {
+        "id": c.id,
+        "name": c.name,
+        "category": c.category,
+        "preparation": c.preparation,
+        "tags": c.tags,
+        "equipment": c.equipment,
+        "ingredients": [
+            {"name": i.name, "quantity_per_person": i.quantity_per_person, "unit": i.unit} for i in c.ingredients
+        ],
+    }
+
+
+def apply_component(c: Component, data: dict[str, Any]) -> Component:
+    for key in ("name", "category", "preparation", "tags", "equipment"):
+        if key in data and data[key] is not None:
+            setattr(c, key, data[key])
+    if c.category not in COMPONENT_CATEGORIES:
+        raise HTTPException(422, "unknown component category")
+    if "ingredients" in data and data["ingredients"] is not None:
+        c.ingredients = [
+            ComponentIngredient(
+                position=n, name=i["name"], quantity_per_person=i.get("quantity_per_person"), unit=i.get("unit") or ""
+            )
+            for n, i in enumerate(data["ingredients"])
+        ]
+    return c
+
+
+# ---------------------------------------------------------------- weeks
+
+
+def get_or_create_week(db: Session, start: date, cfg: AppConfig) -> Week:
+    start = align_week_start(start, cfg.week_start_day)
+    week = db.scalar(select(Week).where(Week.start_date == start))
+    if week is None:
+        week = Week(start_date=start)
+        week.slots = [
+            Slot(**initial_slot_values(cfg, s)) for s in week_slots(start, cfg.week_start_meal, cfg.slot_count)
+        ]
+        db.add(week)
+        db.flush()
+    return week
+
+
+def load_week(db: Session, week_id: int) -> Week:
+    week = db.get(Week, week_id)
+    if week is None:
+        raise not_found("week")
+    return week
+
+
+def proposal_label(db: Session, p: Proposal) -> str:
+    if p.kind == "recipe":
+        if p.recipe:
+            return p.recipe.name
+        return str(p.draft.get("name", "?")) if p.draft else "?"
+    comps = [db.get(Component, i) for i in p.component_ids]
+    return " + ".join(c.name for c in comps if c is not None)
+
+
+def load_typical_week(week: Week, cfg: AppConfig) -> None:
+    """R-WEEK-04: reload the typical week (number of slots, covered slots, guests, fixed meals). Dishes placed on
+    slots that stay covered and not fixed are kept; the others go back to the « kept, to place » list."""
+    specs = week_slots(week.start_date, cfg.week_start_meal, cfg.slot_count)
+    existing = {(s.day, s.meal): s for s in week.slots}
+    slots = []
+    for spec in specs:
+        values = initial_slot_values(cfg, spec)
+        slot = existing.pop((spec.day, spec.meal), None)
+        if slot is None:
+            slots.append(Slot(**values))
+            continue
+        slot.position = spec.position
+        slot.covered = bool(values["covered"])
+        slot.guests = int(values["guests"])  # type: ignore[call-overload]
+        slot.fixed = str(values["fixed"])
+        slot.fixed_recipe_id = values["fixed_recipe_id"]  # type: ignore[assignment]
+        if not slot.covered or slot.fixed:
+            slot.proposal_id = None
+            slot.off_track = ""
+        slots.append(slot)
+    week.slots = slots  # slots outside the new range are deleted; their dishes go back to « kept, to place »
+
+
+def week_counter(week: Week) -> dict[str, int]:
+    c = counter([SlotState(s.covered, s.fixed, bool(s.proposal_id or s.off_track)) for s in week.slots])
+    return {"covered": c.covered, "fixed": c.fixed, "to_find": c.to_find, "placed": c.placed}
+
+
+def week_dict(db: Session, week: Week) -> dict[str, Any]:
+    run = db.scalar(select(EngineRun).where(EngineRun.week_id == week.id).order_by(EngineRun.id.desc()).limit(1))
+    kept = [p for p in week.proposals if p.status == "kept"]
+    return {
+        "id": week.id,
+        "start_date": week.start_date,
+        "needs": week.needs,
+        "checked_habits": week.checked_habits,
+        "engine_remarks": week.engine_remarks,
+        "counter": {**week_counter(week), "kept": len(kept)},
+        "shopping_generated_at": week.shopping_generated_at,
+        "slots": [
+            {
+                "id": s.id,
+                "position": s.position,
+                "day": s.day,
+                "meal": s.meal,
+                "covered": s.covered,
+                "guests": s.guests,
+                "event": s.event,
+                "fixed": s.fixed,
+                "fixed_recipe_id": s.fixed_recipe_id,
+                "proposal_id": s.proposal_id,
+                "off_track": s.off_track,
+            }
+            for s in week.slots
+        ],
+        "proposals": [
+            {
+                "id": p.id,
+                "kind": p.kind,
+                "recipe_id": p.recipe_id,
+                "recipe_status": p.recipe.status if p.recipe else ("to_test" if p.draft else None),
+                "draft": p.draft,
+                "component_ids": p.component_ids,
+                "label": proposal_label(db, p),
+                "source": p.source,
+                "bonus": p.bonus,
+                "status": p.status,
+                "reason": p.reason,
+            }
+            for p in week.proposals
+        ],
+        "last_run": None
+        if run is None
+        else {
+            "id": run.id,
+            "status": run.status,
+            "iterations": run.iterations,
+            "error": run.error,
+            "started_at": run.started_at,
+            "finished_at": run.finished_at,
+        },
+    }
+
+
+def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> None:
+    slot = next((s for s in week.slots if s.id == slot_id), None)
+    if slot is None:
+        raise not_found("slot")
+    for key in ("covered", "guests", "event", "fixed", "off_track"):
+        if key in data and data[key] is not None:
+            setattr(slot, key, data[key])
+    if slot.guests < 0:
+        raise HTTPException(422, "guests must be >= 0")
+    if "proposal_id" in data:
+        pid = data["proposal_id"]
+        if pid is None:
+            slot.proposal_id = None
+        else:
+            p = next((x for x in week.proposals if x.id == pid), None)
+            if p is None:
+                raise not_found("proposal")
+            # One dish on one slot: placing it elsewhere moves it. Placing a dish keeps it.
+            for other in week.slots:
+                if other.proposal_id == pid:
+                    other.proposal_id = None
+            slot.proposal_id = pid
+            slot.off_track = ""
+            p.status = "kept"
+    if slot.off_track:
+        slot.proposal_id = None
+    if not slot.covered:
+        slot.proposal_id = None
+        slot.off_track = ""
+
+
+def set_proposal_status(db: Session, week: Week, proposal_id: int, status: str) -> None:
+    p = next((x for x in week.proposals if x.id == proposal_id), None)
+    if p is None:
+        raise not_found("proposal")
+    if status not in ("proposed", "kept", "rejected"):
+        raise HTTPException(422, "unknown status")
+    p.status = status
+    if status == "kept" and p.draft is not None and p.recipe_id is None:
+        # R-PROP-01: a kept discovery enters the recipe base, « to test ».
+        note = f"Proposée par le moteur de menus, semaine du {week.start_date.isoformat()}."
+        p.recipe = new_recipe_from_ai(db, RecipeOut.model_validate(p.draft), note)
+        p.draft = None
+    if status != "kept":
+        for s in week.slots:
+            if s.proposal_id == p.id:
+                s.proposal_id = None
+
+
+def add_manual_proposal(db: Session, week: Week, recipe_id: int | None, component_ids: list[int]) -> Proposal:
+    if recipe_id is not None:
+        if db.get(Recipe, recipe_id) is None:
+            raise not_found("recipe")
+        p = Proposal(kind="recipe", recipe_id=recipe_id, source="manual", status="kept")
+    else:
+        if not component_ids or any(db.get(Component, i) is None for i in component_ids):
+            raise not_found("component")
+        p = Proposal(kind="plate", component_ids=component_ids, source="manual", status="kept")
+    week.proposals.append(p)
+    db.flush()
+    return p
+
+
+def store_menu(db: Session, week: Week, menu: MenuOut, remarks: list[str], replace_id: int | None) -> None:
+    """Persist the engine output: one proposal per dish; discoveries stay drafts until kept (R-PROP-01)."""
+    if replace_id is not None:
+        set_proposal_status(db, week, replace_id, "rejected")
+    else:
+        # A new run replaces the proposals not kept yet; rejected ones stay, as history for the engine.
+        for p in list(week.proposals):
+            if p.status == "proposed":
+                week.proposals.remove(p)
+
+    def add(item: MenuItemOut, bonus: bool) -> None:
+        if item.kind == "known" and item.recipe_id is not None and db.get(Recipe, item.recipe_id) is not None:
+            week.proposals.append(
+                Proposal(kind="recipe", recipe_id=item.recipe_id, source="known", bonus=bonus, reason=item.reason)
+            )
+        elif item.kind == "plate" and item.component_ids:
+            week.proposals.append(
+                Proposal(
+                    kind="plate", component_ids=item.component_ids, source="plate", bonus=bonus, reason=item.reason
+                )
+            )
+        elif item.kind == "new" and item.new_recipe is not None:
+            week.proposals.append(
+                Proposal(
+                    kind="recipe", draft=item.new_recipe.model_dump(), source="new", bonus=bonus, reason=item.reason
+                )
+            )
+
+    for item in menu.items:
+        add(item, False)
+    for item in menu.bonus:
+        add(item, True)
+    week.engine_remarks = remarks
+    db.flush()
+
+
+# ---------------------------------------------------------------- shopping list
+
+
+def _needs_of_slot(db: Session, week: Week, slot: Slot) -> tuple[str, list[shopping.Need]]:
+    if not slot.covered or slot.off_track:  # R-SHOP-03: meals outside tracking have no impact
+        return "", []
+    recipe: Recipe | None = None
+    if slot.proposal_id:
+        p = next((x for x in week.proposals if x.id == slot.proposal_id), None)
+        if p is not None and p.kind == "plate":
+            comps = [c for c in (db.get(Component, i) for i in p.component_ids) if c is not None]
+            label = " + ".join(c.name for c in comps)
+            return label, [
+                shopping.Need(i.name, shopping.per_person(i.quantity_per_person, slot.guests), i.unit, label)
+                for c in comps
+                for i in c.ingredients
+            ]
+        recipe = p.recipe if p is not None else None
+    elif slot.fixed and slot.fixed_recipe_id:
+        recipe = db.get(Recipe, slot.fixed_recipe_id)
+    if recipe is None:
+        return "", []
+    return recipe.name, [
+        shopping.Need(i.name, shopping.scale(i.quantity, slot.guests, recipe.base_servings), i.unit, recipe.name)
+        for i in recipe.ingredients
+    ]
+
+
+def category_of(db: Session, name: str) -> str:
+    row = db.get(IngredientCategory, shopping.normalize_name(name))
+    return row.category if row else ""
+
+
+def generate_shopping(db: Session, week: Week, cfg: AppConfig) -> None:
+    """Rebuild the menu, habit and consumable lines. Notepad lines (typed by hand) are kept."""
+    needs: list[shopping.Need] = []
+    for slot in week.slots:
+        needs += _needs_of_slot(db, week, slot)[1]
+    week.shopping_items = [i for i in week.shopping_items if i.origin == "notepad"]
+    for line in shopping.group(needs):
+        week.shopping_items.append(
+            ShoppingItem(
+                name=line.name,
+                quantity=line.quantity,
+                unit=line.unit,
+                category=category_of(db, line.name),
+                origin="menu",
+                detail=", ".join(line.meals),
+            )
+        )
+    checked = set(week.checked_habits)
+    for origin, items in (("habit", cfg.habits), ("consumable", cfg.consumables)):
+        for item in items:
+            if item.name in checked:
+                week.shopping_items.append(ShoppingItem(name=item.name, category=item.category, origin=origin))
+    week.shopping_generated_at = datetime.now(UTC)
+    db.flush()
+
+
+def shopping_dict(week: Week, cfg: AppConfig) -> dict[str, Any]:
+    return {
+        "week_id": week.id,
+        "generated_at": week.shopping_generated_at,
+        "categories": cfg.shopping_categories,
+        "items": [
+            {
+                "id": i.id,
+                "name": i.name,
+                "quantity": i.quantity,
+                "unit": i.unit,
+                "category": i.category,
+                "origin": i.origin,
+                "detail": i.detail,
+            }
+            for i in week.shopping_items
+        ],
+    }
+
+
+def update_shopping_item(db: Session, week: Week, item_id: int, data: dict[str, Any]) -> None:
+    item = next((i for i in week.shopping_items if i.id == item_id), None)
+    if item is None:
+        raise not_found("shopping item")
+    for key in ("name", "quantity", "unit", "category"):
+        if key in data:
+            setattr(item, key, data[key])
+    if "category" in data and item.origin == "menu":
+        # The category chosen for an ingredient is remembered for the next lists.
+        db.merge(IngredientCategory(name_key=shopping.normalize_name(item.name), category=item.category))
+
+
+# ---------------------------------------------------------------- import of a dataset
+
+
+def import_dataset(db: Session, data: dict[str, Any]) -> dict[str, int]:
+    """Add recipes, components and ideas (skipped when the name exists) and merge configuration fields."""
+    counts = {"recipes": 0, "components": 0, "ideas": 0}
+    names = {shopping.normalize_name(n) for n in db.scalars(select(Recipe.name))}
+    for rec in data.get("recipes", []):
+        if shopping.normalize_name(rec["name"]) in names:
+            continue
+        r = apply_recipe(Recipe(origin="import"), rec)
+        db.add(r)
+        names.add(shopping.normalize_name(r.name))
+        counts["recipes"] += 1
+    comp_names = {shopping.normalize_name(n) for n in db.scalars(select(Component.name))}
+    for comp in data.get("components", []):
+        if shopping.normalize_name(comp["name"]) in comp_names:
+            continue
+        db.add(apply_component(Component(), comp))
+        comp_names.add(shopping.normalize_name(comp["name"]))
+        counts["components"] += 1
+    idea_names = {shopping.normalize_name(n) for n in db.scalars(select(Idea.name))}
+    for idea in data.get("ideas", []):
+        if shopping.normalize_name(idea["name"]) in idea_names or shopping.normalize_name(idea["name"]) in names:
+            continue
+        db.add(Idea(name=idea["name"], note=idea.get("note", "")))
+        idea_names.add(shopping.normalize_name(idea["name"]))
+        counts["ideas"] += 1
+    if data.get("config"):
+        merged = {**get_config(db).model_dump(), **data["config"]}
+        save_config(db, AppConfig.model_validate(merged))
+    db.flush()
+    return counts

@@ -1,0 +1,40 @@
+"""Structured outputs of the AI steps. Optional fields are nullable, never omitted."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class IngredientOut(BaseModel):
+    name: str
+    quantity: float | None
+    unit: str
+
+
+class RecipeOut(BaseModel):
+    name: str
+    base_servings: int = Field(ge=1, le=20)
+    ingredients: list[IngredientOut]
+    steps: list[str]
+    tags: list[str]
+    equipment: list[str]
+
+
+class MenuItemOut(BaseModel):
+    kind: Literal["known", "plate", "new"]
+    recipe_id: int | None  # kind = known
+    component_ids: list[int]  # kind = plate: protein, starch, vegetable, optional sauce
+    new_recipe: RecipeOut | None  # kind = new
+    reason: str
+
+
+class MenuOut(BaseModel):
+    items: list[MenuItemOut]
+    bonus: list[MenuItemOut]
+
+
+class CritiqueOut(BaseModel):
+    ok: bool
+    remarks: list[str]

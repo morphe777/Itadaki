@@ -1,0 +1,513 @@
+"""HTTP API. Everything the front and the MCP server need goes through here (API first)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, date, datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from itadaki import __version__, security, services
+from itadaki.api.access import enforce
+from itadaki.config import Settings
+from itadaki.domain.config import AppConfig
+from itadaki.domain.week import today_paris, upcoming_week_start
+from itadaki.engine import service as engine
+from itadaki.engine.prompts import DEFAULT_PROMPTS
+from itadaki.models import ApiToken, Component, Idea, Recipe, ShoppingItem
+
+router = APIRouter(prefix="/api")
+
+
+def get_db(request: Request) -> Iterator[Session]:
+    """One API call = one transaction. Access is checked first, against the single ACCESS list."""
+    for db in request.app.state.db.transaction():
+        enforce(request, db)
+        yield db
+
+
+def settings_of(request: Request) -> Settings:
+    s: Settings = request.app.state.settings
+    return s
+
+
+# scope="function": the transaction is committed BEFORE the response is sent (else the client can read stale data).
+DB = Depends(get_db, scope="function")
+
+
+# ---------------------------------------------------------------- meta & auth
+
+
+@router.get("/health")
+def health(db: Session = DB) -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@router.get("/meta")
+def meta(request: Request, db: Session = DB) -> dict[str, Any]:
+    """Version and commit only once logged in (before login: the app name alone)."""
+    from itadaki.api.access import caller_access
+
+    logged = "ui" in caller_access(request, db)
+    out: dict[str, Any] = {"name": "Itadaki", "language": services.get_config(db).language}
+    if logged:
+        out |= {"version": __version__, "commit": settings_of(request).commit}
+    return out
+
+
+@router.get("/auth/state")
+def auth_state(request: Request, db: Session = DB) -> dict[str, bool]:
+    from itadaki.api.access import caller_access
+
+    return {"has_password": security.has_password(db), "logged_in": "ui" in caller_access(request, db)}
+
+
+class SetupIn(BaseModel):
+    code: str
+    password: str = Field(min_length=10, max_length=200)
+
+
+def _set_cookie(response: Response, request: Request, token: str) -> None:
+    response.set_cookie(
+        security.SESSION_COOKIE,
+        token,
+        max_age=security.SESSION_DAYS * 86400,
+        httponly=True,
+        samesite="strict",
+        secure=settings_of(request).secure_cookies,
+    )
+
+
+@router.post("/auth/setup")
+def auth_setup(body: SetupIn, request: Request, response: Response, db: Session = DB) -> dict[str, bool]:
+    if security.has_password(db):
+        raise HTTPException(409, "password already set")
+    if not request.app.state.setup_code.consume(body.code):
+        request.app.state.setup_code.issue()  # a wrong code burns it: a new one is written to the logs
+        raise HTTPException(403, "invalid setup code")
+    security.set_password(db, body.password)
+    _set_cookie(response, request, security.open_session(db, datetime.now(UTC)))
+    return {"ok": True}
+
+
+class LoginIn(BaseModel):
+    password: str
+
+
+@router.post("/auth/login")
+def auth_login(body: LoginIn, request: Request, response: Response, db: Session = DB) -> dict[str, bool]:
+    if not security.check_password(db, body.password):
+        raise HTTPException(401, "wrong password")
+    _set_cookie(response, request, security.open_session(db, datetime.now(UTC)))
+    return {"ok": True}
+
+
+@router.post("/auth/logout")
+def auth_logout(request: Request, response: Response, db: Session = DB) -> dict[str, bool]:
+    cookie = request.cookies.get(security.SESSION_COOKIE)
+    if cookie:
+        security.close_session(db, cookie)
+    response.delete_cookie(security.SESSION_COOKIE)
+    return {"ok": True}
+
+
+class TokenIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    scope: Literal["read", "write"] = "read"
+
+
+@router.get("/tokens")
+def list_tokens(db: Session = DB) -> list[dict[str, Any]]:
+    rows = db.scalars(select(ApiToken).order_by(ApiToken.id)).all()
+    return [{"id": t.id, "name": t.name, "scope": t.scope, "created_at": t.created_at} for t in rows]
+
+
+@router.post("/tokens")
+def create_token(body: TokenIn, db: Session = DB) -> dict[str, Any]:
+    row, raw = security.create_token(db, body.name, body.scope)
+    return {"id": row.id, "name": row.name, "scope": row.scope, "token": raw}
+
+
+@router.delete("/tokens/{token_id}")
+def delete_token(token_id: int, db: Session = DB) -> dict[str, bool]:
+    row = db.get(ApiToken, token_id)
+    if row is None:
+        raise services.not_found("token")
+    db.delete(row)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- configuration
+
+
+@router.get("/config")
+def get_config(db: Session = DB) -> AppConfig:
+    return services.get_config(db)
+
+
+@router.put("/config")
+def put_config(body: AppConfig, db: Session = DB) -> AppConfig:
+    return services.save_config(db, body)
+
+
+class SecretsBody(BaseModel):
+    """None keeps the stored key, "" deletes it."""
+
+    anthropic_api_key: str | None = None
+    tavily_api_key: str | None = None
+
+
+@router.get("/secrets")
+def get_secrets(db: Session = DB) -> dict[str, dict[str, Any]]:
+    """R-SEC-01: whether each key is set, and its last 4 characters. The key itself is never returned."""
+    return services.secrets_status(services.get_secrets(db))
+
+
+@router.put("/secrets")
+def put_secrets(body: SecretsBody, db: Session = DB) -> dict[str, dict[str, Any]]:
+    return services.secrets_status(services.save_secrets(db, body.model_dump()))
+
+
+@router.get("/prompts/defaults")
+def prompt_defaults(db: Session = DB) -> dict[str, str]:
+    return DEFAULT_PROMPTS
+
+
+# ---------------------------------------------------------------- recipes
+
+
+class IngredientIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    quantity: float | None = None
+    unit: str = ""
+
+
+class RecipeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    base_servings: int = Field(default=4, ge=1, le=50)
+    ingredients: list[IngredientIn] = []
+    steps: list[str] = []
+    tags: list[str] = []
+    equipment: list[str] = []
+    status: Literal["validated", "to_test", "failed"] = "to_test"
+    notes: str = ""
+    source_url: str = ""
+
+
+@router.get("/recipes")
+def list_recipes(q: str = "", status: str = "", tag: str = "", db: Session = DB) -> list[dict[str, Any]]:
+    return [services.recipe_dict(r) for r in services.search_recipes(db, q, status, tag)]
+
+
+@router.post("/recipes")
+def create_recipe(body: RecipeIn, db: Session = DB) -> dict[str, Any]:
+    r = services.apply_recipe(Recipe(origin="manual"), body.model_dump())
+    db.add(r)
+    db.flush()
+    return services.recipe_dict(r)
+
+
+def _recipe(db: Session, recipe_id: int) -> Recipe:
+    r = db.get(Recipe, recipe_id)
+    if r is None:
+        raise services.not_found("recipe")
+    return r
+
+
+@router.get("/recipes/{recipe_id}")
+def get_recipe(recipe_id: int, db: Session = DB) -> dict[str, Any]:
+    return services.recipe_dict(_recipe(db, recipe_id))
+
+
+@router.put("/recipes/{recipe_id}")
+def put_recipe(recipe_id: int, body: RecipeIn, db: Session = DB) -> dict[str, Any]:
+    r = services.apply_recipe(_recipe(db, recipe_id), body.model_dump())
+    db.flush()
+    return services.recipe_dict(r)
+
+
+@router.delete("/recipes/{recipe_id}")
+def delete_recipe(recipe_id: int, db: Session = DB) -> dict[str, bool]:
+    db.delete(_recipe(db, recipe_id))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- components
+
+
+class ComponentIngredientIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    quantity_per_person: float | None = None
+    unit: str = ""
+
+
+class ComponentIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    category: Literal["protein", "starch", "vegetable", "sauce"]
+    preparation: str = ""
+    tags: list[str] = []
+    equipment: list[str] = []
+    ingredients: list[ComponentIngredientIn] = []
+
+
+@router.get("/components")
+def list_components(db: Session = DB) -> list[dict[str, Any]]:
+    rows = db.scalars(select(Component).order_by(Component.category, Component.name)).all()
+    return [services.component_dict(c) for c in rows]
+
+
+@router.post("/components")
+def create_component(body: ComponentIn, db: Session = DB) -> dict[str, Any]:
+    c = services.apply_component(Component(), body.model_dump())
+    db.add(c)
+    db.flush()
+    return services.component_dict(c)
+
+
+@router.put("/components/{component_id}")
+def put_component(component_id: int, body: ComponentIn, db: Session = DB) -> dict[str, Any]:
+    c = db.get(Component, component_id)
+    if c is None:
+        raise services.not_found("component")
+    services.apply_component(c, body.model_dump())
+    db.flush()
+    return services.component_dict(c)
+
+
+@router.delete("/components/{component_id}")
+def delete_component(component_id: int, db: Session = DB) -> dict[str, bool]:
+    c = db.get(Component, component_id)
+    if c is None:
+        raise services.not_found("component")
+    db.delete(c)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- ideas
+
+
+class IdeaIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    note: str = ""
+
+
+def _idea_dict(i: Idea) -> dict[str, Any]:
+    return {"id": i.id, "name": i.name, "note": i.note, "recipe_id": i.recipe_id}
+
+
+@router.get("/ideas")
+def list_ideas(db: Session = DB) -> list[dict[str, Any]]:
+    return [_idea_dict(i) for i in db.scalars(select(Idea).order_by(Idea.name))]
+
+
+@router.post("/ideas")
+def create_idea(body: IdeaIn, db: Session = DB) -> dict[str, Any]:
+    i = Idea(name=body.name, note=body.note)
+    db.add(i)
+    db.flush()
+    return _idea_dict(i)
+
+
+@router.delete("/ideas/{idea_id}")
+def delete_idea(idea_id: int, db: Session = DB) -> dict[str, bool]:
+    i = db.get(Idea, idea_id)
+    if i is None:
+        raise services.not_found("idea")
+    db.delete(i)
+    return {"ok": True}
+
+
+@router.post("/ideas/{idea_id}/recipe")
+def idea_to_recipe(idea_id: int, request: Request, db: Session = DB) -> dict[str, Any]:
+    i = db.get(Idea, idea_id)
+    if i is None:
+        raise services.not_found("idea")
+    if i.recipe_id is not None:
+        raise HTTPException(409, "idea already turned into a recipe")
+    cfg = services.get_config(db)
+    llm = request.app.state.llm_factory(cfg, services.get_secrets(db))
+    return services.recipe_dict(engine.idea_to_recipe(db, i, cfg, llm))
+
+
+# ---------------------------------------------------------------- weeks
+
+
+def _now(request: Request) -> datetime:
+    now: datetime = request.app.state.clock()
+    return now
+
+
+@router.get("/weeks/current")
+def current_week_start(request: Request, db: Session = DB) -> dict[str, Any]:
+    """Start date of the week to plan (read only: the week is created by POST /weeks/by-date)."""
+    cfg = services.get_config(db)
+    return {"start_date": upcoming_week_start(today_paris(_now(request)), cfg.week_start_day)}
+
+
+@router.get("/weeks/by-date/{start}")
+def get_week_by_date(start: date, db: Session = DB) -> dict[str, Any] | None:
+    from itadaki.domain.week import align_week_start
+    from itadaki.models import Week
+
+    cfg = services.get_config(db)
+    week = db.scalar(select(Week).where(Week.start_date == align_week_start(start, cfg.week_start_day)))
+    return None if week is None else services.week_dict(db, week)
+
+
+@router.post("/weeks/by-date/{start}")
+def open_week(start: date, db: Session = DB) -> dict[str, Any]:
+    """Open a week: created from the typical week the first time, then resumed where it was left."""
+    week = services.get_or_create_week(db, start, services.get_config(db))
+    return services.week_dict(db, week)
+
+
+@router.get("/weeks/{week_id}")
+def get_week(week_id: int, db: Session = DB) -> dict[str, Any]:
+    return services.week_dict(db, services.load_week(db, week_id))
+
+
+class WeekPatch(BaseModel):
+    needs: str | None = None
+    checked_habits: list[str] | None = None
+
+
+@router.patch("/weeks/{week_id}")
+def patch_week(week_id: int, body: WeekPatch, db: Session = DB) -> dict[str, Any]:
+    week = services.load_week(db, week_id)
+    if body.needs is not None:
+        week.needs = body.needs
+    if body.checked_habits is not None:
+        week.checked_habits = body.checked_habits
+    db.flush()
+    return services.week_dict(db, week)
+
+
+@router.post("/weeks/{week_id}/typical")
+def load_typical_week(week_id: int, db: Session = DB) -> dict[str, Any]:
+    week = services.load_week(db, week_id)
+    services.load_typical_week(week, services.get_config(db))
+    db.flush()
+    return services.week_dict(db, week)
+
+
+class SlotPatch(BaseModel):
+    covered: bool | None = None
+    guests: int | None = Field(default=None, ge=0, le=50)
+    event: str | None = None
+    fixed: str | None = None
+    off_track: str | None = None
+    proposal_id: int | None = None
+
+
+@router.patch("/weeks/{week_id}/slots/{slot_id}")
+def patch_slot(week_id: int, slot_id: int, body: SlotPatch, db: Session = DB) -> dict[str, Any]:
+    week = services.load_week(db, week_id)
+    services.update_slot(db, week, slot_id, body.model_dump(exclude_unset=True))
+    db.flush()
+    return services.week_dict(db, week)
+
+
+class ProposalIn(BaseModel):
+    recipe_id: int | None = None
+    component_ids: list[int] = []
+
+
+@router.post("/weeks/{week_id}/proposals")
+def add_proposal(week_id: int, body: ProposalIn, db: Session = DB) -> dict[str, Any]:
+    week = services.load_week(db, week_id)
+    services.add_manual_proposal(db, week, body.recipe_id, body.component_ids)
+    return services.week_dict(db, week)
+
+
+class ProposalPatch(BaseModel):
+    status: Literal["proposed", "kept", "rejected"]
+
+
+@router.patch("/weeks/{week_id}/proposals/{proposal_id}")
+def patch_proposal(week_id: int, proposal_id: int, body: ProposalPatch, db: Session = DB) -> dict[str, Any]:
+    week = services.load_week(db, week_id)
+    services.set_proposal_status(db, week, proposal_id, body.status)
+    db.flush()
+    return services.week_dict(db, week)
+
+
+class EngineIn(BaseModel):
+    replace_proposal_id: int | None = None
+    instruction: str = Field(default="", max_length=500)
+
+
+@router.post("/weeks/{week_id}/engine")
+def run_engine(week_id: int, body: EngineIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """Start the menu engine in the background. The week shows the run status until it is done.
+
+    This call only reads in its own transaction; the run row is written by one dedicated transaction."""
+    week = services.load_week(db, week_id)
+    cfg = services.get_config(db)
+    # Validate now (no meal to find → 409) rather than in the background job.
+    secrets = services.get_secrets(db)
+    engine.build_input(db, week, cfg, secrets, body.replace_proposal_id, body.instruction)
+    llm = request.app.state.llm_factory(cfg, secrets)  # 409 when the Claude key is missing
+    run_id = engine.start_run(request.app.state.db.sessions, week.id, body.replace_proposal_id, body.instruction)
+    request.app.state.run_engine(run_id, body.replace_proposal_id, llm)
+    return {"run_id": run_id}
+
+
+# ---------------------------------------------------------------- shopping list
+
+
+@router.get("/weeks/{week_id}/shopping")
+def get_shopping(week_id: int, db: Session = DB) -> dict[str, Any]:
+    return services.shopping_dict(services.load_week(db, week_id), services.get_config(db))
+
+
+@router.post("/weeks/{week_id}/shopping")
+def generate_shopping(week_id: int, db: Session = DB) -> dict[str, Any]:
+    week = services.load_week(db, week_id)
+    cfg = services.get_config(db)
+    services.generate_shopping(db, week, cfg)
+    return services.shopping_dict(week, cfg)
+
+
+class ShoppingItemIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    quantity: float | None = None
+    unit: str = ""
+    category: str = ""
+
+
+@router.post("/weeks/{week_id}/shopping/items")
+def add_shopping_item(week_id: int, body: ShoppingItemIn, db: Session = DB) -> dict[str, Any]:
+    week = services.load_week(db, week_id)
+    week.shopping_items.append(ShoppingItem(origin="notepad", **body.model_dump()))
+    db.flush()
+    return services.shopping_dict(week, services.get_config(db))
+
+
+class ShoppingItemPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    quantity: float | None = None
+    unit: str | None = None
+    category: str | None = None
+
+
+@router.patch("/weeks/{week_id}/shopping/items/{item_id}")
+def patch_shopping_item(week_id: int, item_id: int, body: ShoppingItemPatch, db: Session = DB) -> dict[str, Any]:
+    week = services.load_week(db, week_id)
+    services.update_shopping_item(db, week, item_id, body.model_dump(exclude_unset=True))
+    db.flush()
+    return services.shopping_dict(week, services.get_config(db))
+
+
+@router.delete("/weeks/{week_id}/shopping/items/{item_id}")
+def delete_shopping_item(week_id: int, item_id: int, db: Session = DB) -> dict[str, Any]:
+    week = services.load_week(db, week_id)
+    item = next((i for i in week.shopping_items if i.id == item_id), None)
+    if item is None:
+        raise services.not_found("shopping item")
+    week.shopping_items.remove(item)
+    db.flush()
+    return services.shopping_dict(week, services.get_config(db))

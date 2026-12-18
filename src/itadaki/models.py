@@ -1,0 +1,209 @@
+"""Database tables. Vocabulary follows the app glossary (recipe, component, week, slot, meal...)."""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from typing import Any, ClassVar
+
+from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    type_annotation_map: ClassVar[dict[Any, Any]] = {
+        dict[str, Any]: JSON,
+        list[Any]: JSON,
+        list[str]: JSON,
+        list[int]: JSON,
+    }
+
+
+class Setting(Base):
+    """Key/value store: the app configuration document, the admin password hash."""
+
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
+class UiSession(Base):
+    __tablename__ = "ui_sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ApiToken(Base):
+    """Bearer token for AI agents and scripts (MCP, API). Stored hashed."""
+
+    __tablename__ = "api_tokens"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    scope: Mapped[str] = mapped_column(String(8))  # read | write
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Recipe(Base):
+    __tablename__ = "recipes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    base_servings: Mapped[int] = mapped_column(Integer, default=4)
+    steps: Mapped[list[str]] = mapped_column(JSON, default=list)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    equipment: Mapped[list[str]] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(16), default="to_test")  # validated | to_test | failed
+    notes: Mapped[str] = mapped_column(Text, default="")
+    source_url: Mapped[str] = mapped_column(String(500), default="")
+    origin: Mapped[str] = mapped_column(String(16), default="manual")  # manual | import | ai
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    ingredients: Mapped[list[RecipeIngredient]] = relationship(
+        back_populates="recipe", cascade="all, delete-orphan", order_by="RecipeIngredient.position"
+    )
+
+
+class RecipeIngredient(Base):
+    __tablename__ = "recipe_ingredients"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(120))
+    quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    unit: Mapped[str] = mapped_column(String(24), default="")
+    recipe: Mapped[Recipe] = relationship(back_populates="ingredients")
+
+
+class Component(Base):
+    """Building block of a composed plate (D-11, D-19): protein, starch, vegetable or sauce."""
+
+    __tablename__ = "components"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(16))  # protein | starch | vegetable | sauce
+    preparation: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    equipment: Mapped[list[str]] = mapped_column(JSON, default=list)
+    ingredients: Mapped[list[ComponentIngredient]] = relationship(
+        back_populates="component", cascade="all, delete-orphan", order_by="ComponentIngredient.position"
+    )
+
+
+class ComponentIngredient(Base):
+    __tablename__ = "component_ingredients"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    component_id: Mapped[int] = mapped_column(ForeignKey("components.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(String(120))
+    quantity_per_person: Mapped[float | None] = mapped_column(Float, nullable=True)
+    unit: Mapped[str] = mapped_column(String(24), default="")
+    component: Mapped[Component] = relationship(back_populates="ingredients")
+
+
+class Idea(Base):
+    """A dish name only (« Tajine de légumes »), turned into a full recipe by the AI when kept."""
+
+    __tablename__ = "ideas"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    note: Mapped[str] = mapped_column(Text, default="")
+    recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class IngredientCategory(Base):
+    """Shopping category remembered for an ingredient name (normalized), set during list review."""
+
+    __tablename__ = "ingredient_categories"
+    name_key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    category: Mapped[str] = mapped_column(String(80))
+
+
+class Week(Base):
+    __tablename__ = "weeks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    start_date: Mapped[date] = mapped_column(Date, unique=True)
+    needs: Mapped[str] = mapped_column(Text, default="")  # one-off needs, free text
+    checked_habits: Mapped[list[str]] = mapped_column(JSON, default=list)
+    engine_remarks: Mapped[list[str]] = mapped_column(JSON, default=list)
+    shopping_generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    slots: Mapped[list[Slot]] = relationship(
+        back_populates="week", cascade="all, delete-orphan", order_by="Slot.position"
+    )
+    proposals: Mapped[list[Proposal]] = relationship(
+        back_populates="week", cascade="all, delete-orphan", order_by="Proposal.id"
+    )
+    shopping_items: Mapped[list[ShoppingItem]] = relationship(
+        back_populates="week", cascade="all, delete-orphan", order_by="ShoppingItem.id"
+    )
+
+
+class Slot(Base):
+    """One of the 14 slots of a week. Holds the meal placed on it, if any."""
+
+    __tablename__ = "slots"
+    __table_args__ = (UniqueConstraint("week_id", "position"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    week_id: Mapped[int] = mapped_column(ForeignKey("weeks.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer)  # 0..13, in time order
+    day: Mapped[date] = mapped_column(Date)
+    meal: Mapped[str] = mapped_column(String(8))  # lunch | dinner
+    covered: Mapped[bool] = mapped_column(default=True)
+    guests: Mapped[int] = mapped_column(Integer, default=0)
+    event: Mapped[str] = mapped_column(String(200), default="")
+    fixed: Mapped[str] = mapped_column(String(200), default="")  # fixed meal from the typical week
+    fixed_recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
+    proposal_id: Mapped[int | None] = mapped_column(ForeignKey("proposals.id", ondelete="SET NULL"), nullable=True)
+    off_track: Mapped[str] = mapped_column(String(200), default="")  # meal outside tracking, free text
+    week: Mapped[Week] = relationship(back_populates="slots")
+
+
+class Proposal(Base):
+    """A dish proposed for the week (by the engine or by hand): a recipe or a composed plate."""
+
+    __tablename__ = "proposals"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    week_id: Mapped[int] = mapped_column(ForeignKey("weeks.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))  # recipe | plate
+    recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
+    component_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    source: Mapped[str] = mapped_column(String(12))  # known | plate | new | manual
+    bonus: Mapped[bool] = mapped_column(default=False)
+    status: Mapped[str] = mapped_column(String(10), default="proposed")  # proposed | kept | rejected
+    reason: Mapped[str] = mapped_column(Text, default="")
+    # R-PROP-01: a discovery (source "new") is a draft recipe until kept; only then does it enter the base.
+    draft: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    week: Mapped[Week] = relationship(back_populates="proposals")
+    recipe: Mapped[Recipe | None] = relationship()
+
+
+class ShoppingItem(Base):
+    __tablename__ = "shopping_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    week_id: Mapped[int] = mapped_column(ForeignKey("weeks.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    unit: Mapped[str] = mapped_column(String(24), default="")
+    category: Mapped[str] = mapped_column(String(80), default="")
+    origin: Mapped[str] = mapped_column(String(12))  # menu | habit | consumable | notepad
+    detail: Mapped[str] = mapped_column(Text, default="")  # which meals need it
+    week: Mapped[Week] = relationship(back_populates="shopping_items")
+
+
+class EngineRun(Base):
+    __tablename__ = "engine_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    week_id: Mapped[int] = mapped_column(ForeignKey("weeks.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(10), default="running")  # running | done | failed
+    requested: Mapped[int] = mapped_column(Integer, default=0)
+    instruction: Mapped[str] = mapped_column(Text, default="")
+    iterations: Mapped[int] = mapped_column(Integer, default=0)
+    remarks: Mapped[list[str]] = mapped_column(JSON, default=list)
+    error: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

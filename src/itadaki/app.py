@@ -1,0 +1,146 @@
+"""ASGI application: API on /api, MCP on /mcp, built front-end on /."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import os
+import sys
+import threading
+from collections.abc import AsyncIterator, Callable
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.routing import Route
+
+from itadaki import __version__
+from itadaki.api.routes import router
+from itadaki.config import Settings
+from itadaki.db import Database, migrate
+from itadaki.domain.config import AppConfig, Secrets
+from itadaki.engine import service as engine
+from itadaki.engine.llm import LLM
+from itadaki.mcp_server import build_mcp, mcp_asgi
+from itadaki.security import SetupCode, has_password
+
+log = logging.getLogger("itadaki")
+_STD_ATTRS = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime"}
+
+
+class JsonFormatter(logging.Formatter):
+    """One JSON line per log record, on stdout (12-factor)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        out: dict[str, Any] = {
+            "ts": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="seconds"),
+            "level": record.levelname.lower(),
+            "logger": record.name,
+            "msg": record.getMessage(),
+        }
+        out |= {k: v for k, v in record.__dict__.items() if k not in _STD_ATTRS}
+        if record.exc_info:
+            out["exc"] = self.formatException(record.exc_info)
+        return json.dumps(out, ensure_ascii=False, default=str)
+
+
+def setup_logging() -> None:
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(JsonFormatter())
+    root = logging.getLogger()
+    root.handlers[:] = [handler]
+    root.setLevel(logging.INFO)
+
+
+def check_data_dir(data_dir: Path) -> None:
+    """Stop at once, with a clear message, if /data cannot be written (expected owner: UID:GID 1000:1000)."""
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        probe = data_dir / ".write-test"
+        probe.write_text("ok")
+        probe.unlink()
+    except OSError as exc:
+        try:
+            st = data_dir.stat()
+            owner = f"{st.st_uid}:{st.st_gid}"
+        except OSError:
+            owner = "unknown"
+        log.critical(
+            "data_dir_not_writable",
+            extra={
+                "path": str(data_dir),
+                "uid": os.getuid(),
+                "expected": "1000:1000",
+                "owner": owner,
+                "error": str(exc),
+            },
+        )
+        raise SystemExit(
+            f"{data_dir} is not writable by UID {os.getuid()} (owner {owner}, expected 1000:1000)"
+        ) from exc
+
+
+def create_app(
+    settings: Settings,
+    *,
+    clock: Callable[[], datetime] | None = None,
+    llm_factory: Callable[[AppConfig, Secrets], LLM] | None = None,
+) -> FastAPI:
+    check_data_dir(settings.data_dir)
+    db = Database(settings.db_path)
+    migrate(db.engine)
+    with db.sessions.begin() as s:
+        engine.interrupt_stale_runs(s)
+        needs_setup = not has_password(s)
+
+    setup_code = SetupCode()
+    if needs_setup:
+        setup_code.issue()
+
+    api = FastAPI(title="Itadaki", version=__version__, docs_url=None, redoc_url=None, openapi_url="/api/openapi.json")
+    api.include_router(router)
+    api.state.settings = settings
+    api.state.db = db
+    api.state.setup_code = setup_code
+    api.state.clock = clock or (lambda: datetime.now(UTC))
+    factory = llm_factory or partial(engine.make_llm, settings)
+    api.state.llm_factory = factory
+
+    def run_engine_job(run_id: int, replace_id: int | None, llm: LLM) -> None:
+        """Run the engine in a background thread (the AI calls can take minutes)."""
+        job = partial(engine.execute_run, db.sessions, run_id, replace_id, llm)
+        threading.Thread(target=job, name=f"engine-run-{run_id}", daemon=True).start()
+
+    api.state.run_engine = run_engine_job
+
+    mcp = build_mcp(api)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with mcp.session_manager.run():
+            log.info("itadaki_started", extra={"version": __version__, "commit": settings.commit})
+            yield
+
+    api.router.lifespan_context = lifespan
+    api.router.routes.append(Route("/mcp", endpoint=mcp_asgi(mcp), methods=["GET", "POST", "DELETE"]))
+
+    web_dir = settings.web_dir
+    if web_dir and (web_dir / "index.html").is_file():
+        api.mount("/assets", StaticFiles(directory=web_dir / "assets"), name="assets")
+
+        @api.get("/{path:path}", include_in_schema=False)
+        async def spa(path: str) -> FileResponse:
+            """Built front-end: real files as they are, any other path gets index.html (client routing)."""
+            if path.startswith(("api/", "mcp")):
+                return FileResponse(web_dir / "index.html", status_code=404)
+            target = (web_dir / path).resolve()
+            if path and target.is_file() and web_dir.resolve() in target.parents:
+                return FileResponse(target)
+            return FileResponse(web_dir / "index.html")
+
+    return api
