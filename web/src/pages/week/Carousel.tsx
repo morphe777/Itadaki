@@ -64,7 +64,8 @@ export function ProposalsSection({
 }) {
   const t = useT();
   const [tab, setTab] = useState<Tab>('all');
-  const engine = week.proposals.filter((p) => p.source !== 'manual');
+  // A dish on a meal leaves the list: the list holds only what is not on a meal.
+  const engine = week.proposals.filter((p) => p.source !== 'manual' && !placedIds.has(p.id));
   const toPlace = week.proposals.filter((p) => p.status === 'kept' && !placedIds.has(p.id));
   const lists: Record<Tab, Proposal[]> = {
     all: engine,
@@ -74,7 +75,6 @@ export function ProposalsSection({
   };
   const current = tab === 'toPlace' && toPlace.length === 0 ? 'all' : tab;
   const items = lists[current];
-  const slotOf = new Map(week.slots.filter((s) => s.proposal_id).map((s) => [s.proposal_id, s]));
   const byPosition = new Map(week.slots.map((s) => [s.position, s]));
   const pending = week.proposals.some((p) => p.status === 'proposed');
   const hasFreeSlot = week.slots.some((s) => s.covered && !s.fixed && !s.proposal_id && !s.off_track);
@@ -131,7 +131,6 @@ export function ProposalsSection({
               key={p.id}
               p={p}
               planned={p.planned_position !== null ? byPosition.get(p.planned_position) : undefined}
-              placedOn={slotOf.get(p.id)}
               onSelect={onSelect}
               onReject={onReject}
               onUndo={onUndo}
@@ -224,14 +223,12 @@ function Carousel({
 function ProposalCard({
   p,
   planned,
-  placedOn,
   onSelect,
   onReject,
   onUndo,
 }: {
   p: Proposal;
   planned: Slot | undefined;
-  placedOn: Slot | undefined;
   onSelect: (p: Proposal) => void;
   onReject: (p: Proposal) => void;
   onUndo: (p: Proposal) => void;
@@ -338,17 +335,8 @@ function ProposalCard({
         )}
         {p.status !== 'proposed' && (
           <>
-            <span
-              className={cn(
-                'flex-1 text-[13px] font-medium',
-                p.status === 'kept' && placedOn ? 'text-success' : 'text-muted',
-              )}
-            >
-              {p.status === 'rejected'
-                ? t('wk.rejected')
-                : placedOn
-                  ? t('wk.selectedFor', { meal: mealLabel(placedOn, lang, t) })
-                  : t('wk.toPlace')}
+            <span className="flex-1 text-[13px] font-medium text-muted">
+              {p.status === 'rejected' ? t('wk.rejected') : t('wk.toPlace')}
             </span>
             <Button size="sm" variant="ghost" onClick={() => onUndo(p)}>
               {t('wk.undo')}

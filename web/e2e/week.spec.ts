@@ -149,6 +149,11 @@ test('proposals: other dish, a card dropped on a filled meal, iPad portrait at n
   const label = (await free.locator('h3').textContent()) ?? '';
   await dragTo(page, free.getByRole('button', { name: /Déplacer/ }), page.getByTestId('slot-0'));
   await expect(page.getByTestId('slot-0').getByTestId('placed')).toContainText(label);
+  // A dish on a meal leaves the list below (only what is not on a meal stays there).
+  const carousel = page.getByTestId('carousel');
+  await expect(carousel.getByRole('heading', { name: label, exact: true })).toHaveCount(0);
+  await page.getByRole('tab', { name: /^Tout/ }).click();
+  await expect(carousel.getByRole('heading', { name: label, exact: true })).toHaveCount(0);
   await page.getByRole('tab', { name: /À placer · 1/ }).click();
   await expect(page.getByTestId('proposal').filter({ hasText: placed })).toContainText('À placer');
 
