@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { BookOpen, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { EquipmentPicker } from '@/components/Equipment';
 import { countryOptions, Flag } from '@/components/Flag';
 import { type PhotoChange, PhotoPicker, savePhoto, Thumb } from '@/components/RecipePhoto';
@@ -25,7 +26,12 @@ const splitList = (s: string) =>
 
 export function RecipesPage() {
   const t = useT();
-  const [tab, setTab] = useState<Tab>('recipes');
+  const search = useSearch({ strict: false }) as { tab?: Tab; open?: number };
+  const [tab, setTab] = useState<Tab>(search.tab ?? 'recipes');
+  useEffect(() => {
+    // R-SEARCH-03: a search result chooses the tab.
+    if (search.tab || search.open) setTab(search.tab ?? 'recipes');
+  }, [search.tab, search.open]);
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-4">
@@ -51,20 +57,43 @@ export function RecipesPage() {
           ))}
         </div>
       </div>
-      {tab === 'recipes' && <RecipeList />}
+      {tab === 'recipes' && <RecipeList openId={search.open} />}
       {tab === 'ideas' && <IdeaList />}
-      {tab === 'components' && <ComponentList />}
+      {tab === 'components' && <ComponentList openId={search.open} />}
     </div>
   );
 }
 
 const STATUS_TONE = { validated: 'success', to_test: 'primary', failed: 'danger' } as const;
 
-function RecipeList() {
+/** R-SEARCH-03: opens the item a search result points to, then forgets it (a reload does not reopen it). */
+function useOpenFromSearch<T>(
+  openId: number | undefined,
+  load: (id: number) => Promise<T>,
+  open: (item: T) => void,
+) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (openId === undefined) return;
+    const forget = () =>
+      navigate({ to: '/recettes', search: (s) => ({ ...s, open: undefined }), replace: true });
+    load(openId)
+      .then((item) => {
+        open(item);
+        forget();
+      })
+      .catch(forget); // deleted meanwhile: the list stays shown
+  }, [openId, load, open, navigate]);
+}
+
+const loadRecipe = (id: number) => api.get<Recipe>(`/recipes/${id}`);
+
+function RecipeList({ openId }: { openId?: number }) {
   const t = useT();
   const lang = useLang();
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<Recipe | 'new' | null>(null);
+  useOpenFromSearch(openId, loadRecipe, setEditing);
   const recipes = useQuery({
     queryKey: ['recipes', q],
     queryFn: () => api.get<Recipe[]>(`/recipes?q=${encodeURIComponent(q)}`),
@@ -461,11 +490,19 @@ function IdeaList() {
   );
 }
 
-function ComponentList() {
+const loadComponent = async (id: number) => {
+  const all = await api.get<Component[]>('/components');
+  const found = all.find((c) => c.id === id);
+  if (!found) throw new Error('component not found');
+  return found;
+};
+
+function ComponentList({ openId }: { openId?: number }) {
   const t = useT();
   const qc = useQueryClient();
   const comps = useQuery({ queryKey: ['components'], queryFn: () => api.get<Component[]>('/components') });
   const [editing, setEditing] = useState<Component | 'new' | null>(null);
+  useOpenFromSearch(openId, loadComponent, setEditing);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex">

@@ -1,10 +1,21 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet } from '@tanstack/react-router';
-import { BookOpen, CalendarDays, LogOut, Moon, Settings, ShoppingBasket, Sun, SunMoon } from 'lucide-react';
+import {
+  BookOpen,
+  CalendarDays,
+  LogOut,
+  Moon,
+  Search,
+  Settings,
+  ShoppingBasket,
+  Sun,
+  SunMoon,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { Footer } from './Footer';
+import { SearchPalette } from './SearchPalette';
 import { Button } from './ui/button';
 
 const NAV = [
@@ -17,6 +28,18 @@ const NAV = [
 export function Layout() {
   const t = useT();
   const qc = useQueryClient();
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    // R-SEARCH-03: Cmd+K (Ctrl+K elsewhere) opens or closes the search, from any page.
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearching((s) => !s);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const logout = async () => {
     await api.post('/auth/logout');
     await qc.invalidateQueries();
@@ -50,6 +73,16 @@ export function Layout() {
             ))}
           </nav>
           <div className="flex items-center gap-1 justify-self-end">
+            <Button
+              variant="ghost"
+              size="sm"
+              title={t('search.open')}
+              aria-label={t('search.open')}
+              onClick={() => setSearching(true)}
+            >
+              <Search />
+              <kbd className="text-2xs text-subtle max-lg:hidden">⌘K</kbd>
+            </Button>
             <ThemeToggle />
             <Button variant="ghost" size="sm" onClick={logout} title={t('nav.logout')}>
               <LogOut />
@@ -62,6 +95,7 @@ export function Layout() {
         <Outlet />
       </main>
       <Footer loggedIn />
+      <SearchPalette open={searching} onClose={() => setSearching(false)} />
     </div>
   );
 }

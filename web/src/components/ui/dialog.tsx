@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useT } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
@@ -28,8 +28,10 @@ export function Dialog({
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
   }, [open]);
+  const titleId = useId();
   return (
     <dialog
+      aria-labelledby={titleId}
       ref={ref}
       onClose={onClose}
       className={cn(
@@ -40,7 +42,9 @@ export function Dialog({
       {open && (
         <div className="flex max-h-[85vh] flex-col">
           <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
-            <h2 className="text-lg font-semibold">{title}</h2>
+            <h2 id={titleId} className="text-lg font-semibold">
+              {title}
+            </h2>
             <Button variant="ghost" size="icon-sm" aria-label={t('common.close')} onClick={onClose}>
               <X />
             </Button>

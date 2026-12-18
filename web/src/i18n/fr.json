@@ -320,5 +320,17 @@
   "equipment.missing": "Absent de la liste de l'Administration : clique pour le retirer de la recette.",
   "recipes.equipment": "Équipements",
   "recipes.country": "Pays",
-  "hint.country": "Le pays de la cuisine : son drapeau s'affiche à côté du plat. Un tag qui nomme un pays (« japonais ») devient le pays."
+  "hint.country": "Le pays de la cuisine : son drapeau s'affiche à côté du plat. Un tag qui nomme un pays (« japonais ») devient le pays.",
+  "search.title": "Rechercher",
+  "search.open": "Rechercher partout (⌘K)",
+  "search.placeholder": "Rechercher une recette, un ingrédient, une semaine, une course…",
+  "search.hint": "Tape un mot : recettes, composants, idées, semaines et listes de courses.",
+  "search.none": "Rien trouvé pour « {q} ».",
+  "search.esc": "Échap",
+  "search.weekOf": "Semaine du {date}",
+  "search.group.recipes": "Recettes",
+  "search.group.components": "Composants",
+  "search.group.ideas": "Idées",
+  "search.group.weeks": "Semaines",
+  "search.group.shopping": "Courses"
 }

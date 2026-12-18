@@ -163,3 +163,14 @@ test('equipment: managed in Administration, ticked in a recipe', async ({ page }
     'true',
   );
 });
+
+test('search everywhere: Cmd+K finds a recipe and opens it', async ({ page }) => {
+  await login(page);
+  await page.keyboard.press('ControlOrMeta+k');
+  const box = page.getByRole('dialog', { name: 'Rechercher' });
+  await box.getByRole('textbox').fill('tarte photo');
+  await expect(box.getByRole('button', { name: /Tarte photo e2e/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/recettes/);
+  await expect(page.getByRole('dialog', { name: 'Tarte photo e2e' })).toBeVisible();
+});

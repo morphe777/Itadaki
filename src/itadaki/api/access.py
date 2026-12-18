@@ -36,6 +36,7 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("GET", "/api/config"): "read",
     ("PUT", "/api/config"): "write",
     ("GET", "/api/prompts/defaults"): "read",
+    ("GET", "/api/search"): "read",
     # recipes, components, ideas
     ("GET", "/api/recipes"): "read",
     ("POST", "/api/recipes"): "write",

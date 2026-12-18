@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - Log line for each call to an AI provider (duration, tokens).
 - Kitchen equipment list in Administration (add, remove, no duplicate); recipes and components tick their equipment in that list, written with the list spelling.
 - Country of a recipe, apart from its tags, with its flag next to the dish (recipe list, week); a tag naming a country becomes the country. Flags: flag-icons (MIT).
+- Search everywhere with Cmd+K (Ctrl+K) or the magnifier of the top bar: recipes, components, ideas, weeks and shopping lists, one block per domain; arrows, Enter and Escape.
 - « Place » button: puts the selected dishes on the free meals, on the meal planned by the AI first, else on the first free meal.
 
 ### Changed
@@ -25,6 +26,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - Current and coming weeks follow the typical week of Administration (covered meals, fixed meals), except the meals changed by hand in the week; before, a change only reached new weeks.
 - Times sent by the API carry their time zone (the engine timer started at « 60 min »).
 - Vertical scrollbar in the top menu.
+- Dialogs are named by their title (screen readers).
 
 ## [0.2.0] - 2026-12-18
 ### Added

@@ -320,5 +320,17 @@
   "equipment.missing": "Not in the Administration list: click to remove it from the recipe.",
   "recipes.equipment": "Equipment",
   "recipes.country": "Country",
-  "hint.country": "Country of the cuisine: its flag shows next to the dish. A tag naming a country (“Japanese”) becomes the country."
+  "hint.country": "Country of the cuisine: its flag shows next to the dish. A tag naming a country (“Japanese”) becomes the country.",
+  "search.title": "Search",
+  "search.open": "Search everywhere (⌘K)",
+  "search.placeholder": "Search a recipe, an ingredient, a week, a shopping item…",
+  "search.hint": "Type a word: recipes, components, ideas, weeks and shopping lists.",
+  "search.none": "Nothing found for “{q}”.",
+  "search.esc": "Esc",
+  "search.weekOf": "Week of {date}",
+  "search.group.recipes": "Recipes",
+  "search.group.components": "Components",
+  "search.group.ideas": "Ideas",
+  "search.group.weeks": "Weeks",
+  "search.group.shopping": "Shopping"
 }

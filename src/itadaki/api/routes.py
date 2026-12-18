@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from itadaki import __version__, photos, security, services
+from itadaki import __version__, photos, search, security, services
 from itadaki.api.access import enforce
 from itadaki.config import Settings
 from itadaki.domain.config import AppConfig
@@ -186,6 +186,12 @@ def prompt_defaults(db: Session = DB) -> dict[str, str]:
     return DEFAULT_PROMPTS
 
 
+@router.get("/search")
+def search_everywhere(q: str = Query(default="", max_length=200), db: Session = DB) -> dict[str, list[dict[str, Any]]]:
+    """R-SEARCH-03: Cmd+K search, results grouped by domain."""
+    return search.search(db, q)
+
+
 # ---------------------------------------------------------------- recipes
 
 
@@ -290,12 +296,12 @@ def get_photo(name: str, request: Request, db: Session = DB) -> FileResponse:
 def photo_search(q: str = Query(min_length=1, max_length=200), db: Session = DB) -> list[dict[str, str]]:
     """R-PHOTO-03: pictures of a dish (its name in q) found by the search providers."""
     cfg = services.get_config(db)
-    search = engine.make_image_search(cfg, services.get_secrets(db))
-    if search is None:
+    find = engine.make_image_search(cfg, services.get_secrets(db))
+    if find is None:
         raise HTTPException(409, "no internet search provider: add one in Administration")
     word = "recipe" if cfg.language == "en" else "recette"
     try:
-        found = search(f"{q.strip()} {word}")
+        found = find(f"{q.strip()} {word}")
     except RuntimeError as exc:
         raise HTTPException(502, "every search provider failed") from exc
     return [{"thumbnail": x.thumbnail, "url": x.url} for x in found[:12]]
