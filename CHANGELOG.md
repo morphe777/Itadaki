@@ -17,6 +17,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - « Place » button: puts the selected dishes on the free meals, on the meal planned by the AI first, else on the first free meal.
 
 ### Changed
+- New Week page: one proposal per free meal, shown in its row (✓ select, ↻ other dish, ✕ reject); a « Semaine prête à » card with the percentage and « Sélectionner les n et faire la liste » (proposals selected and placed, then the shopping list made and opened); the engine follow-up takes its place while it runs, with « Annuler »; « Tour du monde » and « Découvertes » cards; the engine remarks in « Le moteur signale ». Engine proposals as photo cards in a carousel (tabs Tout, Créneaux libres, Autres idées, À placer), dragged onto a meal with the mouse, the finger or the keyboard. A ⋯ menu per meal replaces the checkbox and the guests pill.
 - Look shared by every page: titles in Bricolage Grotesque (OFL, served by the app), yellow highlighter kept for the active menu tab and the titles, rounder cards (20 px) and buttons (12 px), standard shadcn/ui components (Radix: tooltip, menu, tabs, popover). French texts no longer address the user as « tu ».
 - A click outside the recipe or component window saves and closes it, like « Save » (an invalid form stays open).
 - A placed dish dropped onto a meal holding another dish swaps meals with it (the other dish used to go back to « to place »).
@@ -29,6 +30,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - The key of a provider just added can be pasted at once.
 
 ### Fixed
+- A discovery dropped straight on a meal now enters the recipes, like a selected one.
 - After an update, the browser could keep running the previous interface: the page is now always checked again (`Cache-Control: no-cache`).
 - A deleted recipe leaves every week: its proposals showed « ? » as name; those left by earlier deletions are removed.
 - Current and coming weeks follow the typical week of Administration (covered meals, fixed meals), except the meals changed by hand in the week; before, a change only reached new weeks.

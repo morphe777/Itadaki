@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 const PASSWORD = 'e2e-password-1234';
 
@@ -25,7 +25,26 @@ async function login(page: Page) {
   await expect(page.getByRole('link', { name: 'Administration' })).toBeVisible();
 }
 
-test('plan a week: typical week, engine, keep, place by drag and drop and with « Place », shopping list', async ({
+/** Drag with the mouse, in small steps (dnd-kit starts a drag after 6 px), like a person would. */
+async function dragTo(page: Page, from: Locator, to: Locator) {
+  const a = await from.boundingBox();
+  const b = await to.boundingBox();
+  if (!a || !b) throw new Error('not visible');
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 10, a.y + a.height / 2 + 10, { steps: 3 });
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 15 });
+  // Near the edge of the screen the page scrolls by itself while dragging: aim again once it has stopped.
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(150);
+    const c = await to.boundingBox();
+    if (!c) break;
+    await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2, { steps: 2 });
+  }
+  await page.mouse.up();
+}
+
+test('plan a week: typical week, propose, select in a row, reject, choose, swap by drag and drop, shopping list', async ({
   page,
 }) => {
   await login(page);
@@ -59,53 +78,93 @@ test('plan a week: typical week, engine, keep, place by drag and drop and with �
   await page.getByRole('link', { name: 'Semaine', exact: true }).click();
   page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Charger la semaine type' }).click();
-  await expect(page.getByTestId('counter')).toHaveText('0 / 3 repas placés');
+  await expect(page.getByTestId('counter')).toHaveText('0 repas sur 3 · rien en attente');
   // R-WEEK-05: the number of guests follows the people present (Alice and Bob), without typing it.
-  await expect(page.getByTestId('slot-0').getByTestId('guests')).toHaveText('2');
-  await page.getByTestId('run-engine').click();
-  await expect(page.getByTestId('proposal')).toHaveCount(3);
+  await page.getByTestId('slot-0').hover();
+  await page.getByTestId('slot-0').getByTestId('slot-menu').click();
+  await expect(page.getByRole('menuitem', { name: 'Convives : 2' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
-  // Keep all, then drag the first kept dish onto the first slot.
-  const keep = page.getByRole('button', { name: 'Sélectionner', exact: true });
-  for (let left = 2; left >= 0; left--) {
-    await keep.first().click();
-    await expect(keep).toHaveCount(left); // wait for the saved week before the next click
-  }
-  await expect(page.getByRole('button', { name: 'Sélectionner', exact: true })).toHaveCount(0);
-  const dish = page
-    .getByTestId('proposal')
-    .first()
-    .getByRole('button', { name: /Déplacer/ });
-  const slot = page.getByTestId('slot-0');
-  await dish.hover();
-  await page.mouse.down();
-  await slot.hover({ position: { x: 20, y: 60 } });
-  await slot.hover({ position: { x: 30, y: 70 } });
-  await page.mouse.up();
-  await expect(page.getByTestId('counter')).toHaveText('1 / 3 repas placés');
+  // Propose dishes: one proposal in each free meal, and the cards below.
+  await page.getByTestId('run-engine').click();
+  const pending = page.getByTestId('row-proposal');
+  await expect(pending).toHaveCount(3);
+  await expect(page.getByTestId('counter')).toHaveText('0 repas sur 3 · 3 propositions en attente');
+  await expect(page.getByTestId('proposal').first()).toBeVisible();
+
+  // ✓ in a row: the dish is placed there, with the « ajouté » badge, and the percentage follows.
+  const first = (await pending.first().locator('span.break-words').textContent()) ?? '';
+  await pending.first().getByRole('button', { name: 'Sélectionner' }).click();
+  await expect(page.getByTestId('slot-0').getByTestId('placed')).toContainText(first);
+  await expect(page.getByTestId('slot-0').getByText('ajouté')).toBeVisible();
+  await expect(page.getByTestId('ready-percent')).toHaveText('33 %');
+
+  // ✕ in a row: the meal is free again; a recipe is then created and placed from the meal itself.
+  await page.getByTestId('slot-2').getByRole('button', { name: 'Rejeter' }).click();
+  await expect(pending).toHaveCount(1);
+  await page.getByTestId('slot-2').getByRole('button', { name: 'Choisir ou glisser un plat' }).click();
+  await page.getByRole('textbox', { name: 'Ajouter' }).fill('Gratin inventé e2e');
+  await page.getByRole('button', { name: /Créer la recette « Gratin inventé e2e »/ }).click();
+  await expect(page.getByTestId('slot-2').getByTestId('placed')).toContainText('Gratin inventé e2e');
+
+  // R-PLACE-03: the dish of meal 0 dragged onto meal 2 swaps the two dishes.
+  await dragTo(page, page.getByTestId('slot-0').getByTestId('placed'), page.getByTestId('slot-2'));
+  await expect(page.getByTestId('slot-2').getByTestId('placed')).toContainText(first);
+  await expect(page.getByTestId('slot-0').getByTestId('placed')).toContainText('Gratin inventé e2e');
 
   // Autosave: reload, the week is resumed where it was left.
   await page.reload();
-  await expect(page.getByTestId('counter')).toHaveText('1 / 3 repas placés');
+  await expect(page.getByTestId('counter')).toHaveText('2 repas sur 3 · 1 proposition en attente');
 
-  // Manual add: an unknown recipe is created and kept in one step, with a visible confirmation.
-  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Ajouter' }).fill('Gratin inventé e2e');
-  await page.getByRole('button', { name: /Créer la recette « Gratin inventé e2e »/ }).click();
-  await expect(page.getByText('« Gratin inventé e2e » ajouté aux plats sélectionnés')).toBeVisible();
-  await expect(page.getByTestId('proposal').filter({ hasText: 'Gratin inventé e2e' })).toBeVisible();
-
-  // R-PLACE-01: « Place » puts the selected dishes on the free meals.
-  await page.getByRole('button', { name: 'Placer', exact: true }).click();
-  await expect(page.getByTestId('counter')).toHaveText('3 / 3 repas placés');
-
-  // Shopping list: computed for 2 guests from a 4-servings recipe, plus a notepad line.
-  await page.getByRole('link', { name: 'Courses' }).click();
-  await page.getByTestId('generate-list').click();
+  // « Sélectionner la proposition et faire la liste »: all placed, the shopping list is made and opened.
+  await page.getByTestId('select-all').click();
+  await expect(page).toHaveURL(/\/courses/);
   await expect(page.locator('tbody tr')).not.toHaveCount(0);
   await page.getByTestId('notepad').fill('Piles');
   await page.getByRole('button', { name: 'Ajouter' }).click();
   await expect(page.locator('tbody input[value="Piles"]')).toBeVisible();
+  await page.getByRole('link', { name: 'Semaine', exact: true }).click();
+  await expect(page.getByTestId('ready-percent')).toHaveText('100 %');
+});
+
+test('proposals: other dish, a card dropped on a filled meal, iPad portrait at night', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1700 }); // the cards and the meals on one screen, no scroll
+  await login(page);
+  await page.getByRole('button', { name: 'Semaine suivante' }).click();
+  await page.getByTestId('run-engine').click();
+  const pending = page.getByTestId('row-proposal');
+  await expect(pending).toHaveCount(3);
+
+  // ↻ in a row: replaced by an extra idea that fits the meal, without the AI.
+  const before = (await page.getByTestId('slot-4').getByTestId('row-proposal').textContent()) ?? '';
+  await page.getByTestId('slot-4').getByRole('button', { name: 'Autre plat' }).click();
+  await expect(page.getByTestId('slot-4').getByTestId('row-proposal')).not.toHaveText(before);
+
+  // ✓ then a card dragged onto that filled meal: the dish there goes to « À placer » (R-PLACE-03).
+  await page.getByTestId('slot-0').getByRole('button', { name: 'Sélectionner' }).click();
+  const placed =
+    (await page.getByTestId('slot-0').getByTestId('placed').locator('span.break-words').textContent()) ?? '';
+  await page.getByRole('tab', { name: /Créneaux libres/ }).click(); // few cards: the first one is on screen
+  const free = page.getByTestId('proposal').and(page.locator('[data-status="proposed"]')).first();
+  const label = (await free.locator('h3').textContent()) ?? '';
+  await dragTo(page, free.getByRole('button', { name: /Déplacer/ }), page.getByTestId('slot-0'));
+  await expect(page.getByTestId('slot-0').getByTestId('placed')).toContainText(label);
+  await page.getByRole('tab', { name: /À placer · 1/ }).click();
+  await expect(page.getByTestId('proposal').filter({ hasText: placed })).toContainText('À placer');
+
+  // « Tout effacer »: the pending proposals go, the placed dishes stay.
+  await page.getByRole('tab', { name: /Tout/ }).click();
+  await page.getByTestId('clear-proposals').click();
+  await expect(page.getByText(/propositions effacées/)).toBeVisible();
+  await expect(pending).toHaveCount(0);
+  await expect(page.getByTestId('slot-0').getByTestId('placed')).toContainText(label);
+
+  // iPad portrait, night theme: nothing wider than the screen.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
 });
 
 test('admin: the key of a provider just added can be pasted at once', async ({ page }) => {

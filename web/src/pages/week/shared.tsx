@@ -1,0 +1,127 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useToast } from '@/components/ui/toast';
+import { errorText, useLang, useT } from '@/i18n';
+import { api, type Proposal, type Slot, type Week } from '@/lib/api';
+import { parseIsoDate } from '@/lib/utils';
+
+export type SlotPatch = Partial<Omit<Slot, 'guests'>> & { guests?: number | null };
+
+const locale = (lang: string) => (lang === 'en' ? 'en-GB' : 'fr-FR');
+
+/** « Jeu. 31 soir »: the meal a dish is planned for. */
+export function mealLabel(slot: Pick<Slot, 'day' | 'meal'>, lang: string, t: (k: string) => string): string {
+  const d = parseIsoDate(slot.day);
+  const day = d.toLocaleDateString(locale(lang), { weekday: 'short' });
+  return `${day.charAt(0).toUpperCase()}${day.slice(1)} ${d.getDate()} ${t(`meal.${slot.meal}`).toLowerCase()}`;
+}
+
+/** « Mardi soir »: a day and a meal, for the line above the title. */
+export function dayMeal(slot: Pick<Slot, 'day' | 'meal'>, lang: string, t: (k: string) => string): string {
+  const day = parseIsoDate(slot.day).toLocaleDateString(locale(lang), { weekday: 'long' });
+  return `${day.charAt(0).toUpperCase()}${day.slice(1)} ${t(`meal.${slot.meal}`).toLowerCase()}`;
+}
+
+export function shortDate(iso: string, lang: string): string {
+  return parseIsoDate(iso).toLocaleDateString(locale(lang), { day: 'numeric', month: 'short' });
+}
+
+/** Seconds since an ISO date (UTC from the API), refreshed every second. */
+export function useElapsed(iso: string | null | undefined): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return iso ? Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000)) : 0;
+}
+
+/** « 1 min 05 s », seconds alone under a minute. */
+export function duration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return m ? `${m} min ${String(s).padStart(2, '0')} s` : `${s} s`;
+}
+
+/** One change of the week through the API; its answer, the new week, replaces the shown one. */
+function useWeekMutation<A, R extends Week = Week>(
+  start: string,
+  fn: (a: A) => Promise<R>,
+  after?: (w: R, a: A) => void,
+) {
+  const lang = useLang();
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (w: R, a: A) => {
+      qc.setQueryData(['week', start], w);
+      after?.(w, a);
+    },
+    onError: (e: Error) => toast(errorText(lang, e), { tone: 'error' }),
+  });
+}
+
+/** Every change of the week goes through the API at once (autosave). */
+export function useWeekActions(week: Week, start: string) {
+  const t = useT();
+  const lang = useLang();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const base = `/weeks/${week.id}`;
+  const onError = (e: Error) => toast(errorText(lang, e), { tone: 'error' });
+  const patchSlot = useWeekMutation(start, ({ id, data }: { id: number; data: SlotPatch }) =>
+    api.patch<Week>(`${base}/slots/${id}`, data),
+  );
+  const setStatus = useWeekMutation(start, ({ id, status }: { id: number; status: Proposal['status'] }) =>
+    api.patch<Week>(`${base}/proposals/${id}`, { status }),
+  );
+  const select = useWeekMutation(
+    start,
+    (p: Proposal) => api.post<Week & { placed: boolean }>(`${base}/proposals/${p.id}/select`),
+    (w, p) => {
+      if (!w.placed) toast(t('wk.notPlaced', { dish: p.label }));
+    },
+  );
+  const other = useWeekMutation(start, (p: Proposal) => api.post<Week>(`${base}/proposals/${p.id}/other`));
+  const clear = useWeekMutation(
+    start,
+    () => api.del<Week & { removed: number }>(`${base}/proposals`),
+    (w) => toast(t('wk.cleared', { n: w.removed })),
+  );
+  const place = useWeekMutation(start, () => api.post<Week>(`${base}/place`));
+  const loadTypical = useWeekMutation(
+    start,
+    () => api.post<Week>(`${base}/typical`),
+    () => toast(t('week.typicalLoaded')),
+  );
+  const patchWeek = useWeekMutation(start, (data: { needs?: string }) => api.patch<Week>(base, data));
+  const addRecipe = useWeekMutation(start, ({ recipeId }: { recipeId: number; slotId?: number }) =>
+    api.post<Week>(`${base}/proposals`, { recipe_id: recipeId }),
+  );
+  const run = useMutation({
+    mutationFn: () => api.post(`${base}/engine`, {}),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['week', start] }),
+    onError,
+  });
+  const cancel = useMutation({
+    mutationFn: () => api.post(`${base}/engine/cancel`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['week', start] }),
+    onError,
+  });
+  return {
+    patchSlot,
+    setStatus,
+    select,
+    other,
+    clear,
+    place,
+    loadTypical,
+    patchWeek,
+    addRecipe,
+    run,
+    cancel,
+  };
+}
+
+export type WeekActions = ReturnType<typeof useWeekActions>;

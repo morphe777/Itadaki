@@ -106,6 +106,8 @@ export interface Slot {
   off_track: string;
   /** R-PHOTO-01: photo of the recipe placed (or fixed) on this slot, empty when none. */
   photo_url: string;
+  /** R-COUNTRY-01: country of the dish on this slot (placed or fixed), empty when unknown. */
+  country: string;
 }
 
 export interface Proposal {
@@ -121,10 +123,14 @@ export interface Proposal {
   country: string;
   /** R-TIME-01: preparation + cooking, null when unknown. */
   minutes: number | null;
-  source: 'known' | 'plate' | 'new' | 'manual';
+  source: 'known' | 'plate' | 'new' | 'manual' | 'base';
   bonus: boolean;
   status: 'proposed' | 'kept' | 'rejected';
   reason: string;
+  /** R-PLACE-01: slots[].position of the meal planned by the engine; null for other ideas. */
+  planned_position: number | null;
+  /** R-PHOTO-01: photo of the recipe, empty when none. */
+  photo_url: string;
 }
 
 export interface Week {
@@ -139,7 +145,7 @@ export interface Week {
   proposals: Proposal[];
   last_run: {
     id: number;
-    status: 'running' | 'done' | 'failed';
+    status: 'running' | 'done' | 'failed' | 'cancelled';
     iterations: number;
     error: string;
     /** R-ENG-02: progress while it runs. */
