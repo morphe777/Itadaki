@@ -97,6 +97,7 @@ class RecipeIngredient(Base):
     name: Mapped[str] = mapped_column(String(120))
     quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
     unit: Mapped[str] = mapped_column(String(24), default="")
+    detail: Mapped[str] = mapped_column(String(160), default="")  # R-ING-01: « en julienne »
     recipe: Mapped[Recipe] = relationship(back_populates="ingredients")
 
 
@@ -123,6 +124,7 @@ class ComponentIngredient(Base):
     name: Mapped[str] = mapped_column(String(120))
     quantity_per_person: Mapped[float | None] = mapped_column(Float, nullable=True)
     unit: Mapped[str] = mapped_column(String(24), default="")
+    detail: Mapped[str] = mapped_column(String(160), default="")  # R-ING-01: « en julienne »
     component: Mapped[Component] = relationship(back_populates="ingredients")
 
 

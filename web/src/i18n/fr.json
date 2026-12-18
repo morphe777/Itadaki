@@ -116,6 +116,8 @@
   "recipes.tagsHelp": "Tags (séparés par des virgules ; ni pays ni équipement, qui ont leur champ)",
   "recipes.ingredients": "Ingrédients (quantités pour le nombre de personnes)",
   "recipes.ingredient": "Ingrédient",
+  "recipes.ingredientDetail": "Précision (découpe)",
+  "recipes.ingredientDetailPlaceholder": "en julienne",
   "recipes.addIngredient": "Ajouter un ingrédient",
   "recipes.steps": "Étapes (une par ligne)",
   "recipes.notes": "Notes, tests et améliorations",

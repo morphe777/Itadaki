@@ -33,8 +33,44 @@ def test_R_SHOP_02_grouping_sums_across_units():
     assert by[("lait", "cl")].quantity == 70
     assert by[("lait", "cl")].meals == ["Hachis", "Pâtes"]
     assert by[("pomme de terre", "kg")].quantity == 1.2
-    # « Œuf » and « Oeuf » differ: no guessing, two lines
-    assert len([x for x in lines if x.unit == "pièce"]) == 2
+    # Changed on request (18-12-2026): « Œuf » and « Oeuf » are the same ingredient, one line
+    eggs = [x for x in lines if x.unit == "pièce"]
+    assert len(eggs) == 1 and eggs[0].quantity == 5
+
+
+def test_R_SHOP_02_one_line_per_ingredient_whatever_the_cut():
+    """Bug 18-12-2026: « Carotte », « Carotte en julienne », « Carotte en fines lamelles » made 3 lines."""
+    lines = group(
+        [
+            Need("Carotte", 0.5, "pièce", "Hachis"),
+            Need("Carotte en julienne", 1, "", "Yakisoba"),
+            Need("Carotte en fines lamelles", 0.5, "pièce(s)", "Japchae"),
+            Need("carottes", None, "", "Wok"),
+        ]
+    )
+    assert len(lines) == 1
+    assert (lines[0].name, lines[0].quantity, lines[0].unit) == ("Carotte", 2, "pièce")
+    assert lines[0].meals == ["Hachis", "Yakisoba", "Japchae", "Wok"]
+
+
+def test_R_SHOP_02_unit_spellings_are_merged():
+    lines = group(
+        [
+            Need("Huile d'olive", 1, "c. à s.", "A"),
+            Need("Huile d'olive", 0.5, "c. à soupe", "B"),
+            Need("Ail", 1, "gousse", "A"),
+            Need("Ail haché", 2, "gousse(s)", "B"),
+        ]
+    )
+    by = {x.name: x for x in lines}
+    assert (by["Huile d'olive"].quantity, by["Huile d'olive"].unit) == (1.5, "c. à soupe")
+    assert (by["Ail"].quantity, by["Ail"].unit) == (3, "gousse")
+
+
+def test_R_SHOP_02_several_units_stay_on_one_line():
+    lines = group([Need("Oignon", 1, "pièce", "A"), Need("Oignon émincé", 150, "g", "B"), Need("Oignon", 50, "g", "C")])
+    assert len(lines) == 1
+    assert lines[0].quantity is None and lines[0].unit == "1 pièce + 200 g"
 
 
 def test_R_SHOP_02_unknown_quantity_is_kept_without_number():

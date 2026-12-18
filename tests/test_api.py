@@ -636,3 +636,48 @@ def test_R_FOOT_01_footer_state_ai_ready_and_last_engine_run(client):
     assert last["status"] == "done" and last["week_start"] == week["start_date"] and last["at"]
     client.post("/api/auth/logout")
     assert "state" not in client.get("/api/meta").json()  # before login: the name alone
+
+
+def test_R_ING_01_saved_ingredient_keeps_what_is_bought_as_name(client):
+    r = client.post(
+        "/api/recipes",
+        json={
+            "name": "Yakisoba",
+            "ingredients": [
+                {"name": "Carotte en julienne", "quantity": 1, "unit": ""},
+                {"name": "Oignon", "quantity": 1, "unit": "pièce", "detail": "émincé"},
+                {"name": "Boeuf haché", "quantity": 250, "unit": "g"},
+            ],
+        },
+    ).json()
+    got = [(i["name"], i["detail"]) for i in r["ingredients"]]
+    assert got == [("Carotte", "en julienne"), ("Oignon", "émincé"), ("Boeuf haché", "")]
+
+
+def test_R_ING_01_migration_splits_existing_ingredient_names(tmp_path):
+    import sqlite3
+
+    from alembic import command
+    from alembic.config import Config
+
+    from itadaki.db import MIGRATIONS_DIR, make_engine
+
+    engine = make_engine(tmp_path / "m.db")
+    cfg = Config()
+    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0012")
+        conn.exec_driver_sql(
+            "INSERT INTO recipes (id, name, base_servings, steps, tags, equipment, status, notes, source_url, origin, "
+            "created_at, updated_at, photo, country) VALUES (1, 'Japchae', 4, '[]', '[]', '[]', 'to_test', '', '', "
+            "'manual', '2026-12-21 09:00:00', '2026-12-21 09:00:00', '', '')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO recipe_ingredients (recipe_id, position, name, unit) VALUES "
+            "(1, 0, 'Carotte en fines lamelles', ''), (1, 1, 'Riz', 'g')"
+        )
+        command.upgrade(cfg, "head")
+    db = sqlite3.connect(tmp_path / "m.db")
+    rows = db.execute("SELECT name, detail FROM recipe_ingredients ORDER BY position").fetchall()
+    assert rows == [("Carotte", "en fines lamelles"), ("Riz", "")]

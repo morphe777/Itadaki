@@ -269,6 +269,7 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
             name: i.name.trim(),
             quantity: i.q.trim() === '' ? null : Number(i.q.replace(',', '.')),
             unit: i.unit,
+            detail: (i.detail ?? '').trim(),
           })),
         steps: steps
           .split('\n')
@@ -361,13 +362,21 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
           {ingredients.map((ing, n) => (
             <div
               key={rows.keys[n]}
-              className="grid grid-cols-[minmax(0,1fr)_88px_88px_auto] items-center gap-2"
+              className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_72px_88px_auto] items-center gap-2"
             >
               <Input
                 aria-label={t('recipes.ingredient')}
                 value={ing.name}
                 onChange={(e) =>
                   setIngredients(ingredients.map((x, i) => (i === n ? { ...x, name: e.target.value } : x)))
+                }
+              />
+              <Input
+                aria-label={t('recipes.ingredientDetail')}
+                placeholder={t('recipes.ingredientDetailPlaceholder')}
+                value={ing.detail ?? ''}
+                onChange={(e) =>
+                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, detail: e.target.value } : x)))
                 }
               />
               <Input
@@ -402,7 +411,9 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
             size="sm"
             variant="ghost"
             className="self-start text-primary"
-            onClick={() => setIngredients([...ingredients, { name: '', quantity: null, unit: '', q: '' }])}
+            onClick={() =>
+              setIngredients([...ingredients, { name: '', quantity: null, unit: '', detail: '', q: '' }])
+            }
           >
             <Plus />
             {t('recipes.addIngredient')}
@@ -628,6 +639,7 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
             name: i.name.trim(),
             quantity_per_person: i.q.trim() === '' ? null : Number(i.q.replace(',', '.')),
             unit: i.unit,
+            detail: (i.detail ?? '').trim(),
           })),
       };
       return component ? api.put(`/components/${component.id}`, body) : api.post('/components', body);
@@ -683,13 +695,21 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
           {ingredients.map((ing, n) => (
             <div
               key={rows.keys[n]}
-              className="grid grid-cols-[minmax(0,1fr)_88px_88px_auto] items-center gap-2"
+              className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_72px_88px_auto] items-center gap-2"
             >
               <Input
                 aria-label={t('recipes.ingredient')}
                 value={ing.name}
                 onChange={(e) =>
                   setIngredients(ingredients.map((x, i) => (i === n ? { ...x, name: e.target.value } : x)))
+                }
+              />
+              <Input
+                aria-label={t('recipes.ingredientDetail')}
+                placeholder={t('recipes.ingredientDetailPlaceholder')}
+                value={ing.detail ?? ''}
+                onChange={(e) =>
+                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, detail: e.target.value } : x)))
                 }
               />
               <Input
@@ -725,7 +745,10 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
             variant="ghost"
             className="self-start text-primary"
             onClick={() =>
-              setIngredients([...ingredients, { name: '', quantity_per_person: null, unit: '', q: '' }])
+              setIngredients([
+                ...ingredients,
+                { name: '', quantity_per_person: null, unit: '', detail: '', q: '' },
+              ])
             }
           >
             <Plus />

@@ -116,6 +116,8 @@
   "recipes.tagsHelp": "Tags (comma-separated; no country or equipment, they have their own field)",
   "recipes.ingredients": "Ingredients (quantities for the servings)",
   "recipes.ingredient": "Ingredient",
+  "recipes.ingredientDetail": "Detail (cut)",
+  "recipes.ingredientDetailPlaceholder": "julienned",
   "recipes.addIngredient": "Add an ingredient",
   "recipes.steps": "Steps (one per line)",
   "recipes.notes": "Notes, tests and improvements",

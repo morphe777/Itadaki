@@ -204,6 +204,7 @@ class IngredientIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     quantity: float | None = None
     unit: str = ""
+    detail: str = Field(default="", max_length=160)  # R-ING-01
 
 
 class RecipeIn(BaseModel):
@@ -328,6 +329,7 @@ class ComponentIngredientIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     quantity_per_person: float | None = None
     unit: str = ""
+    detail: str = Field(default="", max_length=160)  # R-ING-01
 
 
 class ComponentIn(BaseModel):

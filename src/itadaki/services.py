@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from itadaki import photos
-from itadaki.domain import country, equipment, ideas, shopping, timing
+from itadaki.domain import country, equipment, ideas, ingredients, shopping, timing
 from itadaki.domain.config import AppConfig, Secrets, secret_hint, slot_key
 from itadaki.domain.week import (
     SlotState,
@@ -112,7 +112,9 @@ def recipe_dict(r: Recipe) -> dict[str, Any]:
         "id": r.id,
         "name": r.name,
         "base_servings": r.base_servings,
-        "ingredients": [{"name": i.name, "quantity": i.quantity, "unit": i.unit} for i in r.ingredients],
+        "ingredients": [
+            {"name": i.name, "quantity": i.quantity, "unit": i.unit, "detail": i.detail} for i in r.ingredients
+        ],
         "steps": r.steps,
         "tags": r.tags,
         "equipment": r.equipment,
@@ -126,6 +128,13 @@ def recipe_dict(r: Recipe) -> dict[str, Any]:
         "cook_minutes": r.cook_minutes,
         "updated_at": r.updated_at,
     }
+
+
+def _name_and_detail(i: dict[str, Any]) -> dict[str, str]:
+    """R-ING-01: the name is what is bought; « Carotte en julienne » is saved as « Carotte » + « en julienne »."""
+    name, found = ingredients.split_detail(str(i["name"]))
+    detail = str(i.get("detail") or "").strip()
+    return {"name": name, "detail": ", ".join(x for x in (detail, found) if x)}
 
 
 def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
@@ -144,7 +153,7 @@ def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
         raise HTTPException(422, "unknown recipe status")
     if "ingredients" in data and data["ingredients"] is not None:
         r.ingredients = [
-            RecipeIngredient(position=n, name=i["name"], quantity=i.get("quantity"), unit=i.get("unit") or "")
+            RecipeIngredient(position=n, quantity=i.get("quantity"), unit=i.get("unit") or "", **_name_and_detail(i))
             for n, i in enumerate(data["ingredients"])
         ]
     return r
@@ -187,7 +196,8 @@ def component_dict(c: Component) -> dict[str, Any]:
         "tags": c.tags,
         "equipment": c.equipment,
         "ingredients": [
-            {"name": i.name, "quantity_per_person": i.quantity_per_person, "unit": i.unit} for i in c.ingredients
+            {"name": i.name, "quantity_per_person": i.quantity_per_person, "unit": i.unit, "detail": i.detail}
+            for i in c.ingredients
         ],
     }
 
@@ -204,7 +214,10 @@ def apply_component(c: Component, data: dict[str, Any], catalog: list[str]) -> C
     if "ingredients" in data and data["ingredients"] is not None:
         c.ingredients = [
             ComponentIngredient(
-                position=n, name=i["name"], quantity_per_person=i.get("quantity_per_person"), unit=i.get("unit") or ""
+                position=n,
+                quantity_per_person=i.get("quantity_per_person"),
+                unit=i.get("unit") or "",
+                **_name_and_detail(i),
             )
             for n, i in enumerate(data["ingredients"])
         ]

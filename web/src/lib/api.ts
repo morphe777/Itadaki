@@ -39,9 +39,12 @@ export const api = {
 export type Meal = 'lunch' | 'dinner';
 
 export interface Ingredient {
+  /** R-ING-01: what is bought (« Carotte »). */
   name: string;
   quantity: number | null;
   unit: string;
+  /** R-ING-01: how it is cut or prepared (« en julienne »), empty if none. */
+  detail: string;
 }
 
 export interface Recipe {
@@ -70,6 +73,8 @@ export interface ComponentIngredient {
   name: string;
   quantity_per_person: number | null;
   unit: string;
+  /** R-ING-01 */
+  detail: string;
 }
 
 export interface Component {

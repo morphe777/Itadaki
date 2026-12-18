@@ -120,6 +120,8 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
   await page.getByTestId('select-all').click();
   await expect(page).toHaveURL(/\/courses/);
   await expect(page.locator('tbody tr')).not.toHaveCount(0);
+  // R-SHOP-02: « Oignon émincé », « Oignons » and « Oignon » of the placed dishes make one line.
+  await expect(page.locator('tbody input[value^="Oignon"]')).toHaveCount(1);
   await page.getByTestId('notepad').fill('Piles');
   await page.getByRole('button', { name: 'Ajouter' }).click();
   await expect(page.locator('tbody input[value="Piles"]')).toBeVisible();

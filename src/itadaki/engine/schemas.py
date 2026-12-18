@@ -8,9 +8,11 @@ from pydantic import BaseModel, Field
 
 
 class IngredientOut(BaseModel):
-    name: str
+    # R-ING-01: name = what is bought (« Carotte »), detail = how it is cut or prepared (« en julienne »).
+    name: str = Field(description="what is bought, without how it is cut, e.g. Carotte")
     quantity: float | None
     unit: str
+    detail: str = Field(default="", description="how it is cut or prepared, e.g. en julienne; empty if none")
 
 
 class RecipeOut(BaseModel):
