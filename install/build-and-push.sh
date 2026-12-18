@@ -1,18 +1,17 @@
 #!/bin/bash
-# Builds the Itadaki image for linux/arm64 and pushes it to Docker Hub (morphe777/itadaki), tagged with the
+# Builds the Itadaki image for linux/amd64 and pushes it to Docker Hub (morphe777/itadaki), tagged with the
 # version and « latest ». Only from a clean commit carrying the tag vVERSION: each image matches one commit.
 #
 #   install/build-and-push.sh            # build + checks + push
 #   install/build-and-push.sh --no-push  # build + checks only
-#
-# On an x86_64 machine: arm64 emulation (qemu) must be registered in binfmt_misc (qemu-user-static).
 set -euo pipefail
 
 IMAGE="morphe777/itadaki"
-PLATFORM="linux/arm64"
-# linux/arm64 manifests of the indexes pinned in the Dockerfile (the legacy builder needs one platform).
-PYTHON_IMAGE_ARM64="python:3.12-slim@sha256:d85015f061f0c189e6cc615135bf107d344b9eedcfaaf9d13c45aca0377c6a35"
-NODE_IMAGE_ARM64="node:24-bookworm-slim@sha256:e373d4d34685f44f7e8882ac378dc02e897f0592653dfd0ae70f7a3a6eaf5ef6"
+PLATFORM="linux/amd64"
+# linux/amd64 manifests of the indexes pinned in the Dockerfile: the legacy builder could otherwise reuse a local
+# variant of another platform stored under the index digest.
+PYTHON_IMAGE_AMD64="python:3.12-slim@sha256:4a68d3169325c47e1bafbb86425220f03fbdff6f079a419e8d39407183288217"
+NODE_IMAGE_AMD64="node:24-bookworm-slim@sha256:987aaf3d2df4ec9686fff519d7a4f88b30843b1eed8576c14a045db49fcced96"
 cd "$(dirname "$0")/.."
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)
@@ -22,15 +21,12 @@ echo "Build & push $IMAGE:$VERSION ($PLATFORM)"
 docker info > /dev/null 2>&1 || { echo "Docker not reachable"; exit 1; }
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Uncommitted changes: commit first"; exit 1; }
 [ "$(git describe --exact-match --tags HEAD 2>/dev/null)" = "v$VERSION" ] || { echo "HEAD is not tagged v$VERSION"; exit 1; }
-if [ "$(uname -m)" != "aarch64" ] && [ "$(uname -m)" != "arm64" ] && [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
-    echo "No arm64 emulation (qemu-aarch64 missing from binfmt_misc)"; exit 1
-fi
 COMMIT=$(git rev-parse --short HEAD)
 
 docker build \
     --platform "$PLATFORM" \
-    --build-arg PYTHON_IMAGE="$PYTHON_IMAGE_ARM64" \
-    --build-arg NODE_IMAGE="$NODE_IMAGE_ARM64" \
+    --build-arg PYTHON_IMAGE="$PYTHON_IMAGE_AMD64" \
+    --build-arg NODE_IMAGE="$NODE_IMAGE_AMD64" \
     --build-arg VERSION="$VERSION" \
     --build-arg ITADAKI_COMMIT="$COMMIT" \
     --build-arg BUILD_DATE="$BUILD_DATE" \

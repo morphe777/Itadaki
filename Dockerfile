@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Itadaki: one image, API + MCP server + web front. Build from the repository root:
 #   docker build --build-arg ITADAKI_COMMIT=$(git rev-parse --short HEAD) -t itadaki:dev .
-# Pinned multi-arch indexes; install/build-and-push.sh passes the arm64 manifests (legacy builder).
+# Pinned multi-arch indexes; install/build-and-push.sh passes the linux/amd64 manifests (legacy builder).
 ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 ARG NODE_IMAGE=node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 
