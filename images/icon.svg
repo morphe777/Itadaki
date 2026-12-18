@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Itadaki">
+  <rect width="512" height="512" rx="112" fill="#EE8A2A"/>
+  <circle cx="256" cy="236" r="150" fill="#C62828"/>
+  <g fill="#FFFFFF">
+    <circle cx="176" cy="216" r="62"/>
+    <circle cx="256" cy="180" r="76"/>
+    <circle cx="336" cy="216" r="62"/>
+    <rect x="166" y="218" width="180" height="96" rx="10"/>
+    <rect x="160" y="326" width="192" height="58" rx="14"/>
+  </g>
+  <g stroke="#EE8A2A" stroke-width="10" stroke-linecap="round">
+    <line x1="214" y1="252" x2="214" y2="306"/>
+    <line x1="256" y1="244" x2="256" y2="306"/>
+    <line x1="298" y1="252" x2="298" y2="306"/>
+  </g>
+</svg>
