@@ -126,3 +126,16 @@ def test_R_ENG_03_a_run_asked_to_stop_stops_at_its_next_step(app, client, box):
     w = client.get(f"/api/weeks/{wid}").json()
     assert w["last_run"]["status"] == "cancelled"
     assert w["proposals"] == [] and box.llm.calls == []  # stopped before any AI call
+
+
+def test_R_PROP_01_a_discovery_dropped_on_a_meal_enters_the_recipes(client):
+    """Bug: dropping a discovery straight on a meal marked it kept without creating its recipe."""
+    seed(client)
+    configure(client, new_per_week=1, bonus_count=0, typical_week=only_meals(client, {"tue-dinner": None}))
+    wid = open_week(client)["id"]
+    w = run_engine(client, wid)
+    new = next(p for p in w["proposals"] if p["source"] == "new")
+    slot = next(s for s in w["slots"] if s["covered"])
+    w = client.patch(f"/api/weeks/{wid}/slots/{slot['id']}", json={"proposal_id": new["id"]}).json()
+    placed = next(p for p in w["proposals"] if p["id"] == new["id"])
+    assert placed["status"] == "kept" and placed["recipe_id"] is not None and placed["draft"] is None

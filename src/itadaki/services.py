@@ -544,9 +544,10 @@ def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> 
             source = next((o for o in week.slots if o.proposal_id == pid and o is not slot), None)
             if source is not None:
                 source.proposal_id = slot.proposal_id
+            if p.status != "kept":
+                set_proposal_status(db, week, pid, "kept")  # R-PROP-01: a discovery enters the recipes
             slot.proposal_id = pid
             slot.off_track = ""
-            p.status = "kept"
     if slot.off_track:
         slot.proposal_id = None
     if not slot.covered:
