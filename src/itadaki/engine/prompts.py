@@ -15,7 +15,7 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "known_ratio), assiettes composées (kind=plate, component_ids : une protéine, un féculent, un légume, "
         "une sauce facultative, pris dans components) et `new_count` nouvelles recettes à tester "
         "(kind=new, cuisine du monde, Japon en tête puis Corée), écrites en entier : ingrédients avec "
-        "quantités pour base_servings personnes, étapes courtes et claires, tags, équipements, "
+        "quantités pour base_servings personnes, étapes courtes et claires, tags (ni pays ni équipement), équipements, "
         "pays de la cuisine (country, code ISO à 2 lettres : JP, KR…).\n"
         "- Jamais un ingrédient exclu, jamais un équipement absent, pas de doublon dans la semaine, "
         "rien qui figure déjà dans already_planned.\n"
@@ -39,7 +39,8 @@ DEFAULT_PROMPTS: dict[str, str] = {
     "idea_to_recipe": (
         "Transforme cette idée de plat (idea) en recette complète et simple pour une famille : nom, "
         "nombre de personnes de base, ingrédients avec quantité et unité (g, kg, ml, cl, l, pièce, "
-        "c. à s., c. à c.), étapes courtes et claires, tags, équipements nécessaires. Respecte les "
+        "c. à s., c. à c.), étapes courtes et claires, tags (ni pays ni équipement), équipements nécessaires. "
+        "Respecte les "
         "exclusions (excluded) et les équipements disponibles (equipment). En français."
     ),
 }

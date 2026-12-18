@@ -126,7 +126,7 @@ test('recipes: the photo and the country flag of a recipe show in the list', asy
   await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nom').first().fill('Tarte photo e2e');
-  await dialog.getByLabel('Pays').selectOption('JP');
+  await dialog.getByLabel('Pays', { exact: true }).selectOption('JP');
   await dialog
     .locator('input[type="file"]')
     .setInputFiles(new URL('./fixtures/dish.png', import.meta.url).pathname);

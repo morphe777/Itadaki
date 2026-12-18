@@ -11,9 +11,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - Kitchen equipment list in Administration (add, remove, no duplicate); recipes and components tick their equipment in that list, written with the list spelling.
 - Country of a recipe, apart from its tags, with its flag next to the dish (recipe list, week); a tag naming a country becomes the country. Flags: flag-icons (MIT).
 - Search everywhere with Cmd+K (Ctrl+K) or the magnifier of the top bar: recipes, components, ideas, weeks and shopping lists, one block per domain; arrows, Enter and Escape.
+- « Equipment » column in the recipe and component lists; a tag naming an item of the equipment list becomes equipment (existing tags moved). Search finds recipes by their equipment.
 - « Place » button: puts the selected dishes on the free meals, on the meal planned by the AI first, else on the first free meal.
 
 ### Changed
+- Printed menu: A5 portrait, one row per day with its name on a yellow band, fixed lunch and dinner columns, dates of the week in small print.
 - Web searches and search providers are queried at the same time.
 - « Keep » is now « Select »; dish names are always shown in full; the select button is an icon.
 - Day colors: white page, very pale yellow cards, yellow top bar and table headers; centered menu.

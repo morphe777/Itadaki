@@ -108,7 +108,7 @@
   "recipes.tags": "Tags",
   "recipes.servings": "Servings",
   "recipes.updated": "Updated",
-  "recipes.tagsHelp": "Tags (comma separated)",
+  "recipes.tagsHelp": "Tags (comma-separated; no country or equipment, they have their own field)",
   "recipes.ingredients": "Ingredients (quantities for the servings)",
   "recipes.ingredient": "Ingredient",
   "recipes.addIngredient": "Add an ingredient",
@@ -332,5 +332,7 @@
   "search.group.components": "Components",
   "search.group.ideas": "Ideas",
   "search.group.weeks": "Weeks",
-  "search.group.shopping": "Shopping"
+  "search.group.shopping": "Shopping",
+  "print.title": "Menu of the week",
+  "print.range": "{from} to {to}"
 }

@@ -989,40 +989,64 @@ function RegenerateDialog({
   );
 }
 
-/** A5 menu, printed in last: one line per day, lunch and dinner. */
+/** A5 portrait menu for the kitchen wall: one row per day (its name on a yellow band), lunch and dinner columns of
+ * fixed width, the dates of the week in small print. Colors are fixed: the night theme never reaches the paper. */
 function PrintMenu({ week, byId }: { week: Week; byId: Map<number, Proposal> }) {
   const t = useT();
   const lang = useLang();
+  const locale = lang === 'en' ? 'en-GB' : 'fr-FR';
   const days = [...new Set(week.slots.map((s) => s.day))];
   const dish = (s: Slot | undefined) => {
-    if (!s?.covered) return '';
+    if (!s?.covered) return '—';
     if (s.fixed) return s.fixed;
     if (s.proposal_id) return byId.get(s.proposal_id)?.label ?? '';
     return s.off_track;
   };
+  const short = (iso: string) =>
+    parseIsoDate(iso).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+  const weekday = (iso: string) => parseIsoDate(iso).toLocaleDateString(locale, { weekday: 'long' });
+  const cell = (s: Slot | undefined) => (
+    <td className="border-b border-[#eadfc2] px-2 align-middle text-[10.5pt] leading-tight">
+      <span className={s?.covered ? '' : 'text-[#b9ad8f]'}>{dish(s)}</span>
+      {s?.event && <span className="mt-0.5 block text-[8pt] text-[#7a6a50] italic">{s.event}</span>}
+    </td>
+  );
   return (
-    <div className="print-area hidden text-[11pt] text-black print:block">
-      <h1 className="mb-2 text-lg font-semibold">
-        {t('week.title', { date: dayLabel(week.start_date, lang) })}
-      </h1>
-      <table className="w-full border-collapse">
+    <div className="print-area hidden text-black print:block">
+      <header className="mb-3 flex items-end justify-between">
+        <h1 className="text-[15pt] font-semibold tracking-tight">
+          <span className="page-title">{t('print.title')}</span>
+        </h1>
+        {days.length > 0 && (
+          <p className="text-[8pt] text-[#7a6a50]">
+            {t('print.range', { from: short(days[0]), to: short(days[days.length - 1]) })}
+          </p>
+        )}
+      </header>
+      <table className="w-full table-fixed border-collapse">
+        <colgroup>
+          <col className="w-[22%]" />
+          <col className="w-[39%]" />
+          <col className="w-[39%]" />
+        </colgroup>
         <thead>
-          <tr>
-            <th className="border px-2 py-1 text-left" />
-            <th className="border px-2 py-1 text-left">{t('meal.lunch')}</th>
-            <th className="border px-2 py-1 text-left">{t('meal.dinner')}</th>
+          <tr className="text-[8pt] tracking-[0.08em] text-[#7a6a50] uppercase">
+            <th />
+            <th className="px-2 pb-1 text-left font-semibold">{t('meal.lunch')}</th>
+            <th className="px-2 pb-1 text-left font-semibold">{t('meal.dinner')}</th>
           </tr>
         </thead>
         <tbody>
           {days.map((d) => (
-            <tr key={d}>
-              <td className="border px-2 py-1 capitalize">{dayLabel(d, lang)}</td>
-              <td className="border px-2 py-1">
-                {dish(week.slots.find((s) => s.day === d && s.meal === 'lunch'))}
-              </td>
-              <td className="border px-2 py-1">
-                {dish(week.slots.find((s) => s.day === d && s.meal === 'dinner'))}
-              </td>
+            <tr key={d} className="h-[21.5mm]">
+              <th
+                scope="row"
+                className="border-b border-white bg-[#fff1c7] px-2 text-left text-[10pt] font-semibold capitalize"
+              >
+                {weekday(d)}
+              </th>
+              {cell(week.slots.find((s) => s.day === d && s.meal === 'lunch'))}
+              {cell(week.slots.find((s) => s.day === d && s.meal === 'dinner'))}
             </tr>
           ))}
         </tbody>

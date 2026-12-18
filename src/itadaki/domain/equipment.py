@@ -4,6 +4,7 @@
   « Four » are the same item, written « Four » when the list says so). An item missing from the list is kept as
   written: the menu checker then reports it (R-CHK-02).
 - R-EQUIP-02: the Administration list has no empty item and no duplicate (case and accents ignored).
+- R-EQUIP-03: equipment is not a tag: a tag naming an item of the list becomes equipment and leaves the tags.
 """
 
 from __future__ import annotations
@@ -24,6 +25,14 @@ def unique(names: Iterable[str]) -> list[str]:
             seen.add(key)
             out.append(name)
     return out
+
+
+def split_tags(names: Iterable[str], tags: Iterable[str], catalog: Iterable[str]) -> tuple[list[str], list[str]]:
+    """R-EQUIP-03: (equipment, tags): tags naming a catalog item join the equipment, spelled as in the catalog."""
+    by_key = {normalize_name(c): c for c in catalog}
+    moved = [by_key[normalize_name(t)] for t in tags if normalize_name(t) in by_key]
+    rest = [t for t in tags if normalize_name(t) not in by_key]
+    return spell([*names, *moved], catalog), rest
 
 
 def spell(names: Iterable[str], catalog: Iterable[str]) -> list[str]:

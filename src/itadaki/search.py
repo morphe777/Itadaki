@@ -33,7 +33,7 @@ def search(db: Session, q: str) -> dict[str, list[dict[str, Any]]]:
         return out
     for r in db.scalars(select(Recipe).order_by(Recipe.name)):
         if len(out["recipes"]) < LIMIT and _matches(
-            words, r.name, " ".join(r.tags), " ".join(i.name for i in r.ingredients), r.country
+            words, r.name, " ".join(r.tags), " ".join(r.equipment), " ".join(i.name for i in r.ingredients), r.country
         ):
             out["recipes"].append(
                 {"id": r.id, "title": r.name, "detail": ", ".join(r.tags), "country": r.country, "photo": r.photo}

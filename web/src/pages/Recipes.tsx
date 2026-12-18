@@ -174,6 +174,13 @@ function RecipeList({ openId }: { openId?: number }) {
             render: (r) => <span className="block truncate text-muted">{r.tags.join(', ')}</span>,
           },
           {
+            key: 'equipment',
+            label: t('recipes.equipment'),
+            value: (r) => r.equipment.join(', '),
+            className: 'w-40',
+            render: (r) => <span className="block truncate text-muted">{r.equipment.join(', ')}</span>,
+          },
+          {
             key: 'servings',
             label: t('recipes.servings'),
             value: (r) => r.base_servings,
@@ -539,6 +546,7 @@ function ComponentList({ openId }: { openId?: number }) {
             ),
           },
           { key: 'tags', label: t('recipes.tags'), value: (r) => r.tags.join(', ') },
+          { key: 'equipment', label: t('recipes.equipment'), value: (r) => r.equipment.join(', ') },
         ]}
       />
       {editing && (

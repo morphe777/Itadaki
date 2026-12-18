@@ -108,7 +108,7 @@
   "recipes.tags": "Tags",
   "recipes.servings": "Personnes",
   "recipes.updated": "Modifiée",
-  "recipes.tagsHelp": "Tags (séparés par des virgules)",
+  "recipes.tagsHelp": "Tags (séparés par des virgules ; ni pays ni équipement, qui ont leur champ)",
   "recipes.ingredients": "Ingrédients (quantités pour le nombre de personnes)",
   "recipes.ingredient": "Ingrédient",
   "recipes.addIngredient": "Ajouter un ingrédient",
@@ -332,5 +332,7 @@
   "search.group.components": "Composants",
   "search.group.ideas": "Idées",
   "search.group.weeks": "Semaines",
-  "search.group.shopping": "Courses"
+  "search.group.shopping": "Courses",
+  "print.title": "Menu de la semaine",
+  "print.range": "du {from} au {to}"
 }

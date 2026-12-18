@@ -56,10 +56,13 @@ def get_config(db: Session) -> AppConfig:
 def save_config(db: Session, cfg: AppConfig) -> AppConfig:
     db.merge(Setting(key=CONFIG_KEY, value=cfg.model_dump(mode="json")))
     # R-EQUIP-01: recipes and components follow the spelling of the equipment list.
+    # R-EQUIP-03: tags naming an item of the list become equipment.
     for item in [*db.scalars(select(Recipe)), *db.scalars(select(Component))]:
-        spelled = equipment.spell(item.equipment, cfg.equipment)
-        if spelled != item.equipment:
-            item.equipment = spelled
+        names, tags = equipment.split_tags(item.equipment, item.tags or [], cfg.equipment)
+        if names != item.equipment:
+            item.equipment = names
+        if tags != item.tags:
+            item.tags = tags
     # R-SEC-01: a removed provider takes its key with it.
     secrets = get_secrets(db)
     kept = {k: v for k, v in secrets.keys.items() if k in cfg.secret_names()}
@@ -128,8 +131,8 @@ def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
     for key in ("name", "base_servings", "steps", "tags", "status", "notes", "source_url"):
         if key in data and data[key] is not None:
             setattr(r, key, data[key])
-    if data.get("equipment") is not None:
-        r.equipment = equipment.spell(data["equipment"], catalog)
+    wanted_equipment = data["equipment"] if data.get("equipment") is not None else (r.equipment or [])
+    r.equipment, r.tags = equipment.split_tags(wanted_equipment, r.tags or [], catalog)  # R-EQUIP-01/03
     wanted = data["country"] if data.get("country") is not None else (r.country or "")
     r.country, r.tags = country.split_country(wanted, r.tags or [])  # R-COUNTRY-01
     if r.status not in RECIPE_STATUSES:
@@ -152,7 +155,7 @@ def search_recipes(db: Session, query: str = "", status: str = "", tag: str = ""
         if tag and shopping.normalize_name(tag) not in [shopping.normalize_name(t) for t in r.tags]:
             continue
         if q:
-            text = " ".join([r.name, *r.tags, *(i.name for i in r.ingredients)])
+            text = " ".join([r.name, *r.tags, *r.equipment, *(i.name for i in r.ingredients)])
             if q not in shopping.normalize_name(text):
                 continue
         out.append(r)
@@ -189,8 +192,8 @@ def apply_component(c: Component, data: dict[str, Any], catalog: list[str]) -> C
     for key in ("name", "category", "preparation", "tags"):
         if key in data and data[key] is not None:
             setattr(c, key, data[key])
-    if data.get("equipment") is not None:
-        c.equipment = equipment.spell(data["equipment"], catalog)
+    wanted_equipment = data["equipment"] if data.get("equipment") is not None else (c.equipment or [])
+    c.equipment, c.tags = equipment.split_tags(wanted_equipment, c.tags or [], catalog)  # R-EQUIP-01/03
     if c.category not in COMPONENT_CATEGORIES:
         raise HTTPException(422, "unknown component category")
     if "ingredients" in data and data["ingredients"] is not None:
