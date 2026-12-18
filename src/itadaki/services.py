@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
@@ -230,9 +230,10 @@ def proposal_label(db: Session, p: Proposal) -> str:
     return " + ".join(c.name for c in comps if c is not None)
 
 
-def load_typical_week(week: Week, cfg: AppConfig) -> None:
+def load_typical_week(week: Week, cfg: AppConfig, keep_by_hand: bool = False) -> None:
     """R-WEEK-04: reload the typical week (number of slots, covered slots, guests, fixed meals). Dishes placed on
-    slots that stay covered and not fixed are kept; the others go back to the « kept, to place » list."""
+    slots that stay covered and not fixed are kept; the others go back to the « selected, to place » list.
+    R-WEEK-06: keep_by_hand leaves the slots changed by hand as they are (used when Administration is saved)."""
     specs = week_slots(week.start_date, cfg.week_start_meal, cfg.slot_count)
     existing = {(s.day, s.meal): s for s in week.slots}
     slots = []
@@ -243,8 +244,13 @@ def load_typical_week(week: Week, cfg: AppConfig) -> None:
             slots.append(Slot(**values))
             continue
         slot.position = spec.position
+        if keep_by_hand and slot.by_hand:
+            slots.append(slot)
+            continue
+        slot.by_hand = False
         slot.covered = bool(values["covered"])
-        slot.guests = None  # R-WEEK-05: back to automatic
+        if not keep_by_hand:
+            slot.guests = None  # R-WEEK-05: back to automatic
         slot.fixed = str(values["fixed"])
         slot.fixed_recipe_id = values["fixed_recipe_id"]  # type: ignore[assignment]
         if not slot.covered or slot.fixed:
@@ -252,6 +258,43 @@ def load_typical_week(week: Week, cfg: AppConfig) -> None:
             slot.off_track = ""
         slots.append(slot)
     week.slots = slots  # slots outside the new range are deleted; their dishes go back to « kept, to place »
+
+
+def place_selected(week: Week) -> int:
+    """R-PLACE-01: place every selected dish not placed yet: on the meal the engine planned for it when that meal
+    is free, else on the first free meal in time order. A free meal: covered, not fixed, nothing on it. Returns the
+    number of dishes placed."""
+
+    def free(s: Slot) -> bool:
+        return s.covered and not s.fixed and not s.proposal_id and not s.off_track
+
+    placed_ids = {s.proposal_id for s in week.slots if s.proposal_id}
+    waiting = [p for p in week.proposals if p.status == "kept" and p.id not in placed_ids]
+    slots = sorted(week.slots, key=lambda s: s.position)
+    by_position = {s.position: s for s in slots}
+    later = []
+    count = 0
+    for p in waiting:
+        planned = by_position.get(p.planned_position) if p.planned_position is not None else None
+        if planned is not None and free(planned):
+            planned.proposal_id = p.id
+            count += 1
+        else:
+            later.append(p)
+    for p in later:
+        slot = next((s for s in slots if free(s)), None)
+        if slot is None:
+            break
+        slot.proposal_id = p.id
+        count += 1
+    return count
+
+
+def follow_typical_week(db: Session, cfg: AppConfig, today: date) -> None:
+    """R-WEEK-06: after Administration is saved, the current and coming weeks follow the typical week, except the
+    meals changed by hand. Past weeks keep their history."""
+    for week in db.scalars(select(Week).where(Week.start_date > today - timedelta(days=7))):
+        load_typical_week(week, cfg, keep_by_hand=True)
 
 
 def week_counter(week: Week) -> dict[str, int]:
@@ -330,6 +373,8 @@ def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> 
     for key in ("covered", "event", "fixed", "off_track"):
         if key in data and data[key] is not None:
             setattr(slot, key, data[key])
+    if any(data.get(key) is not None for key in ("covered", "fixed")):
+        slot.by_hand = True  # R-WEEK-06
     if "guests" in data:  # R-WEEK-05: null = back to automatic
         if data["guests"] is not None and data["guests"] < 0:
             raise HTTPException(422, "guests must be >= 0")
@@ -399,22 +444,14 @@ def store_menu(db: Session, week: Week, menu: MenuOut, remarks: list[str], repla
                 week.proposals.remove(p)
 
     def add(item: MenuItemOut, bonus: bool) -> None:
+        planned = None if bonus else item.slot  # R-PLACE-01
+        common = {"bonus": bonus, "reason": item.reason, "planned_position": planned}
         if item.kind == "known" and item.recipe_id is not None and db.get(Recipe, item.recipe_id) is not None:
-            week.proposals.append(
-                Proposal(kind="recipe", recipe_id=item.recipe_id, source="known", bonus=bonus, reason=item.reason)
-            )
+            week.proposals.append(Proposal(kind="recipe", recipe_id=item.recipe_id, source="known", **common))
         elif item.kind == "plate" and item.component_ids:
-            week.proposals.append(
-                Proposal(
-                    kind="plate", component_ids=item.component_ids, source="plate", bonus=bonus, reason=item.reason
-                )
-            )
+            week.proposals.append(Proposal(kind="plate", component_ids=item.component_ids, source="plate", **common))
         elif item.kind == "new" and item.new_recipe is not None:
-            week.proposals.append(
-                Proposal(
-                    kind="recipe", draft=item.new_recipe.model_dump(), source="new", bonus=bonus, reason=item.reason
-                )
-            )
+            week.proposals.append(Proposal(kind="recipe", draft=item.new_recipe.model_dump(), source="new", **common))
 
     for item in menu.items:
         add(item, False)

@@ -140,7 +140,7 @@
   "admin.weekStartDay": "Week starts on",
   "admin.weekStartMeal": "First meal",
   "admin.typicalWeek": "Typical week",
-  "admin.typicalWeekHelp": "Slots covered by default and fixed meals. A new week is pre-filled with these values.",
+  "admin.typicalWeekHelp": "Slots covered by default and fixed meals. The current and coming weeks follow these values, except the meals you changed by hand in the week.",
   "admin.fixedMeal": "Fixed meal",
   "admin.people": "Guests",
   "admin.peopleHelp": "Each person, what they dislike, and the meals they eat at home. Default guests of a slot = people present.",
@@ -181,7 +181,7 @@
   "prompt.red_team": "Red team",
   "prompt.idea_to_recipe": "Idea → recipe",
   "week.loadTypical": "Load the typical week",
-  "week.confirmTypical": "Reload the typical week? Covered slots, guests and fixed meals get their default values back. Dishes placed on a slot that stays free are kept.",
+  "week.confirmTypical": "Reload the typical week? Every slot gets the Administration values back (covered, guests, fixed meals), even those changed by hand. Dishes placed on a slot that stays free are kept.",
   "admin.slotCount": "Meals per week",
   "admin.slotCountHelp": "Number of consecutive meals from the first meal (14 at most). An existing week takes the new number with « Load the typical week ».",
   "admin.searxngUrl": "SearXNG address",
@@ -310,5 +310,8 @@
   "nav.theme": "Theme: {current}. Click for {next}.",
   "theme.auto": "automatic (like the device)",
   "theme.light": "day",
-  "theme.dark": "night"
+  "theme.dark": "night",
+  "week.place": "Place",
+  "week.placeHint": "Puts the selected dishes on the free meals: the meal planned by the AI first, else the first free meal.",
+  "week.placedNow": "{n} dish(es) placed"
 }

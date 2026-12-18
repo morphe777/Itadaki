@@ -487,3 +487,70 @@ def test_dates_sent_by_the_api_carry_their_utc_offset(client, box):
         assert run[key].endswith(("+00:00", "Z")), (key, run[key])
     recipe = client.get("/api/recipes").json()[0]
     assert recipe["updated_at"].endswith(("+00:00", "Z"))
+
+
+def test_R_WEEK_06_open_weeks_follow_the_typical_week_until_changed_by_hand(client):
+    """Bug: a fixed meal set in Administration did not reach the week already opened."""
+    ids = seed(client)
+    week = open_week(client)  # 2026-12-22 (Tuesday), opened before the change
+    wid = week["id"]
+    by_key = {(s["day"], s["meal"]): s for s in week["slots"]}
+    wed_lunch, thu_dinner, fri_dinner = (
+        by_key[("2026-12-23", "lunch")],
+        by_key[("2026-12-24", "dinner")],
+        by_key[("2026-12-25", "dinner")],
+    )
+    w = client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": ids["Curry test"]}).json()
+    client.patch(f"/api/weeks/{wid}/slots/{wed_lunch['id']}", json={"proposal_id": w["proposals"][0]["id"]})
+    client.patch(f"/api/weeks/{wid}/slots/{fri_dinner['id']}", json={"covered": False})  # changed by hand
+    past = client.post("/api/weeks/by-date/2026-12-08").json()  # a past week keeps its history
+
+    cfg = client.get("/api/config").json()
+    for s in cfg["typical_week"]:
+        if s["key"] == "wed-lunch":
+            s["fixed"], s["fixed_recipe_id"] = "Raviolis", ids["Pâtes test"]
+        if s["key"] in ("thu-dinner", "fri-dinner"):
+            s["covered"] = s["key"] == "fri-dinner"
+            s["fixed"] = "Pizza" if s["key"] == "fri-dinner" else ""
+    configure(client, typical_week=cfg["typical_week"])
+
+    w = client.get(f"/api/weeks/{wid}").json()
+    slots = {s["id"]: s for s in w["slots"]}
+    assert slots[wed_lunch["id"]]["fixed"] == "Raviolis"
+    assert slots[wed_lunch["id"]]["proposal_id"] is None  # the dish goes back to « selected, to place »
+    assert w["counter"]["kept"] == 1
+    assert slots[thu_dinner["id"]]["covered"] is False
+    assert slots[fri_dinner["id"]]["covered"] is False and slots[fri_dinner["id"]]["fixed"] == ""  # by hand: kept
+    p = client.get(f"/api/weeks/{past['id']}").json()
+    assert all(s["fixed"] == "" and s["covered"] for s in p["slots"])
+    # « Load the typical week » applies it to every meal, those changed by hand included.
+    w = client.post(f"/api/weeks/{wid}/typical").json()
+    fri = next(s for s in w["slots"] if s["id"] == fri_dinner["id"])
+    assert fri["covered"] is True and fri["fixed"] == "Pizza"
+
+
+def test_R_PLACE_01_selected_dishes_go_to_their_planned_meal_else_the_first_free_one(client):
+    seed(client)
+    cfg = client.get("/api/config").json()
+    for s in cfg["typical_week"]:
+        s["covered"] = s["key"] in ("tue-dinner", "wed-lunch", "wed-dinner", "thu-dinner")
+        s["fixed"] = "Raviolis" if s["key"] == "wed-lunch" else ""
+    configure(client, typical_week=cfg["typical_week"], new_per_week=0, bonus_count=0)
+    week = open_week(client)
+    wid = week["id"]
+    free = [s for s in week["slots"] if s["covered"] and not s["fixed"]]  # Tue dinner, Wed dinner, Thu dinner
+    week = run_engine(client, wid)  # the fake engine plans its dishes in time order
+    main = [p for p in week["proposals"] if not p["bonus"]]
+    assert len(main) == 3
+    for p in main:
+        client.patch(f"/api/weeks/{wid}/proposals/{p['id']}", json={"status": "kept"})
+    # The meal planned for the second dish is taken by hand: it goes to the first free meal instead.
+    client.patch(f"/api/weeks/{wid}/slots/{free[1]['id']}", json={"off_track": "Restaurant"})
+    w = client.post(f"/api/weeks/{wid}/place").json()
+    on = {s["id"]: s["proposal_id"] for s in w["slots"]}
+    assert w["placed_now"] == 2
+    assert on[free[0]["id"]] == main[0]["id"]  # its planned meal
+    assert on[free[2]["id"]] in (main[1]["id"], main[2]["id"])
+    assert all(on[s["id"]] is None for s in w["slots"] if s["fixed"] or not s["covered"])
+    # Nothing free any more: the next click places nothing.
+    assert client.post(f"/api/weeks/{wid}/place").json()["placed_now"] == 0

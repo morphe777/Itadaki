@@ -30,6 +30,7 @@ import {
   Sparkles,
   Undo2,
   Users,
+  WandSparkles,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -107,6 +108,14 @@ export function WeekPage() {
     onSuccess: (w) => {
       setWeek(w);
       toast(t('week.typicalLoaded'));
+    },
+    onError,
+  });
+  const place = useMutation({
+    mutationFn: () => api.post<Week & { placed_now: number }>(`/weeks/${week.data?.id}/place`),
+    onSuccess: (w) => {
+      setWeek(w);
+      toast(t('week.placedNow', { n: w.placed_now }));
     },
     onError,
   });
@@ -229,6 +238,8 @@ export function WeekPage() {
               flash={flash}
               onStatus={(id, status) => patchProposal.mutate({ id, status })}
               onRegenerate={setRegen}
+              onPlace={() => place.mutate()}
+              placing={place.isPending}
               running={running}
               onAdded={(wk, proposalId) => {
                 setWeek(wk);
@@ -708,6 +719,8 @@ function ProposalsPanel({
   onStatus,
   onRegenerate,
   onAdded,
+  onPlace,
+  placing,
   running,
 }: {
   week: Week;
@@ -716,11 +729,14 @@ function ProposalsPanel({
   onStatus: (id: number, status: Proposal['status']) => void;
   onRegenerate: (p: Proposal) => void;
   onAdded: (w: Week, proposalId: number) => void;
+  onPlace: () => void;
+  placing: boolean;
   running: boolean;
 }) {
   const t = useT();
   const [adding, setAdding] = useState(false);
   const kept = week.proposals.filter((p) => p.status === 'kept' && !placedIds.has(p.id));
+  const hasFreeSlot = week.slots.some((s) => s.covered && !s.fixed && !s.proposal_id && !s.off_track);
   const groups: { key: string; items: Proposal[] }[] = [
     { key: 'week.toDecide', items: week.proposals.filter((p) => p.status === 'proposed' && !p.bonus) },
     { key: 'week.bonus', items: week.proposals.filter((p) => p.status === 'proposed' && p.bonus) },
@@ -743,15 +759,25 @@ function ProposalsPanel({
           <GroupTitle count={week.counter.kept} hint={t('week.keptEmpty')}>
             {t('week.keptToPlace')}
           </GroupTitle>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-mr-1 text-primary"
-            onClick={() => setAdding((a) => !a)}
-          >
-            <Plus />
-            {t('week.addRecipe')}
-          </Button>
+          <span className="-mr-1 flex items-center">
+            {kept.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-primary"
+                title={t('week.placeHint')}
+                disabled={placing || !hasFreeSlot}
+                onClick={onPlace}
+              >
+                <WandSparkles />
+                {t('week.place')}
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" className="text-primary" onClick={() => setAdding((a) => !a)}>
+              <Plus />
+              {t('week.addRecipe')}
+            </Button>
+          </span>
         </div>
         {adding && (
           <AddRecipe

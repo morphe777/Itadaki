@@ -25,7 +25,9 @@ async function login(page: Page) {
   await expect(page.getByRole('link', { name: 'Administration' })).toBeVisible();
 }
 
-test('plan a week: typical week, engine, keep, place by drag and drop, shopping list', async ({ page }) => {
+test('plan a week: typical week, engine, keep, place by drag and drop and with « Place », shopping list', async ({
+  page,
+}) => {
   await login(page);
 
   // Administration: two people, only three dinners covered.
@@ -92,6 +94,10 @@ test('plan a week: typical week, engine, keep, place by drag and drop, shopping 
   await page.getByRole('button', { name: /Créer la recette « Gratin inventé e2e »/ }).click();
   await expect(page.getByText('« Gratin inventé e2e » ajouté aux plats sélectionnés')).toBeVisible();
   await expect(page.getByTestId('proposal').filter({ hasText: 'Gratin inventé e2e' })).toBeVisible();
+
+  // R-PLACE-01: « Place » puts the selected dishes on the free meals.
+  await page.getByRole('button', { name: 'Placer', exact: true }).click();
+  await expect(page.getByTestId('counter')).toHaveText('3 / 3 repas placés');
 
   // Shopping list: computed for 2 guests from a 4-servings recipe, plus a notepad line.
   await page.getByRole('link', { name: 'Courses' }).click();

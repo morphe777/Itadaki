@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - Engine progress while it runs: current step, turn, elapsed time.
 - Night theme; the theme follows the device (auto) or is set to day or night.
 - Log line for each call to an AI provider (duration, tokens).
+- « Place » button: puts the selected dishes on the free meals, on the meal planned by the AI first, else on the first free meal.
 
 ### Changed
 - Web searches and search providers are queried at the same time.
@@ -18,6 +19,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - The key of a provider just added can be pasted at once.
 
 ### Fixed
+- Current and coming weeks follow the typical week of Administration (covered meals, fixed meals), except the meals changed by hand in the week; before, a change only reached new weeks.
 - Times sent by the API carry their time zone (the engine timer started at « 60 min »).
 - Vertical scrollbar in the top menu.
 

@@ -28,6 +28,8 @@ class MenuItemOut(BaseModel):
     component_ids: list[int]  # kind = plate: protein, starch, vegetable, optional sauce
     new_recipe: RecipeOut | None  # kind = new
     reason: str
+    # R-PLACE-01: the meal planned for this dish (slots[].position of the context); None for bonus dishes.
+    slot: int | None = Field(default=None, description="slots[].position of the meal planned for this dish")
 
 
 class MenuOut(BaseModel):

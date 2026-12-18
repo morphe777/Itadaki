@@ -151,8 +151,10 @@ def get_config(db: Session = DB) -> AppConfig:
 
 
 @router.put("/config")
-def put_config(body: AppConfig, db: Session = DB) -> AppConfig:
-    return services.save_config(db, body)
+def put_config(body: AppConfig, request: Request, db: Session = DB) -> AppConfig:
+    cfg = services.save_config(db, body)
+    services.follow_typical_week(db, cfg, today_paris(_now(request)))  # R-WEEK-06
+    return cfg
 
 
 @router.get("/secrets")
@@ -476,6 +478,15 @@ def patch_slot(week_id: int, slot_id: int, body: SlotPatch, db: Session = DB) ->
     services.update_slot(db, week, slot_id, body.model_dump(exclude_unset=True))
     db.flush()
     return services.week_dict(db, week)
+
+
+@router.post("/weeks/{week_id}/place")
+def place_dishes(week_id: int, db: Session = DB) -> dict[str, Any]:
+    """R-PLACE-01: place the selected dishes on the free meals (the meal planned by the engine first)."""
+    week = services.load_week(db, week_id)
+    placed = services.place_selected(week)
+    db.flush()
+    return {**services.week_dict(db, week), "placed_now": placed}
 
 
 class ProposalIn(BaseModel):

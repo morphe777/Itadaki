@@ -19,7 +19,9 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "- Jamais un ingrédient exclu, jamais un équipement absent, pas de doublon dans la semaine, "
         "rien qui figure déjà dans already_planned.\n"
         "- Plats simples, variés, équilibrés, de saison. Tiens compte de chaque remarque.\n"
-        "- reason : une phrase courte, en français, qui dit pourquoi ce plat."
+        "- reason : une phrase courte, en français, qui dit pourquoi ce plat.\n"
+        "- slot : la position (slots[].position) du créneau où tu prévois ce plat, un plat par créneau ; "
+        "null pour les plats de réserve."
     ),
     "nutritionist": (
         "Tu es nutritionniste. Analyse le menu de la semaine (menu) pour la famille décrite dans le contexte : "

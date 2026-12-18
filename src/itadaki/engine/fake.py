@@ -52,12 +52,15 @@ class FakeLLM:
         planned = {str(x).lower() for x in payload.get("already_planned", [])}
         known = [c for c in payload.get("candidates", []) if c["name"].lower() not in planned]
         items: list[MenuItemOut] = []
+        positions = [int(s["position"]) for s in payload.get("slots", [])]
         for c in known[: count - new_count]:
             items.append(MenuItemOut(kind="known", recipe_id=c["id"], component_ids=[], new_recipe=None, reason="ok"))
         while len(items) < count:
             self.new_counter += 1
             recipe = self._recipe(f"Donburi test {self.new_counter}")
             items.append(MenuItemOut(kind="new", recipe_id=None, component_ids=[], new_recipe=recipe, reason="ok"))
+        for item, position in zip(items, positions, strict=False):
+            item.slot = position  # R-PLACE-01: planned in time order
         bonus = [
             MenuItemOut(kind="known", recipe_id=c["id"], component_ids=[], new_recipe=None, reason="bonus")
             for c in known[count - new_count :][: int(payload.get("bonus_count", 0))]

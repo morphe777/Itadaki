@@ -180,6 +180,8 @@ class Slot(Base):
     fixed_recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
     proposal_id: Mapped[int | None] = mapped_column(ForeignKey("proposals.id", ondelete="SET NULL"), nullable=True)
     off_track: Mapped[str] = mapped_column(String(200), default="")  # meal outside tracking, free text
+    # R-WEEK-06: covered or fixed meal changed by hand in the week; until then the slot follows the typical week.
+    by_hand: Mapped[bool] = mapped_column(default=False)
     week: Mapped[Week] = relationship(back_populates="slots")
 
 
@@ -195,6 +197,8 @@ class Proposal(Base):
     source: Mapped[str] = mapped_column(String(12))  # known | plate | new | manual
     bonus: Mapped[bool] = mapped_column(default=False)
     status: Mapped[str] = mapped_column(String(10), default="proposed")  # proposed | kept | rejected
+    # R-PLACE-01: position of the slot the engine planned this dish for; None when it planned none.
+    planned_position: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     reason: Mapped[str] = mapped_column(Text, default="")
     # R-PROP-01: a discovery (source "new") is a draft recipe until kept; only then does it enter the base.
     draft: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)

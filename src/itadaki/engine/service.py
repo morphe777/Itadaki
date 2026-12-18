@@ -161,6 +161,7 @@ def build_input(
         "city": cfg.city,
         "slots": [
             {
+                "position": s.position,
                 "day": f"{days[s.day.weekday()]} {s.day.isoformat()}",
                 "meal": s.meal,
                 "guests": slot_guests(cfg, s.day, s.meal, s.guests),

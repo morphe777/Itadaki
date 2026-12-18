@@ -140,7 +140,7 @@
   "admin.weekStartDay": "Début de semaine",
   "admin.weekStartMeal": "Premier repas",
   "admin.typicalWeek": "Semaine type",
-  "admin.typicalWeekHelp": "Créneaux couverts par défaut et repas fixes. Une nouvelle semaine est pré-remplie avec ces valeurs.",
+  "admin.typicalWeekHelp": "Créneaux couverts par défaut et repas fixes. La semaine en cours et les suivantes suivent ces valeurs, sauf les repas que tu as modifiés à la main dans la semaine.",
   "admin.fixedMeal": "Repas fixe",
   "admin.people": "Convives",
   "admin.peopleHelp": "Chaque personne, ce qu'elle n'aime pas, et ses repas à la maison. Le nombre de convives par défaut d'un créneau = les personnes présentes.",
@@ -181,7 +181,7 @@
   "prompt.red_team": "Red team",
   "prompt.idea_to_recipe": "Idée → recette",
   "week.loadTypical": "Charger la semaine type",
-  "week.confirmTypical": "Recharger la semaine type ? Les créneaux couverts, convives et repas fixes reprennent leurs valeurs par défaut. Les plats placés sur un créneau qui reste libre restent en place.",
+  "week.confirmTypical": "Recharger la semaine type ? Tous les créneaux reprennent les valeurs de l'Administration (couverts, convives, repas fixes), même ceux modifiés à la main. Les plats placés sur un créneau qui reste libre restent en place.",
   "admin.slotCount": "Repas par semaine",
   "admin.slotCountHelp": "Nombre de repas consécutifs à partir du premier repas (14 au plus). Une semaine existante prend le nouveau nombre avec « Charger la semaine type ».",
   "admin.searxngUrl": "Adresse de SearXNG",
@@ -310,5 +310,8 @@
   "nav.theme": "Thème : {current}. Cliquer pour {next}.",
   "theme.auto": "automatique (comme l'appareil)",
   "theme.light": "jour",
-  "theme.dark": "nuit"
+  "theme.dark": "nuit",
+  "week.place": "Placer",
+  "week.placeHint": "Place les plats sélectionnés sur les repas libres : d'abord sur le repas prévu par l'IA, sinon sur le premier repas libre.",
+  "week.placedNow": "{n} plat(s) placé(s)"
 }
