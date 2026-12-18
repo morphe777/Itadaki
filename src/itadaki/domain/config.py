@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from itadaki.domain import equipment
+
 Meal = Literal["lunch", "dinner"]
 DAY_KEYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 MEALS: tuple[Meal, Meal] = ("lunch", "dinner")
@@ -185,6 +187,11 @@ class AppConfig(BaseModel):
         return [p.secret_name() for p in self.ai_providers] + [
             s.secret_name() for s in self.search_providers if s.needs_key()
         ]
+
+    @field_validator("equipment")
+    @classmethod
+    def _equipment_list(cls, v: list[str]) -> list[str]:
+        return equipment.unique(v)  # R-EQUIP-02
 
     @field_validator("typical_week")
     @classmethod

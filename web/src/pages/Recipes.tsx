@@ -1,14 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { EquipmentPicker } from '@/components/Equipment';
 import { type PhotoChange, PhotoPicker, savePhoto, Thumb } from '@/components/RecipePhoto';
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
-import { Field, Input, Select, Textarea } from '@/components/ui/input';
+import { Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Component, type Idea, type Recipe } from '@/lib/api';
+import { useConfig } from '@/lib/hooks';
 import { useRowKeys } from '@/lib/rowKeys';
 import { cn, formatDate, formatQty } from '@/lib/utils';
 
@@ -170,7 +172,8 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
   const [servings, setServings] = useState(recipe?.base_servings ?? 4);
   const [status, setStatus] = useState<Recipe['status']>(recipe?.status ?? 'to_test');
   const [tags, setTags] = useState(recipe?.tags.join(', ') ?? '');
-  const [equipment, setEquipment] = useState(recipe?.equipment.join(', ') ?? '');
+  const [equipment, setEquipment] = useState(recipe?.equipment ?? []);
+  const catalog = useConfig().data?.equipment ?? [];
   const [ingredients, setIngredients] = useState(
     (recipe?.ingredients ?? []).map((i) => ({ ...i, q: formatQty(i.quantity) })),
   );
@@ -191,7 +194,7 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
         base_servings: servings,
         status,
         tags: splitList(tags),
-        equipment: splitList(equipment),
+        equipment,
         ingredients: ingredients
           .filter((i) => i.name.trim())
           .map((i) => ({
@@ -258,9 +261,9 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
           <Field label={t('recipes.tagsHelp')}>
             <Input value={tags} onChange={(e) => setTags(e.target.value)} />
           </Field>
-          <Field label={t('recipes.equipmentHelp')}>
-            <Input value={equipment} onChange={(e) => setEquipment(e.target.value)} />
-          </Field>
+          <GroupField label={t('recipes.equipment')} className="sm:col-span-2">
+            <EquipmentPicker catalog={catalog} value={equipment} onChange={setEquipment} />
+          </GroupField>
         </div>
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-medium text-muted">{t('recipes.ingredients')}</legend>
@@ -505,7 +508,8 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
   const [category, setCategory] = useState<Component['category']>(component?.category ?? 'protein');
   const [preparation, setPreparation] = useState(component?.preparation ?? '');
   const [tags, setTags] = useState(component?.tags.join(', ') ?? '');
-  const [equipment, setEquipment] = useState(component?.equipment.join(', ') ?? '');
+  const [equipment, setEquipment] = useState(component?.equipment ?? []);
+  const catalog = useConfig().data?.equipment ?? [];
   const [ingredients, setIngredients] = useState(
     (component?.ingredients ?? []).map((i) => ({ ...i, q: formatQty(i.quantity_per_person) })),
   );
@@ -517,7 +521,7 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
         category,
         preparation,
         tags: splitList(tags),
-        equipment: splitList(equipment),
+        equipment,
         ingredients: ingredients
           .filter((i) => i.name.trim())
           .map((i) => ({
@@ -561,9 +565,9 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
           <Field label={t('recipes.tagsHelp')}>
             <Input value={tags} onChange={(e) => setTags(e.target.value)} />
           </Field>
-          <Field label={t('recipes.equipmentHelp')}>
-            <Input value={equipment} onChange={(e) => setEquipment(e.target.value)} />
-          </Field>
+          <GroupField label={t('recipes.equipment')} className="sm:col-span-2">
+            <EquipmentPicker catalog={catalog} value={equipment} onChange={setEquipment} />
+          </GroupField>
         </div>
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-medium text-muted">

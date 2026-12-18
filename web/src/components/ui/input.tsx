@@ -4,6 +4,7 @@ import {
   type InputHTMLAttributes,
   isValidElement,
   type ReactElement,
+  type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
   useId,
@@ -114,5 +115,29 @@ export function Field({
         ? cloneElement(children, { id, 'aria-describedby': hint ? hintId : undefined })
         : children}
     </div>
+  );
+}
+
+/** A title for a group of controls (chips, several buttons), with an optional « i » hint. */
+export function GroupField({
+  label,
+  hint,
+  children,
+  className,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  const id = useId();
+  return (
+    <fieldset className={cn('flex min-w-0 flex-col gap-1.5', className)}>
+      <legend className="mb-1 flex items-center gap-1 text-sm font-medium text-muted">
+        {label}
+        {hint && <InfoHint id={`${id}-hint`} label={label} hint={hint} />}
+      </legend>
+      {children}
+    </fieldset>
   );
 }

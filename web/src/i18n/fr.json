@@ -109,7 +109,6 @@
   "recipes.servings": "Personnes",
   "recipes.updated": "Modifiée",
   "recipes.tagsHelp": "Tags (séparés par des virgules)",
-  "recipes.equipmentHelp": "Équipements (séparés par des virgules)",
   "recipes.ingredients": "Ingrédients (quantités pour le nombre de personnes)",
   "recipes.ingredient": "Ingrédient",
   "recipes.addIngredient": "Ajouter un ingrédient",
@@ -150,7 +149,7 @@
   "admin.confirmDeletePerson": "Supprimer « {name} » des convives ?",
   "admin.constraints": "Cuisine et contraintes",
   "admin.constraintsHelp": "Passées au moteur de menus, sans suivi.",
-  "admin.equipment": "Équipements disponibles (virgules)",
+  "admin.equipment": "Équipements de la cuisine",
   "admin.allergies": "Allergies (virgules)",
   "admin.diet": "Régime",
   "admin.budget": "Budget cible par semaine (€)",
@@ -263,7 +262,7 @@
   "hint.newPerWeek": "Nombre de recettes nouvelles (découverte) que le moteur propose chaque semaine. Défaut : 2.",
   "hint.bonus": "Recettes en plus des repas à trouver, pour avoir du choix. Défaut : 5.",
   "hint.iterations": "Nombre de fois où le moteur peut corriger un menu refusé par le contrôle (équipement, allergies, doublons). Plus = mieux, mais plus lent et plus cher. Défaut : 3.",
-  "hint.equipment": "Appareils de la cuisine, séparés par des virgules (ex. : four, wok). Une recette qui demande autre chose est écartée. Vide = pas de contrôle.",
+  "hint.equipment": "La liste des équipements de ta cuisine. Dans une recette, tu coches ceux qu'elle demande. Une recette qui demande un équipement absent de la liste est écartée. Liste vide = pas de contrôle.",
   "hint.allergies": "Ingrédients interdits pour tout le monde, séparés par des virgules. Jamais proposés.",
   "hint.diet": "Régime du foyer en texte libre (ex. : peu de viande rouge), transmis à l'IA.",
   "hint.budget": "Budget visé pour les courses de la semaine, transmis à l'IA comme indication. Vide = sans budget.",
@@ -313,5 +312,11 @@
   "theme.dark": "nuit",
   "week.place": "Placer",
   "week.placeHint": "Place les plats sélectionnés sur les repas libres : d'abord sur le repas prévu par l'IA, sinon sur le premier repas libre.",
-  "week.placedNow": "{n} plat(s) placé(s)"
+  "week.placedNow": "{n} plat(s) placé(s)",
+  "equipment.new": "Nouvel équipement (ex. : Four)",
+  "equipment.duplicate": "« {name} » est déjà dans la liste.",
+  "equipment.remove": "Retirer « {name} »",
+  "equipment.emptyList": "Aucun équipement dans la liste. Ajoute-les dans l'",
+  "equipment.missing": "Absent de la liste de l'Administration : clique pour le retirer de la recette.",
+  "recipes.equipment": "Équipements"
 }

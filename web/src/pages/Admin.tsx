@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronRight, Copy, Globe, Loader2, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
+import { EquipmentListEditor } from '@/components/Equipment';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState } from '@/components/ui/card';
-import { Checkbox, compactField, Field, Input, Select, Textarea } from '@/components/ui/input';
+import { Checkbox, compactField, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
 import { errorText, useLang, useT } from '@/i18n';
@@ -368,13 +369,10 @@ function Constraints({ draft, set }: SectionProps) {
   const num = (v: string) => (v.trim() === '' ? null : Number(v));
   return (
     <Section id="constraints" title={t('admin.constraints')} help={t('admin.constraintsHelp')}>
+      <GroupField label={t('admin.equipment')} hint={t('hint.equipment')}>
+        <EquipmentListEditor items={draft.equipment} onChange={(equipment) => set({ equipment })} />
+      </GroupField>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={t('admin.equipment')} hint={t('hint.equipment')}>
-          <Input
-            defaultValue={csv(draft.equipment)}
-            onBlur={(e) => set({ equipment: fromCsv(e.target.value) })}
-          />
-        </Field>
         <Field label={t('admin.allergies')} hint={t('hint.allergies')}>
           <Input
             defaultValue={csv(draft.allergies)}

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from itadaki import photos
-from itadaki.domain import shopping
+from itadaki.domain import equipment, shopping
 from itadaki.domain.config import AppConfig, Secrets, secret_hint
 from itadaki.domain.week import (
     SlotState,
@@ -55,6 +55,11 @@ def get_config(db: Session) -> AppConfig:
 
 def save_config(db: Session, cfg: AppConfig) -> AppConfig:
     db.merge(Setting(key=CONFIG_KEY, value=cfg.model_dump(mode="json")))
+    # R-EQUIP-01: recipes and components follow the spelling of the equipment list.
+    for item in [*db.scalars(select(Recipe)), *db.scalars(select(Component))]:
+        spelled = equipment.spell(item.equipment, cfg.equipment)
+        if spelled != item.equipment:
+            item.equipment = spelled
     # R-SEC-01: a removed provider takes its key with it.
     secrets = get_secrets(db)
     kept = {k: v for k, v in secrets.keys.items() if k in cfg.secret_names()}
@@ -117,10 +122,13 @@ def recipe_dict(r: Recipe) -> dict[str, Any]:
     }
 
 
-def apply_recipe(r: Recipe, data: dict[str, Any]) -> Recipe:
-    for key in ("name", "base_servings", "steps", "tags", "equipment", "status", "notes", "source_url"):
+def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
+    """catalog: the equipment list of Administration (R-EQUIP-01)."""
+    for key in ("name", "base_servings", "steps", "tags", "status", "notes", "source_url"):
         if key in data and data[key] is not None:
             setattr(r, key, data[key])
+    if data.get("equipment") is not None:
+        r.equipment = equipment.spell(data["equipment"], catalog)
     if r.status not in RECIPE_STATUSES:
         raise HTTPException(422, "unknown recipe status")
     if "ingredients" in data and data["ingredients"] is not None:
@@ -150,7 +158,7 @@ def search_recipes(db: Session, query: str = "", status: str = "", tag: str = ""
 
 def new_recipe_from_ai(db: Session, out: RecipeOut, note: str) -> Recipe:
     r = Recipe(origin="ai", status="to_test", notes=note)
-    apply_recipe(r, out.model_dump())
+    apply_recipe(r, out.model_dump(), get_config(db).equipment)
     db.add(r)
     db.flush()
     return r
@@ -173,10 +181,13 @@ def component_dict(c: Component) -> dict[str, Any]:
     }
 
 
-def apply_component(c: Component, data: dict[str, Any]) -> Component:
-    for key in ("name", "category", "preparation", "tags", "equipment"):
+def apply_component(c: Component, data: dict[str, Any], catalog: list[str]) -> Component:
+    """catalog: the equipment list of Administration (R-EQUIP-01)."""
+    for key in ("name", "category", "preparation", "tags"):
         if key in data and data[key] is not None:
             setattr(c, key, data[key])
+    if data.get("equipment") is not None:
+        c.equipment = equipment.spell(data["equipment"], catalog)
     if c.category not in COMPONENT_CATEGORIES:
         raise HTTPException(422, "unknown component category")
     if "ingredients" in data and data["ingredients"] is not None:
@@ -563,7 +574,7 @@ def import_dataset(db: Session, data: dict[str, Any]) -> dict[str, int]:
     for rec in data.get("recipes", []):
         if shopping.normalize_name(rec["name"]) in names:
             continue
-        r = apply_recipe(Recipe(origin="import"), rec)
+        r = apply_recipe(Recipe(origin="import"), rec, get_config(db).equipment)
         db.add(r)
         names.add(shopping.normalize_name(r.name))
         counts["recipes"] += 1
@@ -571,7 +582,7 @@ def import_dataset(db: Session, data: dict[str, Any]) -> dict[str, int]:
     for comp in data.get("components", []):
         if shopping.normalize_name(comp["name"]) in comp_names:
             continue
-        db.add(apply_component(Component(), comp))
+        db.add(apply_component(Component(), comp, get_config(db).equipment))
         comp_names.add(shopping.normalize_name(comp["name"]))
         counts["components"] += 1
     idea_names = {shopping.normalize_name(n) for n in db.scalars(select(Idea.name))}

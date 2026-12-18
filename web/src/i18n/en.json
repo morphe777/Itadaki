@@ -109,7 +109,6 @@
   "recipes.servings": "Servings",
   "recipes.updated": "Updated",
   "recipes.tagsHelp": "Tags (comma separated)",
-  "recipes.equipmentHelp": "Equipment (comma separated)",
   "recipes.ingredients": "Ingredients (quantities for the servings)",
   "recipes.ingredient": "Ingredient",
   "recipes.addIngredient": "Add an ingredient",
@@ -150,7 +149,7 @@
   "admin.confirmDeletePerson": "Remove “{name}” from the guests?",
   "admin.constraints": "Kitchen and constraints",
   "admin.constraintsHelp": "Given to the menu engine, not tracked.",
-  "admin.equipment": "Available equipment (commas)",
+  "admin.equipment": "Kitchen equipment",
   "admin.allergies": "Allergies (commas)",
   "admin.diet": "Diet",
   "admin.budget": "Target budget per week (€)",
@@ -263,7 +262,7 @@
   "hint.newPerWeek": "Number of new recipes the engine proposes each week. Default: 2.",
   "hint.bonus": "Recipes on top of the meals to find, for more choice. Default: 5.",
   "hint.iterations": "How many times the engine may fix a menu rejected by the check (equipment, allergies, duplicates). More = better but slower and costlier. Default: 3.",
-  "hint.equipment": "Kitchen appliances, comma separated (e.g. oven, wok). A recipe needing anything else is set aside. Empty = no check.",
+  "hint.equipment": "The equipment of your kitchen. In a recipe, you tick what it needs. A recipe needing equipment missing from the list is set aside. Empty list = no check.",
   "hint.allergies": "Ingredients forbidden for everybody, comma separated. Never proposed.",
   "hint.diet": "Household diet as free text (e.g. little red meat), given to the AI.",
   "hint.budget": "Target budget for the week's shopping, given to the AI as a hint. Empty = no budget.",
@@ -313,5 +312,11 @@
   "theme.dark": "night",
   "week.place": "Place",
   "week.placeHint": "Puts the selected dishes on the free meals: the meal planned by the AI first, else the first free meal.",
-  "week.placedNow": "{n} dish(es) placed"
+  "week.placedNow": "{n} dish(es) placed",
+  "equipment.new": "New equipment (e.g. Oven)",
+  "equipment.duplicate": "“{name}” is already in the list.",
+  "equipment.remove": "Remove “{name}”",
+  "equipment.emptyList": "No equipment in the list. Add it in ",
+  "equipment.missing": "Not in the Administration list: click to remove it from the recipe.",
+  "recipes.equipment": "Equipment"
 }

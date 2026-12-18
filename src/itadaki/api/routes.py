@@ -214,7 +214,7 @@ def list_recipes(q: str = "", status: str = "", tag: str = "", db: Session = DB)
 
 @router.post("/recipes")
 def create_recipe(body: RecipeIn, db: Session = DB) -> dict[str, Any]:
-    r = services.apply_recipe(Recipe(origin="manual"), body.model_dump())
+    r = services.apply_recipe(Recipe(origin="manual"), body.model_dump(), services.get_config(db).equipment)
     db.add(r)
     db.flush()
     return services.recipe_dict(r)
@@ -234,7 +234,7 @@ def get_recipe(recipe_id: int, db: Session = DB) -> dict[str, Any]:
 
 @router.put("/recipes/{recipe_id}")
 def put_recipe(recipe_id: int, body: RecipeIn, db: Session = DB) -> dict[str, Any]:
-    r = services.apply_recipe(_recipe(db, recipe_id), body.model_dump())
+    r = services.apply_recipe(_recipe(db, recipe_id), body.model_dump(), services.get_config(db).equipment)
     db.flush()
     return services.recipe_dict(r)
 
@@ -331,7 +331,7 @@ def list_components(db: Session = DB) -> list[dict[str, Any]]:
 
 @router.post("/components")
 def create_component(body: ComponentIn, db: Session = DB) -> dict[str, Any]:
-    c = services.apply_component(Component(), body.model_dump())
+    c = services.apply_component(Component(), body.model_dump(), services.get_config(db).equipment)
     db.add(c)
     db.flush()
     return services.component_dict(c)
@@ -342,7 +342,7 @@ def put_component(component_id: int, body: ComponentIn, db: Session = DB) -> dic
     c = db.get(Component, component_id)
     if c is None:
         raise services.not_found("component")
-    services.apply_component(c, body.model_dump())
+    services.apply_component(c, body.model_dump(), services.get_config(db).equipment)
     db.flush()
     return services.component_dict(c)
 

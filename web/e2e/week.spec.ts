@@ -134,3 +134,30 @@ test('recipes: a photo added in the recipe form shows in the list', async ({ pag
   const row = page.getByRole('row', { name: /Tarte photo e2e/ });
   await expect(row.locator('img[src^="/api/photos/"]')).toBeVisible();
 });
+
+test('equipment: managed in Administration, ticked in a recipe', async ({ page }) => {
+  await login(page);
+  await page.getByRole('link', { name: 'Administration' }).click();
+  const field = page.getByRole('textbox', { name: /Nouvel équipement/ });
+  for (const name of ['Four', 'Wok']) {
+    await field.fill(name);
+    await field.press('Enter');
+  }
+  await field.fill('four');
+  await field.press('Enter');
+  await expect(page.getByText('« four » est déjà dans la liste.')).toBeVisible();
+  await page.getByTestId('save-config').click();
+  await expect(page.getByText('Enregistré.')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Recettes', exact: true }).click();
+  await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Nom').first().fill('Wok e2e');
+  await dialog.getByRole('button', { name: 'Wok', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.getByRole('button', { name: 'Wok e2e' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Wok', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
