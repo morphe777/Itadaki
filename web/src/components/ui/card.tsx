@@ -2,7 +2,36 @@ import type { HTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-md border border-border bg-surface p-4', className)} {...props} />;
+  return (
+    <div className={cn('rounded-lg border border-border bg-surface p-5 shadow-sm', className)} {...props} />
+  );
+}
+
+/** Small uppercase title of a group (« À garder ou rejeter »), with an optional count. */
+export function GroupTitle({
+  children,
+  count,
+  className,
+}: {
+  children: React.ReactNode;
+  count?: number;
+  className?: string;
+}) {
+  return (
+    <h3
+      className={cn(
+        'flex items-center gap-2 text-2xs font-semibold tracking-[0.08em] text-muted uppercase',
+        className,
+      )}
+    >
+      {children}
+      {count !== undefined && (
+        <span className="rounded-full bg-surface-sunken px-1.5 text-2xs tabular tracking-normal text-muted">
+          {count}
+        </span>
+      )}
+    </h3>
+  );
 }
 
 export function Badge({
@@ -11,19 +40,38 @@ export function Badge({
   ...props
 }: HTMLAttributes<HTMLSpanElement> & { tone?: 'neutral' | 'primary' | 'success' | 'danger' }) {
   const tones = {
-    neutral: 'bg-background text-muted border border-border',
-    primary: 'bg-primary-soft text-primary',
-    success: 'bg-success-soft text-success',
-    danger: 'bg-danger-soft text-danger',
+    neutral: 'bg-surface-sunken text-muted border-border',
+    primary: 'bg-primary-soft text-primary border-primary-border',
+    success: 'bg-success-soft text-success border-success-border',
+    danger: 'bg-danger-soft text-danger border-danger-border',
   };
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded px-2 py-0.5 text-xs font-medium',
+        'inline-flex h-5 items-center gap-1 rounded-sm border px-1.5 text-2xs font-semibold whitespace-nowrap pointer-coarse:h-6 pointer-coarse:text-xs',
         tones[tone],
         className,
       )}
       {...props}
     />
+  );
+}
+
+/** One pattern for every empty state: icon, one sentence, at most one action. */
+export function EmptyState({
+  icon,
+  children,
+  action,
+}: {
+  icon?: React.ReactNode;
+  children: React.ReactNode;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-2 py-8 text-center text-sm text-muted">
+      {icon && <span className="text-subtle [&_svg]:size-6">{icon}</span>}
+      <p className="max-w-sm">{children}</p>
+      {action}
+    </div>
   );
 }

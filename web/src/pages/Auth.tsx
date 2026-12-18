@@ -39,12 +39,14 @@ export function AuthPage({ hasPassword }: { hasPassword: boolean }) {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <main className="flex flex-1 items-center justify-center p-4">
-        <Card className="w-full max-w-sm">
+      <main className="grid flex-1 place-items-center bg-[radial-gradient(60%_50%_at_50%_0%,#fde7c7_0%,transparent_70%)] px-4 py-10">
+        <Card className="w-full max-w-[380px] rounded-xl bg-surface-raised p-8 shadow-lg">
           <form onSubmit={submit} className="flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <img src="/icon.svg" alt="" className="size-12" />
-              <h1 className="text-xl font-semibold">{hasPassword ? t('auth.login') : t('auth.create')}</h1>
+            <div className="mb-2 flex flex-col items-center text-center">
+              <img src="/icon.svg" alt="" className="size-14 rounded-2xl shadow-md" />
+              <p className="mt-4 text-2xl font-bold tracking-[-0.02em]">Itadaki</p>
+              <p className="mt-1 text-sm text-muted">{t('auth.tagline')}</p>
+              <h1 className="sr-only">{hasPassword ? t('auth.login') : t('auth.create')}</h1>
             </div>
             {!hasPassword && (
               <>
@@ -80,7 +82,7 @@ export function AuthPage({ hasPassword }: { hasPassword: boolean }) {
                 {error}
               </p>
             )}
-            <Button type="submit" variant="primary" disabled={busy}>
+            <Button type="submit" variant="primary" className="w-full" disabled={busy}>
               {hasPassword ? t('auth.submitLogin') : t('auth.submitCreate')}
             </Button>
           </form>

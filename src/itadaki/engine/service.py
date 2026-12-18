@@ -8,16 +8,18 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
+import httpx
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from itadaki.config import Settings
 from itadaki.domain.checker import CheckContext
-from itadaki.domain.config import AppConfig, Secrets
+from itadaki.domain.config import AiProvider, AppConfig, Secrets
+from itadaki.domain.week import slot_guests
 from itadaki.engine import websearch
 from itadaki.engine.graph import EngineInput, run_engine
-from itadaki.engine.llm import LLM, ClaudeLLM
+from itadaki.engine.llm import LLM, ClaudeLLM, OpenAICompatibleLLM
 from itadaki.engine.prompts import prompt
 from itadaki.engine.schemas import RecipeOut
 from itadaki.models import Component, EngineRun, Idea, Recipe, Week
@@ -32,21 +34,68 @@ DAY_NAMES = {
 
 
 def make_llm(settings: Settings, cfg: AppConfig, secrets: Secrets) -> LLM:
+    """R-AI-02: the model chosen in Administration, with its provider's key."""
     if settings.fake_llm:
         from itadaki.engine.fake import FakeLLM
 
         return FakeLLM()
-    if not secrets.anthropic_api_key:
-        raise HTTPException(409, "Claude API key missing: set it in Administration")
-    return ClaudeLLM(cfg.llm_model, secrets.anthropic_api_key)
+    provider = cfg.ai_provider()
+    if provider is None or not cfg.ai_model.model:
+        raise HTTPException(409, "AI model not chosen: set it in Administration")
+    key = secrets.get(provider.secret_name())
+    if not key:
+        raise HTTPException(409, "AI provider key missing: set it in Administration")
+    if provider.kind == "anthropic":
+        return ClaudeLLM(cfg.ai_model.model, key)
+    return OpenAICompatibleLLM(provider.url(), key, cfg.ai_model.model)
 
 
 def make_search(cfg: AppConfig, secrets: Secrets) -> Callable[[str], list[websearch.WebResult]] | None:
-    if cfg.web_search == "tavily" and secrets.tavily_api_key:
-        return partial(websearch.tavily, secrets.tavily_api_key)
-    if cfg.web_search == "searxng" and cfg.searxng_url:
-        return partial(websearch.searxng, cfg.searxng_url)
-    return None
+    """R-SEARCH-01: every enabled search provider (with its key when it needs one), merged."""
+    searches: list[Callable[[str], list[websearch.WebResult]]] = []
+    for s in cfg.search_providers:
+        key = secrets.get(s.secret_name())
+        if not s.enabled or (s.needs_key() and not key):
+            continue
+        if s.kind == "tavily":
+            searches.append(partial(websearch.tavily, key))
+        elif s.kind == "brave":
+            searches.append(partial(websearch.brave, key))
+        else:
+            searches.append(partial(websearch.searxng, s.url))
+    return websearch.combined(searches) if searches else None
+
+
+def uses_claude_web_search(cfg: AppConfig) -> bool:
+    """R-SEARCH-02: Claude's own web search works only with a Claude model."""
+    provider = cfg.ai_provider()
+    return cfg.claude_web_search and provider is not None and provider.kind == "anthropic"
+
+
+def list_models(provider: AiProvider, key: str) -> list[dict[str, str]]:
+    """R-AI-02: models offered by a provider, read from its API. Anthropic: Models API (SDK models.list);
+    OpenAI-compatible: GET <base>/models (data[].id); OpenRouter: only models with structured outputs."""
+    if not key:
+        raise HTTPException(409, "AI provider key missing: set it in Administration")
+    try:
+        if provider.kind == "anthropic":
+            import anthropic
+
+            client = anthropic.Anthropic(api_key=key, timeout=30)
+            return [{"id": m.id, "name": m.display_name} for m in client.models.list(limit=100)]
+        params = {"supported_parameters": "structured_outputs"} if provider.kind == "openrouter" else {}
+        r = httpx.get(f"{provider.url()}/models", headers={"Authorization": f"Bearer {key}"}, params=params, timeout=30)
+        r.raise_for_status()
+        items = r.json().get("data", [])
+        return sorted(
+            ({"id": str(m["id"]), "name": str(m.get("name") or m["id"])} for m in items if m.get("id")),
+            key=lambda m: m["name"].lower(),
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        log.warning("list_models_failed", extra={"provider": provider.id, "error": str(exc)})
+        raise HTTPException(502, f"provider unreachable: {exc}") from exc
 
 
 def build_input(
@@ -98,7 +147,7 @@ def build_input(
             {
                 "day": f"{days[s.day.weekday()]} {s.day.isoformat()}",
                 "meal": s.meal,
-                "guests": s.guests,
+                "guests": slot_guests(cfg, s.day, s.meal, s.guests),
                 "event": s.event,
             }
             for s in week.slots
@@ -138,7 +187,7 @@ def build_input(
         max_iterations=cfg.max_iterations,
         prompts=cfg.prompts,
         language=cfg.language,
-        web_search=cfg.web_search,
+        claude_web_search=uses_claude_web_search(cfg),
         search=make_search(cfg, secrets),
         queries=websearch.discovery_queries(cfg.language) if new_count else [],
     )

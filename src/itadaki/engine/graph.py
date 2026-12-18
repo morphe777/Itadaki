@@ -42,8 +42,8 @@ class EngineInput:
     max_iterations: int
     prompts: dict[str, str]
     language: str = "fr"
-    web_search: str = "none"  # claude | tavily | searxng | none
-    search: Callable[[str], list[WebResult]] | None = None
+    claude_web_search: bool = False  # R-SEARCH-02: Claude's own web search inside the generator call
+    search: Callable[[str], list[WebResult]] | None = None  # R-SEARCH-01: every enabled search provider
     queries: list[str] = field(default_factory=list)
 
 
@@ -108,7 +108,7 @@ def describe(menu: MenuOut, inp: EngineInput) -> list[dict[str, Any]]:
 def build_graph(inp: EngineInput, llm: LLM) -> Any:
     def collect(state: State) -> State:
         web: list[dict[str, str]] = []
-        if inp.search is not None and inp.web_search in ("tavily", "searxng"):
+        if inp.search is not None:
             for q in inp.queries:
                 try:
                     web += [{"title": r.title, "url": r.url, "snippet": r.snippet} for r in inp.search(q)]
@@ -129,7 +129,7 @@ def build_graph(inp: EngineInput, llm: LLM) -> Any:
             system=prompt(inp.prompts, "generator"),
             payload=payload,
             schema=MenuOut,
-            web_search=inp.web_search == "claude",
+            web_search=inp.claude_web_search,
         )
         return {"menu": menu.model_dump(), "iteration": state.get("iteration", 0) + 1}
 

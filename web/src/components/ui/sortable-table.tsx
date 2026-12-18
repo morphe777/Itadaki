@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronsUpDown, ChevronUp } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 
@@ -17,12 +18,14 @@ export function SortableTable<T>({
   rowKey,
   initialSort,
   onRowClick,
+  empty,
 }: {
   rows: T[];
   columns: Column<T>[];
   rowKey: (row: T) => string | number;
   initialSort?: string;
   onRowClick?: (row: T) => void;
+  empty?: React.ReactNode;
 }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({
     key: initialSort ?? columns[0].key,
@@ -43,45 +46,66 @@ export function SortableTable<T>({
     });
   }, [rows, columns, sort]);
   return (
-    <table className="w-full table-fixed border-collapse text-sm">
-      <thead>
-        <tr className="border-b border-border text-left">
-          {columns.map((c) => (
-            <th key={c.key} className={cn('px-2 py-2 font-medium', c.className)}>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 hover:text-primary"
-                onClick={() =>
-                  setSort((s) => ({ key: c.key, dir: s.key === c.key ? (s.dir === 1 ? -1 : 1) : 1 }))
-                }
-              >
-                {c.label}
-                <span aria-hidden="true" className="w-3 text-primary">
-                  {sort.key === c.key ? (sort.dir === 1 ? '▲' : '▼') : ''}
-                </span>
-              </button>
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {sorted.map((row) => (
-          <tr
-            key={rowKey(row)}
-            className={cn(
-              'border-b border-border/60',
-              onRowClick && 'cursor-pointer hover:bg-primary-soft/50',
-            )}
-            onClick={onRowClick ? () => onRowClick(row) : undefined}
-          >
-            {columns.map((c) => (
-              <td key={c.key} className={cn('px-2 py-2 align-top', c.className)}>
-                {c.render ? c.render(row) : c.value(row)}
-              </td>
-            ))}
+    <div className="overflow-x-auto rounded-lg border border-border bg-surface shadow-sm">
+      <table className="w-full table-fixed border-collapse text-sm">
+        <thead>
+          <tr className="bg-surface-sunken">
+            {columns.map((c) => {
+              const active = sort.key === c.key;
+              const Icon = active ? (sort.dir === 1 ? ChevronUp : ChevronDown) : ChevronsUpDown;
+              return (
+                <th
+                  key={c.key}
+                  aria-sort={active ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}
+                  className={cn(
+                    'h-9 border-b border-border px-3 text-left text-2xs font-semibold tracking-[0.06em] text-muted uppercase',
+                    c.className,
+                  )}
+                >
+                  {c.label && (
+                    <button
+                      type="button"
+                      className="group inline-flex items-center gap-1 rounded-sm uppercase hover:text-foreground"
+                      onClick={() =>
+                        setSort((s) => ({ key: c.key, dir: s.key === c.key ? (s.dir === 1 ? -1 : 1) : 1 }))
+                      }
+                    >
+                      {c.label}
+                      <Icon
+                        aria-hidden="true"
+                        className={cn('size-3', active ? 'text-primary' : 'opacity-0 group-hover:opacity-50')}
+                      />
+                    </button>
+                  )}
+                </th>
+              );
+            })}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {sorted.length === 0 && empty && (
+            <tr>
+              <td colSpan={columns.length}>{empty}</td>
+            </tr>
+          )}
+          {sorted.map((row) => (
+            <tr
+              key={rowKey(row)}
+              className={cn(
+                'group/row border-b border-border/70 transition-colors last:border-0',
+                onRowClick && 'cursor-pointer hover:bg-primary-softer',
+              )}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+            >
+              {columns.map((c) => (
+                <td key={c.key} className={cn('h-11 px-3 align-middle pointer-coarse:h-13', c.className)}>
+                  {c.render ? c.render(row) : c.value(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

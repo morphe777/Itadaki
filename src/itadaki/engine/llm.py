@@ -1,4 +1,5 @@
-"""LLM access. Cloud API only (no local model). Claude via the official Anthropic SDK; a fake for tests."""
+"""LLM access (R-AI-01). Claude via the official Anthropic SDK; OpenAI, OpenRouter and any OpenAI-compatible API
+via their Chat Completions endpoint (httpx); a fake for tests."""
 
 from __future__ import annotations
 
@@ -7,7 +8,8 @@ import logging
 import time
 from typing import Any, Protocol, TypeVar
 
-from pydantic import BaseModel
+import httpx
+from pydantic import BaseModel, ValidationError
 
 log = logging.getLogger("itadaki.llm")
 
@@ -15,6 +17,8 @@ T = TypeVar("T", bound=BaseModel)
 
 WEB_SEARCH_TOOL = {"type": "web_search_20260318", "name": "web_search", "max_uses": 5}
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# Models that accept the server-side refusal fallback (fallbacks="default"); others are called without it.
+FALLBACK_MODELS = ("claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5")
 
 
 class LLMError(RuntimeError):
@@ -37,7 +41,7 @@ class ClaudeLLM:
     def __init__(self, model: str, api_key: str, effort: str = "medium") -> None:
         import anthropic
 
-        self.client = anthropic.Anthropic(api_key=api_key)
+        self.client = anthropic.Anthropic(api_key=api_key, timeout=600)
         self.model = model
         self.effort = effort
 
@@ -50,6 +54,8 @@ class ClaudeLLM:
         usage_in = usage_out = 0
         for _ in range(4):  # server tools may pause a long turn: send it back to continue
             kwargs: dict[str, Any] = {"tools": tools} if tools else {}
+            if self.model in FALLBACK_MODELS:
+                kwargs |= {"betas": [FALLBACK_BETA], "fallbacks": "default"}
             response = self.client.beta.messages.parse(
                 model=self.model,
                 max_tokens=16000,
@@ -57,8 +63,6 @@ class ClaudeLLM:
                 messages=messages,  # type: ignore[arg-type]
                 output_format=schema,
                 output_config={"effort": self.effort},  # type: ignore[arg-type]
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
                 **kwargs,
             )
             usage_in += response.usage.input_tokens
@@ -84,3 +88,85 @@ class ClaudeLLM:
         if parsed is None:
             raise LLMError(f"{task}: no structured answer (stop_reason={response.stop_reason})")
         return parsed
+
+
+RETRY_PROMPT = "Réponse invalide pour le schéma JSON demandé. Réponds de nouveau, JSON seul. Erreur :"
+
+
+class OpenAICompatibleLLM:
+    """Chat Completions with a JSON schema response format (OpenAI, OpenRouter, or any compatible API).
+
+    Shape from the OpenAI API reference (Chat > create) and OpenRouter's structured outputs guide:
+    ``response_format = {"type": "json_schema", "json_schema": {"name", "schema", "strict"}}``. strict is off,
+    because Pydantic schemas are not all strict-mode compatible: the answer is validated here instead, with one
+    retry that shows the model its validation error."""
+
+    def __init__(self, base_url: str, api_key: str, model: str) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.model = model
+
+    def structured(
+        self, *, task: str, system: str, payload: dict[str, Any], schema: type[T], web_search: bool = False
+    ) -> T:
+        messages: list[dict[str, str]] = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": render_payload(payload)},
+        ]
+        started = time.monotonic()
+        usage_in = usage_out = 0
+        error = ""
+        for _ in range(2):
+            r = httpx.post(
+                f"{self.base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                json={
+                    "model": self.model,
+                    "messages": messages,
+                    "response_format": {
+                        "type": "json_schema",
+                        "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema(), "strict": False},
+                    },
+                },
+                timeout=600,
+            )
+            if r.status_code >= 400:
+                raise LLMError(f"{task}: HTTP {r.status_code} {r.text[:300]}")
+            data = r.json()
+            usage = data.get("usage") or {}
+            usage_in += int(usage.get("prompt_tokens") or 0)
+            usage_out += int(usage.get("completion_tokens") or 0)
+            message = (data.get("choices") or [{}])[0].get("message") or {}
+            if message.get("refusal"):
+                raise LLMError(f"{task}: request declined by the model")
+            content = message.get("content") or ""
+            try:
+                parsed = schema.model_validate_json(_json_part(content))
+            except ValidationError as exc:
+                error = str(exc)[:2000]
+                messages += [
+                    {"role": "assistant", "content": content},
+                    {
+                        "role": "user",
+                        "content": f"{RETRY_PROMPT}\n{error}",
+                    },
+                ]
+                continue
+            log.info(
+                "llm_call",
+                extra={
+                    "task": task,
+                    "model": self.model,
+                    "duration_ms": int((time.monotonic() - started) * 1000),
+                    "input_tokens": usage_in,
+                    "output_tokens": usage_out,
+                },
+            )
+            return parsed
+        raise LLMError(f"{task}: answer does not match the schema ({error[:300]})")
+
+
+def _json_part(content: str) -> str:
+    """Some models wrap the JSON in a Markdown code block: keep what is between the outer braces."""
+    start, end = content.find("{"), content.rfind("}")
+    return content[start : end + 1] if start != -1 and end > start else content

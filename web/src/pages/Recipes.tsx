@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { BookOpen, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Badge, Card } from '@/components/ui/card';
+import { Badge, EmptyState } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
@@ -23,23 +23,29 @@ export function RecipesPage() {
   const t = useT();
   const [tab, setTab] = useState<Tab>('recipes');
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap gap-1" role="tablist">
-        {(['recipes', 'ideas', 'components'] as const).map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={tab === k}
-            className={cn(
-              'rounded-md px-4 py-2 text-sm',
-              tab === k ? 'bg-primary text-primary-foreground' : 'hover:bg-primary-soft',
-            )}
-            onClick={() => setTab(k)}
-          >
-            {t(`recipes.tab.${k}`)}
-          </button>
-        ))}
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center gap-4">
+        <h1 className="text-xl font-semibold tracking-[-0.01em]">{t('nav.recipes')}</h1>
+        <div
+          className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-border bg-surface-sunken p-0.5 pointer-coarse:h-12"
+          role="tablist"
+        >
+          {(['recipes', 'ideas', 'components'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={tab === k}
+              className={cn(
+                'h-full rounded-md px-3 text-sm font-medium transition-colors pointer-coarse:px-4',
+                tab === k ? 'bg-surface text-foreground shadow-sm' : 'text-muted hover:text-foreground',
+              )}
+              onClick={() => setTab(k)}
+            >
+              {t(`recipes.tab.${k}`)}
+            </button>
+          ))}
+        </div>
       </div>
       {tab === 'recipes' && <RecipeList />}
       {tab === 'ideas' && <IdeaList />}
@@ -60,19 +66,45 @@ function RecipeList() {
     queryFn: () => api.get<Recipe[]>(`/recipes?q=${encodeURIComponent(q)}`),
   });
   return (
-    <Card className="flex flex-col gap-3">
-      <div className="flex items-end gap-2">
-        <Field label={t('recipes.search')} className="max-w-md flex-1">
-          <Input value={q} onChange={(e) => setQ(e.target.value)} />
-        </Field>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full max-w-sm">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle"
+          />
+          <Input
+            aria-label={t('recipes.search')}
+            placeholder={t('recipes.search')}
+            className="pl-8"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </div>
         <Button variant="primary" className="ml-auto" onClick={() => setEditing('new')}>
-          <Plus className="size-4" />
+          <Plus />
           {t('recipes.new')}
         </Button>
       </div>
       <SortableTable<Recipe>
         rows={recipes.data ?? []}
         rowKey={(r) => r.id}
+        onRowClick={setEditing}
+        empty={
+          <EmptyState
+            icon={<BookOpen />}
+            action={
+              q.trim() && (
+                <Button size="sm" onClick={() => setEditing('new')}>
+                  <Plus />
+                  {t('recipes.new')}
+                </Button>
+              )
+            }
+          >
+            {q.trim() ? t('recipes.noResult', { q: q.trim() }) : t('recipes.emptyBase')}
+          </EmptyState>
+        }
         columns={[
           {
             key: 'name',
@@ -81,8 +113,11 @@ function RecipeList() {
             render: (r) => (
               <button
                 type="button"
-                className="text-left font-medium hover:text-primary"
-                onClick={() => setEditing(r)}
+                className="truncate text-left font-medium group-hover/row:text-primary"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditing(r);
+                }}
               >
                 {r.name}
               </button>
@@ -95,32 +130,31 @@ function RecipeList() {
             className: 'w-32',
             render: (r) => <Badge tone={STATUS_TONE[r.status]}>{t(`status.${r.status}`)}</Badge>,
           },
-          { key: 'tags', label: t('recipes.tags'), value: (r) => r.tags.join(', ') },
-          { key: 'servings', label: t('recipes.servings'), value: (r) => r.base_servings, className: 'w-28' },
+          {
+            key: 'tags',
+            label: t('recipes.tags'),
+            value: (r) => r.tags.join(', '),
+            render: (r) => <span className="block truncate text-muted">{r.tags.join(', ')}</span>,
+          },
+          {
+            key: 'servings',
+            label: t('recipes.servings'),
+            value: (r) => r.base_servings,
+            className: 'w-28 text-right tabular',
+          },
           {
             key: 'updated',
             label: t('recipes.updated'),
             value: (r) => r.updated_at,
-            className: 'w-32',
+            className: 'w-32 tabular text-muted',
             render: (r) => formatDate(r.updated_at, lang),
-          },
-          {
-            key: 'edit',
-            label: '',
-            value: () => null,
-            className: 'w-14',
-            render: (r) => (
-              <Button size="icon" variant="ghost" aria-label={t('common.edit')} onClick={() => setEditing(r)}>
-                <Pencil className="size-4" />
-              </Button>
-            ),
           },
         ]}
       />
       {editing && (
         <RecipeEditor recipe={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
       )}
-    </Card>
+    </div>
   );
 }
 
@@ -178,7 +212,7 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
       open
       onClose={onClose}
       title={recipe ? recipe.name : t('recipes.new')}
-      className="w-[min(960px,calc(100vw-32px))]"
+      className="w-[min(820px,calc(100vw-32px))]"
     >
       <form
         className="flex flex-col gap-4"
@@ -218,9 +252,12 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
           </Field>
         </div>
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm text-muted">{t('recipes.ingredients')}</legend>
+          <legend className="mb-1 text-sm font-medium text-muted">{t('recipes.ingredients')}</legend>
           {ingredients.map((ing, n) => (
-            <div key={rows.keys[n]} className="grid grid-cols-[1fr_96px_96px_40px] gap-2">
+            <div
+              key={rows.keys[n]}
+              className="grid grid-cols-[minmax(0,1fr)_88px_88px_auto] items-center gap-2"
+            >
               <Input
                 aria-label={t('recipes.ingredient')}
                 value={ing.name}
@@ -244,23 +281,25 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
                 }
               />
               <Button
-                size="icon"
-                variant="ghost"
+                size="icon-sm"
+                variant="danger-ghost"
                 aria-label={t('common.delete')}
                 onClick={() => {
                   rows.remove(n);
                   setIngredients(ingredients.filter((_, i) => i !== n));
                 }}
               >
-                <Trash2 className="size-4" />
+                <Trash2 />
               </Button>
             </div>
           ))}
           <Button
-            className="self-start"
+            size="sm"
+            variant="ghost"
+            className="self-start text-primary"
             onClick={() => setIngredients([...ingredients, { name: '', quantity: null, unit: '', q: '' }])}
           >
-            <Plus className="size-4" />
+            <Plus />
             {t('recipes.addIngredient')}
           </Button>
         </fieldset>
@@ -322,7 +361,7 @@ function IdeaList() {
     onError: (e: Error) => setError(errorText(lang, e)),
   });
   return (
-    <Card className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
       <form
         className="flex max-w-xl items-end gap-2"
         onSubmit={(e) => {
@@ -368,7 +407,7 @@ function IdeaList() {
                     disabled={toRecipe.isPending}
                     onClick={() => toRecipe.mutate(r.id)}
                   >
-                    <Sparkles className="size-4" />
+                    <Sparkles />
                     {toRecipe.isPending && toRecipe.variables === r.id
                       ? t('ideas.writing')
                       : t('ideas.toRecipe')}
@@ -382,14 +421,14 @@ function IdeaList() {
                     window.confirm(t('ideas.confirmDelete', { name: r.name })) && remove.mutate(r.id)
                   }
                 >
-                  <Trash2 className="size-4" />
+                  <Trash2 />
                 </Button>
               </div>
             ),
           },
         ]}
       />
-    </Card>
+    </div>
   );
 }
 
@@ -399,11 +438,11 @@ function ComponentList() {
   const comps = useQuery({ queryKey: ['components'], queryFn: () => api.get<Component[]>('/components') });
   const [editing, setEditing] = useState<Component | 'new' | null>(null);
   return (
-    <Card className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
       <div className="flex">
         <p className="text-sm text-muted">{t('components.help')}</p>
         <Button variant="primary" className="ml-auto" onClick={() => setEditing('new')}>
-          <Plus className="size-4" />
+          <Plus />
           {t('components.new')}
         </Button>
       </div>
@@ -445,7 +484,7 @@ function ComponentList() {
           }}
         />
       )}
-    </Card>
+    </div>
   );
 }
 
@@ -516,9 +555,14 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
           </Field>
         </div>
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm text-muted">{t('components.ingredientsPerPerson')}</legend>
+          <legend className="mb-1 text-sm font-medium text-muted">
+            {t('components.ingredientsPerPerson')}
+          </legend>
           {ingredients.map((ing, n) => (
-            <div key={rows.keys[n]} className="grid grid-cols-[1fr_96px_96px_40px] gap-2">
+            <div
+              key={rows.keys[n]}
+              className="grid grid-cols-[minmax(0,1fr)_88px_88px_auto] items-center gap-2"
+            >
               <Input
                 aria-label={t('recipes.ingredient')}
                 value={ing.name}
@@ -542,25 +586,27 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
                 }
               />
               <Button
-                size="icon"
-                variant="ghost"
+                size="icon-sm"
+                variant="danger-ghost"
                 aria-label={t('common.delete')}
                 onClick={() => {
                   rows.remove(n);
                   setIngredients(ingredients.filter((_, i) => i !== n));
                 }}
               >
-                <Trash2 className="size-4" />
+                <Trash2 />
               </Button>
             </div>
           ))}
           <Button
-            className="self-start"
+            size="sm"
+            variant="ghost"
+            className="self-start text-primary"
             onClick={() =>
               setIngredients([...ingredients, { name: '', quantity_per_person: null, unit: '', q: '' }])
             }
           >
-            <Plus className="size-4" />
+            <Plus />
             {t('recipes.addIngredient')}
           </Button>
         </fieldset>

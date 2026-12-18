@@ -2,19 +2,29 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
-// One height for every control of a row (h-10 = 40 px desktop, 44 px on touch screens).
+// Compact on desktop (36 px md, 32 px sm), finger-sized on touch screens (44 px, pointer: coarse).
 const buttonVariants = cva(
-  'inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-md px-4 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 pointer-coarse:h-11',
+  'inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-[background-color,border-color,color,box-shadow] duration-150 disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        primary: 'bg-primary text-primary-foreground hover:bg-primary-hover',
-        outline: 'border border-border bg-surface text-foreground hover:bg-primary-soft',
-        ghost: 'text-foreground hover:bg-primary-soft',
-        success: 'bg-success text-white hover:opacity-90',
-        danger: 'bg-danger text-white hover:opacity-90',
+        primary:
+          'bg-primary text-primary-foreground shadow-sm hover:bg-primary-hover active:bg-primary-active',
+        outline:
+          'border border-border-strong bg-surface text-foreground shadow-xs hover:border-border-hover hover:bg-primary-softer active:bg-primary-soft',
+        ghost: 'text-muted hover:bg-primary-soft/60 hover:text-foreground active:bg-primary-soft',
+        success: 'bg-success text-white shadow-sm hover:bg-success-hover',
+        'success-outline':
+          'border border-success-border bg-surface text-success hover:bg-success-soft active:bg-success-soft',
+        danger: 'bg-danger text-white shadow-sm hover:bg-danger-hover',
+        'danger-ghost': 'text-muted hover:bg-danger-soft hover:text-danger',
       },
-      size: { md: '', sm: 'h-8 px-3 text-xs pointer-coarse:h-11', icon: 'w-10 px-0 pointer-coarse:w-11' },
+      size: {
+        md: 'h-9 px-3.5 text-sm pointer-coarse:h-11 pointer-coarse:px-4 pointer-coarse:text-[15px]',
+        sm: 'h-8 px-2.5 text-sm [&_svg]:size-3.5 pointer-coarse:h-10 pointer-coarse:px-3',
+        icon: 'size-9 px-0 pointer-coarse:size-11',
+        'icon-sm': 'size-7 px-0 [&_svg]:size-3.5 pointer-coarse:size-10',
+      },
     },
     defaultVariants: { variant: 'outline', size: 'md' },
   },

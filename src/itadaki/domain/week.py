@@ -70,6 +70,14 @@ def counter(slots: list[SlotState]) -> Counter:
     return Counter(len(covered), len(fixed), len(covered) - len(fixed), len(placed))
 
 
+def slot_guests(cfg: AppConfig, day: date, meal: str, set_by_hand: int | None) -> int:
+    """R-WEEK-05: guests of a slot = the number set by hand, else the people present at this meal (Administration).
+    Automatic guests follow the Administration: adding a person updates every slot left on automatic."""
+    if set_by_hand is not None:
+        return set_by_hand
+    return cfg.default_guests(slot_key(day.weekday(), meal))
+
+
 def initial_slot_values(cfg: AppConfig, spec: SlotSpec) -> dict[str, object]:
     """Values of a new week's slot, pre-filled from the typical week."""
     t = cfg.typical(spec.key)
@@ -78,7 +86,7 @@ def initial_slot_values(cfg: AppConfig, spec: SlotSpec) -> dict[str, object]:
         "day": spec.day,
         "meal": spec.meal,
         "covered": t.covered,
-        "guests": cfg.default_guests(spec.key),
+        "guests": None,  # R-WEEK-05: automatic
         "fixed": t.fixed if t.covered else "",
         "fixed_recipe_id": t.fixed_recipe_id if t.covered else None,
     }

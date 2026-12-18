@@ -1,19 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearch } from '@tanstack/react-router';
-import { RefreshCw, Trash2 } from 'lucide-react';
+import { ListChecks, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Badge, Card } from '@/components/ui/card';
-import { Checkbox, Field, Input, Select } from '@/components/ui/input';
+import { Badge, Card, EmptyState, GroupTitle } from '@/components/ui/card';
+import { Checkbox, compactField, Input, Select } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
-import { useT } from '@/i18n';
+import { useToast } from '@/components/ui/toast';
+import { errorText, useLang, useT } from '@/i18n';
 import { type AppConfig, api, type ShoppingItem, type ShoppingList, type Week } from '@/lib/api';
-import { formatQty } from '@/lib/utils';
+import { cn, formatQty } from '@/lib/utils';
 import { useWeek } from './Week';
 
 export function ShoppingPage() {
   const t = useT();
+  const lang = useLang();
+  const toast = useToast();
   const qc = useQueryClient();
+  const onError = (e: Error) => toast(errorText(lang, e), { tone: 'error' });
   const search = useSearch({ strict: false }) as { start?: string };
   const current = useQuery({
     queryKey: ['current-week'],
@@ -32,24 +36,32 @@ export function ShoppingPage() {
   const setList = (l: ShoppingList) => qc.setQueryData(['shopping', wid], l);
   const generate = useMutation({
     mutationFn: () => api.post<ShoppingList>(`/weeks/${wid}/shopping`),
-    onSuccess: setList,
+    onSuccess: (l) => {
+      setList(l);
+      toast(t('shopping.generated', { count: l.items.length }));
+    },
+    onError,
   });
   const patch = useMutation({
     mutationFn: ({ id, data }: { id: number; data: Partial<ShoppingItem> }) =>
       api.patch<ShoppingList>(`/weeks/${wid}/shopping/items/${id}`, data),
     onSuccess: setList,
+    onError,
   });
   const remove = useMutation({
     mutationFn: (id: number) => api.del<ShoppingList>(`/weeks/${wid}/shopping/items/${id}`),
     onSuccess: setList,
+    onError,
   });
   const add = useMutation({
     mutationFn: (name: string) => api.post<ShoppingList>(`/weeks/${wid}/shopping/items`, { name }),
     onSuccess: setList,
+    onError,
   });
   const checkHabits = useMutation({
     mutationFn: (checked: string[]) => api.patch<Week>(`/weeks/${wid}`, { checked_habits: checked }),
     onSuccess: (w) => qc.setQueryData(['week', start], w),
+    onError,
   });
   const [notepad, setNotepad] = useState('');
 
@@ -72,17 +84,32 @@ export function ShoppingPage() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold">{t('shopping.title')}</h1>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-xl font-semibold tracking-[-0.01em]">{t('shopping.title')}</h1>
+        {list.data.items.length > 0 && <Badge>{list.data.items.length}</Badge>}
         <Button variant="primary" className="ml-auto" onClick={confirmRegenerate} data-testid="generate-list">
-          <RefreshCw className="size-4" />
+          <RefreshCw />
           {list.data.generated_at ? t('shopping.regenerate') : t('shopping.generate')}
         </Button>
       </div>
-      <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
-        <Card>
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0">
           <SortableTable<ShoppingItem>
+            empty={
+              <EmptyState
+                icon={<ListChecks />}
+                action={
+                  !list.data.generated_at && (
+                    <Button variant="primary" size="sm" onClick={confirmRegenerate}>
+                      {t('shopping.generate')}
+                    </Button>
+                  )
+                }
+              >
+                {list.data.generated_at ? t('shopping.empty') : t('shopping.notGenerated')}
+              </EmptyState>
+            }
             rows={list.data.items}
             rowKey={(r) => r.id}
             initialSort="category"
@@ -94,7 +121,10 @@ export function ShoppingPage() {
                 className: 'w-44',
                 render: (r) => (
                   <Select
-                    className="h-8 px-2"
+                    className={cn(
+                      compactField,
+                      'border-transparent bg-transparent px-2 shadow-none hover:border-border-strong',
+                    )}
                     value={r.category}
                     aria-label={t('shopping.category')}
                     onChange={(e) => patch.mutate({ id: r.id, data: { category: e.target.value } })}
@@ -113,9 +143,17 @@ export function ShoppingPage() {
                 label: t('shopping.item'),
                 value: (r) => r.name,
                 render: (r) => (
-                  <div>
-                    <EditText value={r.name} onSave={(name) => patch.mutate({ id: r.id, data: { name } })} />
-                    {r.detail && <p className="mt-1 text-xs text-muted">{r.detail}</p>}
+                  <div className="flex min-w-0 items-center gap-2">
+                    <EditText
+                      label={t('shopping.item')}
+                      value={r.name}
+                      onSave={(name) => patch.mutate({ id: r.id, data: { name } })}
+                    />
+                    {r.detail && (
+                      <span title={r.detail} className="max-w-[45%] shrink-0 truncate text-xs text-muted">
+                        {r.detail}
+                      </span>
+                    )}
                   </div>
                 ),
               },
@@ -126,6 +164,8 @@ export function ShoppingPage() {
                 className: 'w-28',
                 render: (r) => (
                   <EditText
+                    label={t('shopping.quantity')}
+                    className="tabular"
                     value={formatQty(r.quantity)}
                     inputMode="decimal"
                     onSave={(v) =>
@@ -143,64 +183,90 @@ export function ShoppingPage() {
                 value: (r) => r.unit,
                 className: 'w-24',
                 render: (r) => (
-                  <EditText value={r.unit} onSave={(unit) => patch.mutate({ id: r.id, data: { unit } })} />
+                  <EditText
+                    label={t('shopping.unit')}
+                    value={r.unit}
+                    onSave={(unit) => patch.mutate({ id: r.id, data: { unit } })}
+                  />
                 ),
               },
               {
                 key: 'origin',
                 label: t('shopping.origin'),
                 value: (r) => r.origin,
-                className: 'w-32',
-                render: (r) => <Badge>{t(`origin.${r.origin}`)}</Badge>,
+                className: 'w-28',
+                // The menu is the usual origin: only the others are marked.
+                render: (r) =>
+                  r.origin === 'menu' ? (
+                    <span className="text-xs text-subtle">{t(`origin.${r.origin}`)}</span>
+                  ) : (
+                    <Badge tone="primary">{t(`origin.${r.origin}`)}</Badge>
+                  ),
               },
               {
                 key: 'actions',
                 label: '',
                 value: () => null,
-                className: 'w-14',
+                className: 'w-12 text-right',
                 render: (r) => (
                   <Button
-                    size="icon"
-                    variant="ghost"
+                    size="icon-sm"
+                    variant="danger-ghost"
+                    className="opacity-60 group-hover/row:opacity-100 pointer-coarse:opacity-100"
                     aria-label={t('common.delete')}
                     onClick={() =>
                       window.confirm(t('shopping.confirmDelete', { item: r.name })) && remove.mutate(r.id)
                     }
                   >
-                    <Trash2 className="size-4" />
+                    <Trash2 />
                   </Button>
                 ),
               },
             ]}
           />
-          {list.data.items.length === 0 && <p className="p-2 text-sm text-muted">{t('shopping.empty')}</p>}
-        </Card>
-        <div className="flex flex-col gap-4">
-          <Card>
+        </div>
+        <aside className="flex flex-col gap-4 xl:sticky xl:top-20">
+          <Card className="flex flex-col gap-2 p-4">
+            <GroupTitle>{t('shopping.notepad')}</GroupTitle>
             <form
-              className="flex items-end gap-2"
+              className="flex gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (notepad.trim()) add.mutate(notepad.trim());
                 setNotepad('');
               }}
             >
-              <Field label={t('shopping.notepad')} className="flex-1">
-                <Input value={notepad} onChange={(e) => setNotepad(e.target.value)} data-testid="notepad" />
-              </Field>
-              <Button type="submit">{t('common.add')}</Button>
+              <Input
+                aria-label={t('shopping.notepad')}
+                placeholder={t('shopping.notepadPlaceholder')}
+                value={notepad}
+                onChange={(e) => setNotepad(e.target.value)}
+                data-testid="notepad"
+              />
+              <Button type="submit" disabled={!notepad.trim()}>
+                {t('common.add')}
+              </Button>
             </form>
           </Card>
           {[
             { key: 'shopping.habits', items: cfg.habits },
             { key: 'shopping.consumables', items: cfg.consumables },
           ].map((g) => (
-            <Card key={g.key} className="flex flex-col gap-2">
-              <h2 className="text-sm font-semibold">{t(g.key)}</h2>
-              {g.items.length === 0 && <p className="text-sm text-muted">{t('shopping.noneConfigured')}</p>}
+            <Card key={g.key} className="flex flex-col gap-1 p-4">
+              <GroupTitle className="mb-1" count={g.items.length}>
+                {t(g.key)}
+              </GroupTitle>
+              {g.items.length === 0 && <p className="text-xs text-subtle">{t('shopping.noneConfigured')}</p>}
               {g.items.map((h) => (
-                <label key={h.name} className="flex items-center gap-2 text-sm">
+                <label
+                  key={h.name}
+                  className={cn(
+                    '-mx-2 flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm hover:bg-primary-softer pointer-coarse:h-11',
+                    checked.has(h.name) && 'text-subtle line-through decoration-subtle/60',
+                  )}
+                >
                   <Checkbox
+                    className="accent-success"
                     checked={checked.has(h.name)}
                     onChange={(e) => toggle(h.name, e.target.checked)}
                   />
@@ -209,27 +275,37 @@ export function ShoppingPage() {
               ))}
             </Card>
           ))}
-          <p className="text-xs text-muted">{t('shopping.habitsHelp')}</p>
-        </div>
+          <p className="px-1 text-xs text-muted">{t('shopping.habitsHelp')}</p>
+        </aside>
       </div>
     </div>
   );
 }
 
+/** Looks like text; the border shows on hover or focus. Saved when leaving the field, Escape cancels. */
 function EditText({
+  label,
   value,
   onSave,
   inputMode,
+  className,
 }: {
+  label: string;
   value: string;
   onSave: (v: string) => void;
   inputMode?: 'decimal' | 'text';
+  className?: string;
 }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   return (
     <Input
-      className="h-8 px-2"
+      aria-label={label}
+      className={cn(
+        compactField,
+        'border-transparent bg-transparent px-2 shadow-none hover:border-border-strong focus:bg-surface',
+        className,
+      )}
       value={text}
       inputMode={inputMode}
       onChange={(e) => setText(e.target.value)}

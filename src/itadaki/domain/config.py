@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Literal
+import re
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Meal = Literal["lunch", "dinner"]
 DAY_KEYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -53,6 +54,60 @@ class TypicalSlot(BaseModel):
     fixed_recipe_id: int | None = None  # optional link: its ingredients then go to the shopping list
 
 
+AiKind = Literal["anthropic", "openai", "openrouter", "openai_compatible"]
+SearchKind = Literal["tavily", "brave", "searxng"]
+PROVIDER_ID = r"^[a-z0-9][a-z0-9-]{0,39}$"
+
+# R-AI-01: base URL of each kind; « openai_compatible » takes the one set in Administration (Mistral, Groq, a
+# local server…).
+AI_BASE_URLS: dict[str, str] = {
+    "openai": "https://api.openai.com/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
+}
+
+
+class AiProvider(BaseModel):
+    """R-AI-01: an AI provider set in Administration. Its key lives in Secrets under ``ai:<id>``."""
+
+    id: str = Field(pattern=PROVIDER_ID)
+    kind: AiKind
+    name: str = Field(min_length=1, max_length=60)
+    base_url: str = ""  # only for openai_compatible
+
+    def secret_name(self) -> str:
+        return f"ai:{self.id}"
+
+    def url(self) -> str:
+        return (self.base_url if self.kind == "openai_compatible" else AI_BASE_URLS.get(self.kind, "")).rstrip("/")
+
+
+class AiModel(BaseModel):
+    """R-AI-02: the model used by the menu engine and « idea to recipe »: one model of one configured provider."""
+
+    provider_id: str = "anthropic"
+    model: str = "claude-opus-5-5"
+
+
+class SearchProvider(BaseModel):
+    """R-SEARCH-01: an internet search provider. Every enabled one is queried. Key (if any) in ``search:<id>``."""
+
+    id: str = Field(pattern=PROVIDER_ID)
+    kind: SearchKind
+    name: str = Field(min_length=1, max_length=60)
+    url: str = ""  # SearXNG instance; not a secret
+    enabled: bool = True
+
+    def secret_name(self) -> str:
+        return f"search:{self.id}"
+
+    def needs_key(self) -> bool:
+        return self.kind != "searxng"
+
+
+def default_ai_providers() -> list[AiProvider]:
+    return [AiProvider(id="anthropic", kind="anthropic", name="Anthropic")]
+
+
 class ListItem(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     category: str = ""
@@ -80,12 +135,56 @@ class AppConfig(BaseModel):
     bonus_count: int = Field(default=5, ge=0, le=14)
     max_iterations: int = Field(default=3, ge=1, le=10)
     prompts: dict[str, str] = Field(default_factory=dict)  # overrides of the default AI prompts (D-10)
-    llm_model: str = "claude-opus-5-5"
-    web_search: Literal["claude", "tavily", "searxng", "none"] = "claude"
-    searxng_url: str = ""  # SearXNG instance (JSON format enabled); not a secret
+    ai_providers: list[AiProvider] = Field(default_factory=default_ai_providers)
+    ai_model: AiModel = Field(default_factory=AiModel)
+    # R-SEARCH-02: Claude's own web search, only when the model is a Claude model (Anthropic provider).
+    claude_web_search: bool = True
+    search_providers: list[SearchProvider] = Field(default_factory=list)
     shopping_categories: list[str] = Field(default_factory=lambda: list(DEFAULT_SHOPPING_CATEGORIES))
     habits: list[ListItem] = Field(default_factory=list)
     consumables: list[ListItem] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_v0_1(cls, data: Any) -> Any:
+        """Version 0.1 had one Claude model (llm_model) and one search choice (web_search, searxng_url)."""
+        if not isinstance(data, dict) or "ai_model" in data:
+            return data
+        data = dict(data)
+        if "llm_model" in data:
+            data["ai_model"] = {"provider_id": "anthropic", "model": data.pop("llm_model")}
+        web = data.pop("web_search", None)
+        url = data.pop("searxng_url", "")
+        if web is not None:
+            data["claude_web_search"] = web == "claude"
+            if web == "tavily":
+                data["search_providers"] = [{"id": "tavily", "kind": "tavily", "name": "Tavily"}]
+            elif web == "searxng":
+                data["search_providers"] = [{"id": "searxng", "kind": "searxng", "name": "SearXNG", "url": url}]
+        return data
+
+    @model_validator(mode="after")
+    def _providers_consistent(self) -> AppConfig:
+        for providers in (self.ai_providers, self.search_providers):
+            ids = [p.id for p in providers]
+            if len(ids) != len(set(ids)):
+                raise ValueError("provider ids must be unique")
+        for p in self.ai_providers:
+            if p.kind == "openai_compatible" and not re.match(r"^https?://", p.base_url):
+                raise ValueError(f"provider {p.id}: base URL required (http:// or https://)")
+        for s in self.search_providers:
+            if s.kind == "searxng" and not re.match(r"^https?://", s.url):
+                raise ValueError(f"search provider {s.id}: URL required (http:// or https://)")
+        return self
+
+    def ai_provider(self) -> AiProvider | None:
+        return next((p for p in self.ai_providers if p.id == self.ai_model.provider_id), None)
+
+    def secret_names(self) -> list[str]:
+        """Every key the Administration asks for: one per AI provider, one per search provider that needs one."""
+        return [p.secret_name() for p in self.ai_providers] + [
+            s.secret_name() for s in self.search_providers if s.needs_key()
+        ]
 
     @field_validator("typical_week")
     @classmethod
@@ -111,10 +210,24 @@ class AppConfig(BaseModel):
 
 class Secrets(BaseModel):
     """API keys of external tools, set in Administration (R-SEC-01). Stored apart from AppConfig: never returned
-    by the API, never readable with an API token."""
+    by the API, never readable with an API token. One key per provider: ``ai:<id>`` or ``search:<id>``."""
 
-    anthropic_api_key: str = ""
-    tavily_api_key: str = ""
+    keys: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_v0_1(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "keys" not in data:
+            keys = {}
+            if data.get("anthropic_api_key"):
+                keys["ai:anthropic"] = data["anthropic_api_key"]
+            if data.get("tavily_api_key"):
+                keys["search:tavily"] = data["tavily_api_key"]
+            return {"keys": keys}
+        return data
+
+    def get(self, name: str) -> str:
+        return self.keys.get(name, "")
 
 
 def secret_hint(value: str) -> str:

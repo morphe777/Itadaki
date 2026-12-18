@@ -87,7 +87,10 @@ export interface Slot {
   day: string;
   meal: Meal;
   covered: boolean;
+  /** Effective number of guests (R-WEEK-05). */
   guests: number;
+  /** true: follows Administration (people present); false: set by hand. */
+  guests_auto: boolean;
   event: string;
   fixed: string;
   fixed_recipe_id: number | null;
@@ -183,9 +186,10 @@ export interface AppConfig {
   bonus_count: number;
   max_iterations: number;
   prompts: Record<string, string>;
-  llm_model: string;
-  web_search: 'claude' | 'tavily' | 'searxng' | 'none';
-  searxng_url: string;
+  ai_providers: AiProvider[];
+  ai_model: { provider_id: string; model: string };
+  claude_web_search: boolean;
+  search_providers: SearchProvider[];
   shopping_categories: string[];
   habits: ListItem[];
   consumables: ListItem[];
@@ -211,5 +215,22 @@ export const MEALS: Meal[] = ['lunch', 'dinner'];
 export const SLOT_KEYS = DAY_KEYS.flatMap((d) => MEALS.map((m) => `${d}-${m}`));
 
 /** R-SEC-01: whether an API key is stored, and its last 4 characters; never the key itself. */
-export type SecretName = 'anthropic_api_key' | 'tavily_api_key';
-export type SecretsStatus = Record<SecretName, { set: boolean; hint: string }>;
+/** R-AI-01: an AI provider; its key is the secret « ai:<id> ». */
+export type AiKind = 'anthropic' | 'openai' | 'openrouter' | 'openai_compatible';
+export interface AiProvider {
+  id: string;
+  kind: AiKind;
+  name: string;
+  base_url: string;
+}
+/** R-SEARCH-01: an internet search provider; its key (if any) is the secret « search:<id> ». */
+export type SearchKind = 'tavily' | 'brave' | 'searxng';
+export interface SearchProvider {
+  id: string;
+  kind: SearchKind;
+  name: string;
+  url: string;
+  enabled: boolean;
+}
+/** Key name (« ai:<id> », « search:<id> ») → whether it is set and its last 4 characters. */
+export type SecretsStatus = Record<string, { set: boolean; hint: string }>;

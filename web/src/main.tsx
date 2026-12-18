@@ -3,6 +3,7 @@ import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tan
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Layout } from './components/Layout';
+import { ToastProvider } from './components/ui/toast';
 import { LangContext } from './i18n';
 import { ApiError, api, type Meta } from './lib/api';
 import { AdminPage } from './pages/Admin';
@@ -69,11 +70,13 @@ function App() {
   if (!state.data) return null;
   return (
     <LangContext.Provider value={lang}>
-      {state.data.logged_in ? (
-        <RouterProvider router={router} />
-      ) : (
-        <AuthPage hasPassword={state.data.has_password} />
-      )}
+      <ToastProvider>
+        {state.data.logged_in ? (
+          <RouterProvider router={router} />
+        ) : (
+          <AuthPage hasPassword={state.data.has_password} />
+        )}
+      </ToastProvider>
     </LangContext.Provider>
   );
 }

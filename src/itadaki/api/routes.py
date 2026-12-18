@@ -154,22 +154,28 @@ def put_config(body: AppConfig, db: Session = DB) -> AppConfig:
     return services.save_config(db, body)
 
 
-class SecretsBody(BaseModel):
-    """None keeps the stored key, "" deletes it."""
-
-    anthropic_api_key: str | None = None
-    tavily_api_key: str | None = None
-
-
 @router.get("/secrets")
 def get_secrets(db: Session = DB) -> dict[str, dict[str, Any]]:
-    """R-SEC-01: whether each key is set, and its last 4 characters. The key itself is never returned."""
-    return services.secrets_status(services.get_secrets(db))
+    """R-SEC-01: for each provider key (« ai:<id> », « search:<id> »), whether it is set and its last 4
+    characters. The key itself is never returned."""
+    return services.secrets_status(services.get_secrets(db), services.get_config(db))
 
 
 @router.put("/secrets")
-def put_secrets(body: SecretsBody, db: Session = DB) -> dict[str, dict[str, Any]]:
-    return services.secrets_status(services.save_secrets(db, body.model_dump()))
+def put_secrets(body: dict[str, str | None], db: Session = DB) -> dict[str, dict[str, Any]]:
+    """Body: {key name: value}. null keeps the stored key, "" deletes it."""
+    cfg = services.get_config(db)
+    return services.secrets_status(services.save_secrets(db, cfg, body), cfg)
+
+
+@router.get("/ai/providers/{provider_id}/models")
+def ai_models(provider_id: str, db: Session = DB) -> list[dict[str, str]]:
+    """R-AI-02: models offered by a configured provider, read live from its API with the stored key."""
+    cfg = services.get_config(db)
+    provider = next((p for p in cfg.ai_providers if p.id == provider_id), None)
+    if provider is None:
+        raise services.not_found("provider")
+    return engine.list_models(provider, services.get_secrets(db).get(provider.secret_name()))
 
 
 @router.get("/prompts/defaults")
@@ -396,7 +402,7 @@ def load_typical_week(week_id: int, db: Session = DB) -> dict[str, Any]:
 
 class SlotPatch(BaseModel):
     covered: bool | None = None
-    guests: int | None = Field(default=None, ge=0, le=50)
+    guests: int | None = Field(default=None, ge=0, le=50)  # null = automatic (R-WEEK-05)
     event: str | None = None
     fixed: str | None = None
     off_track: str | None = None

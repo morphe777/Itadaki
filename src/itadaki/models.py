@@ -154,7 +154,8 @@ class Slot(Base):
     day: Mapped[date] = mapped_column(Date)
     meal: Mapped[str] = mapped_column(String(8))  # lunch | dinner
     covered: Mapped[bool] = mapped_column(default=True)
-    guests: Mapped[int] = mapped_column(Integer, default=0)
+    # R-WEEK-05: None = automatic (people present at this meal, from Administration); a number = set by hand.
+    guests: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     event: Mapped[str] = mapped_column(String(200), default="")
     fixed: Mapped[str] = mapped_column(String(200), default="")  # fixed meal from the typical week
     fixed_recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)

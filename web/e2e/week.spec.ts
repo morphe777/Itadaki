@@ -46,23 +46,26 @@ test('plan a week: typical week, engine, keep, place by drag and drop, shopping 
   await expect(page.getByText('Enregistré.')).toBeVisible();
 
   // API key: saved apart from the form, never shown back (only its last 4 characters).
-  const key = page.getByLabel('Claude (Anthropic)');
+  // R-AI-01: the default provider is Anthropic; its key is entered next to it.
+  const key = page.getByLabel("Clé d'API Anthropic");
   await key.fill('sk-ant-invented-e2e-key-9876');
-  await key.locator('xpath=../..').getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(key).toHaveAttribute('placeholder', 'Enregistrée (…9876)');
+  await key.locator('xpath=..').getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.getByText('Enregistrée (…9876)')).toBeVisible();
   await expect(key).toHaveValue('');
 
   // Week: 3 meals to find (Tue, Wed, Thu dinners), 2 guests each.
-  await page.getByRole('link', { name: 'Semaine' }).click();
+  await page.getByRole('link', { name: 'Semaine', exact: true }).click();
   page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Charger la semaine type' }).click();
-  await expect(page.getByTestId('counter')).toHaveText('Repas placés : 0 / 3 à trouver');
+  await expect(page.getByTestId('counter')).toHaveText('0 / 3 repas placés');
+  // R-WEEK-05: the number of guests follows the people present (Alice and Bob), without typing it.
+  await expect(page.getByTestId('slot-0').getByTestId('guests')).toHaveText('2');
   await page.getByTestId('run-engine').click();
   await expect(page.getByTestId('proposal')).toHaveCount(3);
 
   // Keep all, then drag the first kept dish onto the first slot.
   for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Garder' }).first().click();
-  await expect(page.getByText('Plats gardés : 3')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Garder' })).toHaveCount(0);
   const dish = page
     .getByTestId('proposal')
     .first()
@@ -73,11 +76,18 @@ test('plan a week: typical week, engine, keep, place by drag and drop, shopping 
   await slot.hover({ position: { x: 20, y: 60 } });
   await slot.hover({ position: { x: 30, y: 70 } });
   await page.mouse.up();
-  await expect(page.getByTestId('counter')).toHaveText('Repas placés : 1 / 3 à trouver');
+  await expect(page.getByTestId('counter')).toHaveText('1 / 3 repas placés');
 
   // Autosave: reload, the week is resumed where it was left.
   await page.reload();
-  await expect(page.getByTestId('counter')).toHaveText('Repas placés : 1 / 3 à trouver');
+  await expect(page.getByTestId('counter')).toHaveText('1 / 3 repas placés');
+
+  // Manual add: an unknown recipe is created and kept in one step, with a visible confirmation.
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Ajouter' }).fill('Gratin inventé e2e');
+  await page.getByRole('button', { name: /Créer la recette « Gratin inventé e2e »/ }).click();
+  await expect(page.getByText('« Gratin inventé e2e » ajouté aux plats gardés')).toBeVisible();
+  await expect(page.getByTestId('proposal').filter({ hasText: 'Gratin inventé e2e' })).toBeVisible();
 
   // Shopping list: computed for 2 guests from a 4-servings recipe, plus a notepad line.
   await page.getByRole('link', { name: 'Courses' }).click();

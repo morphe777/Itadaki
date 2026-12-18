@@ -28,6 +28,7 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("POST", "/api/auth/logout"): "ui",
     ("GET", "/api/secrets"): "ui",
     ("PUT", "/api/secrets"): "ui",
+    ("GET", "/api/ai/providers/{provider_id}/models"): "ui",
     ("GET", "/api/tokens"): "ui",
     ("POST", "/api/tokens"): "ui",
     ("DELETE", "/api/tokens/{token_id}"): "ui",

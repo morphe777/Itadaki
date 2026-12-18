@@ -12,7 +12,7 @@ Plans the family's weekly menu with an AI menu engine, then builds the shopping 
 ## Stack
 | Part | Tools |
 |---|---|
-| Back | Python 3.12, FastAPI, SQLAlchemy + Alembic (SQLite), LangGraph, Anthropic SDK, MCP SDK |
+| Back | Python 3.12, FastAPI, SQLAlchemy + Alembic (SQLite), LangGraph, Anthropic SDK, httpx (OpenAI-compatible APIs), MCP SDK |
 | Front | React, Vite, TypeScript, TanStack Router and Query, Tailwind CSS, dnd-kit |
 | Checks | Ruff, mypy, pytest, Biome, Playwright |
 
@@ -38,8 +38,9 @@ cd web && pnpm lint && pnpm typecheck && pnpm build && pnpm test:e2e
 
 ## Configuration
 Everything is set in the app, page « Administration »: typical week and number of meals per week, guests, engine,
-internet search (Claude, Tavily or a SearXNG instance with the JSON format enabled), and the API keys of external
-services (Claude, Tavily). Keys are stored in the database, never shown back, never readable with an API token.
+AI providers (Anthropic, OpenAI, OpenRouter or any OpenAI-compatible API) and the model used, internet search providers
+(Claude's built-in search, Tavily, Brave Search, SearXNG instances with the JSON format enabled), each with its API
+key. Keys are stored in the database, never shown back, never readable with an API token.
 
 Environment variables (prefix `ITADAKI_`), for the process only:
 

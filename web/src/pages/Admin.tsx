@@ -1,12 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Check, ChevronRight, Copy, Globe, Loader2, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { Checkbox, Field, Input, Select, Textarea } from '@/components/ui/input';
+import { Badge, Card, EmptyState } from '@/components/ui/card';
+import { Checkbox, compactField, Field, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
-import { useLang, useT } from '@/i18n';
+import { useToast } from '@/components/ui/toast';
+import { errorText, useLang, useT } from '@/i18n';
 import {
+  type AiKind,
+  type AiProvider,
   type ApiToken,
   type AppConfig,
   api,
@@ -14,13 +17,14 @@ import {
   type ListItem,
   MEALS,
   type Person,
-  type SecretName,
+  type SearchKind,
+  type SearchProvider,
   type SecretsStatus,
   SLOT_KEYS,
 } from '@/lib/api';
 import { useConfig, useSaveConfig } from '@/lib/hooks';
 import { useRowKeys } from '@/lib/rowKeys';
-import { formatDate } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 
 const csv = (xs: string[]) => xs.join(', ');
 const fromCsv = (s: string) =>
@@ -34,60 +38,118 @@ const lines = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-/** « Administration »: the whole configuration, saved with one button. */
+const SECTIONS = [
+  'general',
+  'typicalWeek',
+  'people',
+  'constraints',
+  'engine',
+  'ai',
+  'search',
+  'shopping',
+  'prompts',
+  'tokens',
+] as const;
+
+/** « Administration »: the whole configuration, saved with one button; keys and tokens are saved at once. */
 export function AdminPage() {
   const t = useT();
+  const toast = useToast();
+  const lang = useLang();
   const config = useConfig();
   const save = useSaveConfig();
   const [draft, setDraft] = useState<AppConfig | null>(null);
-  const [saved, setSaved] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   useEffect(() => {
     if (config.data) setDraft(structuredClone(config.data));
   }, [config.data]);
-  if (!draft) return <p className="text-muted">{t('common.loading')}</p>;
-  const set = (patch: Partial<AppConfig>) => {
-    setSaved(false);
-    setDraft({ ...draft, ...patch });
-  };
-  const dirty = JSON.stringify(draft) !== JSON.stringify(config.data);
+  const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(config.data);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+  if (!draft || !config.data) return <p className="text-muted">{t('common.loading')}</p>;
+  const set = (patch: Partial<AppConfig>) => setDraft({ ...draft, ...patch });
+  const submit = () =>
+    save.mutate(draft, {
+      onSuccess: () => toast(t('admin.saved')),
+      onError: (e) => toast(errorText(lang, e), { tone: 'error' }),
+    });
 
   return (
-    <form
-      key={resetKey}
-      className="flex flex-col gap-4 pb-24"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.mutate(draft, { onSuccess: () => setSaved(true) });
-      }}
-    >
-      <h1 className="text-xl font-semibold">{t('nav.admin')}</h1>
-      <General draft={draft} set={set} />
-      <TypicalWeek draft={draft} set={set} />
-      <People draft={draft} set={set} />
-      <Constraints draft={draft} set={set} />
-      <Engine draft={draft} set={set} />
-      <ShoppingSettings draft={draft} set={set} />
-      <Prompts draft={draft} set={set} />
-      <ApiKeys />
-      <Tokens />
-      <div className="fixed inset-x-0 bottom-0 flex items-center justify-end gap-3 border-t border-border bg-surface px-4 py-3">
-        {save.error && <span className="text-sm text-danger">{save.error.message}</span>}
-        {saved && !dirty && <span className="text-sm text-success">{t('admin.saved')}</span>}
-        <Button
-          onClick={() => {
-            if (config.data) setDraft(structuredClone(config.data));
-            setResetKey((k) => k + 1);
-          }}
-          disabled={!dirty}
+    <div className="grid gap-8 xl:grid-cols-[180px_minmax(0,1fr)]">
+      <nav aria-label={t('nav.admin')} className="hidden xl:block">
+        <ul className="sticky top-20 flex flex-col gap-0.5">
+          {SECTIONS.map((k) => (
+            <li key={k}>
+              <a
+                href={`#${k}`}
+                className="flex h-8 items-center rounded-md px-3 text-sm text-muted hover:bg-primary-soft/50 hover:text-foreground"
+              >
+                {t(`admin.${k}`)}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <form
+        key={resetKey}
+        className="mx-auto flex w-full max-w-[1000px] min-w-0 flex-col"
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+            e.preventDefault();
+            if (dirty) submit();
+          }
+        }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <h1 className="mb-2 text-xl font-semibold tracking-[-0.01em]">{t('nav.admin')}</h1>
+        <General draft={draft} set={set} />
+        <TypicalWeek draft={draft} set={set} />
+        <People draft={draft} set={set} />
+        <Constraints draft={draft} set={set} />
+        <Engine draft={draft} set={set} />
+        <AiSection draft={draft} set={set} saved={config.data} />
+        <SearchSection draft={draft} set={set} saved={config.data} />
+        <ShoppingSettings draft={draft} set={set} />
+        <Prompts draft={draft} set={set} />
+        <Tokens />
+        <div
+          className={cn(
+            'sticky bottom-4 z-30 mt-6 flex items-center gap-2 self-center rounded-lg border border-border bg-surface-raised px-4 py-2.5 shadow-lg transition-all duration-200',
+            dirty ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-4 opacity-0',
+          )}
         >
-          {t('common.cancel')}
-        </Button>
-        <Button type="submit" variant="primary" disabled={!dirty || save.isPending} data-testid="save-config">
-          {t('common.save')}
-        </Button>
-      </div>
-    </form>
+          <span className="mr-4 flex items-center gap-2 text-sm text-muted">
+            <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+            {t('admin.unsaved')}
+          </span>
+          <Button
+            variant="ghost"
+            disabled={!dirty}
+            onClick={() => {
+              setDraft(structuredClone(config.data));
+              setResetKey((k) => k + 1);
+            }}
+          >
+            {t('common.cancel')}
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!dirty || save.isPending}
+            data-testid="save-config"
+          >
+            {t('common.save')}
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -96,24 +158,41 @@ interface SectionProps {
   set: (patch: Partial<AppConfig>) => void;
 }
 
-function Section({ title, help, children }: { title: string; help?: string; children: React.ReactNode }) {
+/** One section: title and help on the left, fields on the right (stacked on narrow screens). */
+function Section({
+  id,
+  title,
+  help,
+  note,
+  children,
+}: {
+  id: string;
+  title: string;
+  help?: string;
+  note?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <Card className="flex flex-col gap-4">
-      <div>
-        <h2 className="font-semibold">{title}</h2>
-        {help && <p className="text-sm text-muted">{help}</p>}
+    <section
+      id={id}
+      className="grid scroll-mt-20 gap-4 border-t border-border py-7 md:grid-cols-[220px_minmax(0,1fr)] md:gap-8"
+    >
+      <div className="md:sticky md:top-20 md:self-start">
+        <h2 className="text-lg font-semibold tracking-[-0.01em]">{title}</h2>
+        {help && <p className="mt-1 text-sm leading-5 text-muted">{help}</p>}
+        {note && <p className="mt-2 text-xs text-subtle">{note}</p>}
       </div>
-      {children}
-    </Card>
+      <Card className="flex min-w-0 flex-col gap-4">{children}</Card>
+    </section>
   );
 }
 
 function General({ draft, set }: SectionProps) {
   const t = useT();
   return (
-    <Section title={t('admin.general')}>
-      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        <Field label={t('admin.language')}>
+    <Section id="general" title={t('admin.general')}>
+      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Field label={t('admin.language')} hint={t('hint.language')}>
           <Select
             value={draft.language}
             onChange={(e) => set({ language: e.target.value as AppConfig['language'] })}
@@ -122,10 +201,10 @@ function General({ draft, set }: SectionProps) {
             <option value="en">English</option>
           </Select>
         </Field>
-        <Field label={t('admin.city')}>
+        <Field label={t('admin.city')} hint={t('hint.city')}>
           <Input value={draft.city} onChange={(e) => set({ city: e.target.value })} />
         </Field>
-        <Field label={t('admin.weekStartDay')}>
+        <Field label={t('admin.weekStartDay')} hint={t('hint.weekStartDay')}>
           <Select
             value={draft.week_start_day}
             onChange={(e) => set({ week_start_day: Number(e.target.value) })}
@@ -137,7 +216,7 @@ function General({ draft, set }: SectionProps) {
             ))}
           </Select>
         </Field>
-        <Field label={t('admin.weekStartMeal')}>
+        <Field label={t('admin.weekStartMeal')} hint={t('hint.weekStartMeal')}>
           <Select
             value={draft.week_start_meal}
             onChange={(e) => set({ week_start_meal: e.target.value as AppConfig['week_start_meal'] })}
@@ -149,9 +228,10 @@ function General({ draft, set }: SectionProps) {
             ))}
           </Select>
         </Field>
-        <Field label={t('admin.slotCount')}>
+        <Field label={t('admin.slotCount')} hint={t('admin.slotCountHelp')}>
           <Input
             type="number"
+            inputMode="numeric"
             min={1}
             max={14}
             value={draft.slot_count}
@@ -159,7 +239,6 @@ function General({ draft, set }: SectionProps) {
           />
         </Field>
       </div>
-      <p className="text-xs text-muted">{t('admin.slotCountHelp')}</p>
     </Section>
   );
 }
@@ -169,15 +248,15 @@ function TypicalWeek({ draft, set }: SectionProps) {
   const update = (key: string, patch: Partial<AppConfig['typical_week'][number]>) =>
     set({ typical_week: draft.typical_week.map((s) => (s.key === key ? { ...s, ...patch } : s)) });
   return (
-    <Section title={t('admin.typicalWeek')} help={t('admin.typicalWeekHelp')}>
+    <Section id="typicalWeek" title={t('admin.typicalWeek')} help={t('admin.typicalWeekHelp')}>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
           <thead>
             <tr className="text-left text-muted">
-              <th className="w-32 py-1 font-medium" />
+              <th className="w-28 py-1" />
               {MEALS.map((m) => (
-                <th key={m} className="py-1 font-medium">
-                  {t(`meal.${m}`)}
+                <th key={m} className="py-1 text-2xs font-semibold tracking-[0.08em] uppercase">
+                  {t(`meal.${m}`)} · {t('admin.fixedMeal')}
                 </th>
               ))}
             </tr>
@@ -185,7 +264,7 @@ function TypicalWeek({ draft, set }: SectionProps) {
           <tbody>
             {DAY_KEYS.map((d) => (
               <tr key={d}>
-                <td className="py-1">{t(`day.${d}`)}</td>
+                <td className="py-1 font-medium">{t(`day.${d}`)}</td>
                 {MEALS.map((m) => {
                   const slot = draft.typical_week.find((s) => s.key === `${d}-${m}`);
                   if (!slot) return <td key={m} />;
@@ -198,8 +277,9 @@ function TypicalWeek({ draft, set }: SectionProps) {
                           onChange={(e) => update(slot.key, { covered: e.target.checked })}
                         />
                         <Input
-                          className="h-8 px-2"
-                          placeholder={t('admin.fixedMeal')}
+                          className={compactField}
+                          aria-label={`${t(`day.${d}`)} ${t(`meal.${m}`)} : ${t('admin.fixedMeal')}`}
+                          placeholder="—"
                           value={slot.fixed}
                           disabled={!slot.covered}
                           onChange={(e) => update(slot.key, { fixed: e.target.value })}
@@ -223,14 +303,14 @@ function People({ draft, set }: SectionProps) {
   const update = (n: number, patch: Partial<Person>) =>
     set({ people: draft.people.map((p, i) => (i === n ? { ...p, ...patch } : p)) });
   return (
-    <Section title={t('admin.people')} help={t('admin.peopleHelp')}>
+    <Section id="people" title={t('admin.people')} help={t('admin.peopleHelp')}>
       {draft.people.map((p, n) => (
-        <div key={rows.keys[n]} className="flex flex-col gap-2 rounded-md border border-border p-3">
-          <div className="grid gap-4 sm:grid-cols-[200px_1fr_40px]">
-            <Field label={t('admin.personName')}>
+        <div key={rows.keys[n]} className="flex flex-col gap-3 rounded-lg border border-border p-3">
+          <div className="grid items-end gap-3 sm:grid-cols-[180px_1fr_auto]">
+            <Field label={t('admin.personName')} hint={t('hint.personName')}>
               <Input value={p.name} onChange={(e) => update(n, { name: e.target.value })} required />
             </Field>
-            <Field label={t('admin.dislikes')}>
+            <Field label={t('admin.dislikes')} hint={t('hint.dislikes')}>
               <Input
                 defaultValue={csv(p.dislikes)}
                 onBlur={(e) => update(n, { dislikes: fromCsv(e.target.value) })}
@@ -238,8 +318,7 @@ function People({ draft, set }: SectionProps) {
             </Field>
             <Button
               size="icon"
-              variant="ghost"
-              className="self-end"
+              variant="danger-ghost"
               aria-label={t('common.delete')}
               onClick={() => {
                 if (!window.confirm(t('admin.confirmDeletePerson', { name: p.name }))) return;
@@ -247,57 +326,25 @@ function People({ draft, set }: SectionProps) {
                 set({ people: draft.people.filter((_, i) => i !== n) });
               }}
             >
-              <Trash2 className="size-4" />
+              <Trash2 />
             </Button>
           </div>
-          <div className="overflow-x-auto">
-            <table className="text-xs">
-              <thead>
-                <tr>
-                  <th />
-                  {DAY_KEYS.map((d) => (
-                    <th key={d} className="px-1 font-medium text-muted">
-                      {t(`dayShort.${d}`)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {MEALS.map((m) => (
-                  <tr key={m}>
-                    <td className="pr-2 text-muted">{t(`meal.${m}`)}</td>
-                    {DAY_KEYS.map((d) => {
-                      const key = `${d}-${m}`;
-                      return (
-                        <td key={d} className="px-1 text-center">
-                          <Checkbox
-                            aria-label={`${p.name} ${t(`day.${d}`)} ${t(`meal.${m}`)}`}
-                            checked={p.presence.includes(key)}
-                            onChange={(e) =>
-                              update(n, {
-                                presence: e.target.checked
-                                  ? SLOT_KEYS.filter((k) => k === key || p.presence.includes(k))
-                                  : p.presence.filter((k) => k !== key),
-                              })
-                            }
-                          />
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <PresenceGrid
+            name={p.name}
+            presence={p.presence}
+            onChange={(presence) => update(n, { presence })}
+          />
         </div>
       ))}
       <Button
-        className="self-start"
+        size="sm"
+        variant="ghost"
+        className="self-start text-primary"
         onClick={() =>
           set({ people: [...draft.people, { name: '', dislikes: [], presence: [...SLOT_KEYS] }] })
         }
       >
-        <Plus className="size-4" />
+        <Plus />
         {t('admin.addPerson')}
       </Button>
     </Section>
@@ -308,15 +355,15 @@ function Constraints({ draft, set }: SectionProps) {
   const t = useT();
   const num = (v: string) => (v.trim() === '' ? null : Number(v));
   return (
-    <Section title={t('admin.constraints')} help={t('admin.constraintsHelp')}>
+    <Section id="constraints" title={t('admin.constraints')} help={t('admin.constraintsHelp')}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={t('admin.equipment')}>
+        <Field label={t('admin.equipment')} hint={t('hint.equipment')}>
           <Input
             defaultValue={csv(draft.equipment)}
             onBlur={(e) => set({ equipment: fromCsv(e.target.value) })}
           />
         </Field>
-        <Field label={t('admin.allergies')}>
+        <Field label={t('admin.allergies')} hint={t('hint.allergies')}>
           <Input
             defaultValue={csv(draft.allergies)}
             onBlur={(e) => set({ allergies: fromCsv(e.target.value) })}
@@ -324,10 +371,10 @@ function Constraints({ draft, set }: SectionProps) {
         </Field>
       </div>
       <div className="grid gap-4 sm:grid-cols-3">
-        <Field label={t('admin.diet')}>
+        <Field label={t('admin.diet')} hint={t('hint.diet')}>
           <Input value={draft.diet} onChange={(e) => set({ diet: e.target.value })} />
         </Field>
-        <Field label={t('admin.budget')}>
+        <Field label={t('admin.budget')} hint={t('hint.budget')}>
           <Input
             type="number"
             min={0}
@@ -335,7 +382,7 @@ function Constraints({ draft, set }: SectionProps) {
             onChange={(e) => set({ budget_per_week: num(e.target.value) })}
           />
         </Field>
-        <Field label={t('admin.kcal')}>
+        <Field label={t('admin.kcal')} hint={t('hint.kcal')}>
           <Input
             type="number"
             min={0}
@@ -351,9 +398,9 @@ function Constraints({ draft, set }: SectionProps) {
 function Engine({ draft, set }: SectionProps) {
   const t = useT();
   return (
-    <Section title={t('admin.engine')}>
-      <div className="grid gap-4 sm:grid-cols-4">
-        <Field label={t('admin.knownRatio')}>
+    <Section id="engine" title={t('admin.engine')} help={t('admin.engineHelp')}>
+      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+        <Field label={t('admin.knownRatio')} hint={t('hint.knownRatio')}>
           <Input
             type="number"
             min={0}
@@ -362,7 +409,7 @@ function Engine({ draft, set }: SectionProps) {
             onChange={(e) => set({ known_ratio: Number(e.target.value) })}
           />
         </Field>
-        <Field label={t('admin.newPerWeek')}>
+        <Field label={t('admin.newPerWeek')} hint={t('hint.newPerWeek')}>
           <Input
             type="number"
             min={0}
@@ -371,7 +418,7 @@ function Engine({ draft, set }: SectionProps) {
             onChange={(e) => set({ new_per_week: Number(e.target.value) })}
           />
         </Field>
-        <Field label={t('admin.bonus')}>
+        <Field label={t('admin.bonus')} hint={t('hint.bonus')}>
           <Input
             type="number"
             min={0}
@@ -380,7 +427,7 @@ function Engine({ draft, set }: SectionProps) {
             onChange={(e) => set({ bonus_count: Number(e.target.value) })}
           />
         </Field>
-        <Field label={t('admin.iterations')}>
+        <Field label={t('admin.iterations')} hint={t('hint.iterations')}>
           <Input
             type="number"
             min={1}
@@ -389,33 +436,6 @@ function Engine({ draft, set }: SectionProps) {
             onChange={(e) => set({ max_iterations: Number(e.target.value) })}
           />
         </Field>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={t('admin.model')}>
-          <Input value={draft.llm_model} onChange={(e) => set({ llm_model: e.target.value })} />
-        </Field>
-        <Field label={t('admin.webSearch')}>
-          <Select
-            value={draft.web_search}
-            onChange={(e) => set({ web_search: e.target.value as AppConfig['web_search'] })}
-          >
-            {(['claude', 'tavily', 'searxng', 'none'] as const).map((w) => (
-              <option key={w} value={w}>
-                {t(`webSearch.${w}`)}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {draft.web_search === 'searxng' && (
-          <Field label={t('admin.searxngUrl')}>
-            <Input
-              type="url"
-              placeholder="https://search.example.test"
-              value={draft.searxng_url}
-              onChange={(e) => set({ searxng_url: e.target.value })}
-            />
-          </Field>
-        )}
       </div>
     </Section>
   );
@@ -436,15 +456,17 @@ function ListItems({
   const rows = useRowKeys(items.length);
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1 text-sm text-muted">{title}</legend>
+      <legend className="mb-1 text-sm font-medium text-muted">{title}</legend>
       {items.map((item, n) => (
-        <div key={rows.keys[n]} className="grid grid-cols-[1fr_200px_40px] gap-2">
+        <div key={rows.keys[n]} className="grid grid-cols-[minmax(0,1fr)_170px_auto] items-center gap-2">
           <Input
+            className={compactField}
             aria-label={t('shopping.item')}
             value={item.name}
             onChange={(e) => onChange(items.map((x, i) => (i === n ? { ...x, name: e.target.value } : x)))}
           />
           <Select
+            className={compactField}
             aria-label={t('shopping.category')}
             value={item.category}
             onChange={(e) =>
@@ -459,8 +481,8 @@ function ListItems({
             ))}
           </Select>
           <Button
-            size="icon"
-            variant="ghost"
+            size="icon-sm"
+            variant="danger-ghost"
             aria-label={t('common.delete')}
             onClick={() => {
               rows.remove(n);
@@ -471,8 +493,13 @@ function ListItems({
           </Button>
         </div>
       ))}
-      <Button className="self-start" onClick={() => onChange([...items, { name: '', category: '' }])}>
-        <Plus className="size-4" />
+      <Button
+        size="sm"
+        variant="ghost"
+        className="self-start text-primary"
+        onClick={() => onChange([...items, { name: '', category: '' }])}
+      >
+        <Plus />
         {t('common.add')}
       </Button>
     </fieldset>
@@ -482,8 +509,8 @@ function ListItems({
 function ShoppingSettings({ draft, set }: SectionProps) {
   const t = useT();
   return (
-    <Section title={t('admin.shopping')}>
-      <Field label={t('admin.categories')}>
+    <Section id="shopping" title={t('admin.shopping')} help={t('admin.shoppingHelp')}>
+      <Field label={t('admin.categories')} hint={t('hint.categories')}>
         <Textarea
           rows={6}
           defaultValue={draft.shopping_categories.join('\n')}
@@ -516,75 +543,431 @@ function Prompts({ draft, set }: SectionProps) {
   });
   if (!defaults.data) return null;
   return (
-    <Section title={t('admin.prompts')} help={t('admin.promptsHelp')}>
-      {Object.entries(defaults.data).map(([key, text]) => (
-        <Field key={key} label={t(`prompt.${key}`)}>
-          <Textarea
-            rows={5}
-            placeholder={text}
-            value={draft.prompts[key] ?? ''}
-            onChange={(e) => {
-              const prompts = { ...draft.prompts, [key]: e.target.value };
-              if (!e.target.value.trim()) delete prompts[key];
-              set({ prompts });
-            }}
-          />
-        </Field>
-      ))}
+    <Section id="prompts" title={t('admin.prompts')} help={t('admin.promptsHelp')}>
+      {Object.entries(defaults.data).map(([key, text]) => {
+        const custom = (draft.prompts[key] ?? '').trim() !== '';
+        return (
+          <details key={key} className="group rounded-lg border border-border open:bg-surface-sunken/30">
+            <summary className="flex h-10 cursor-pointer list-none items-center gap-2 px-3 text-sm font-medium">
+              <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90" />
+              {t(`prompt.${key}`)}
+              <Badge tone={custom ? 'primary' : 'neutral'} className="ml-auto">
+                {custom ? t('admin.promptCustom') : t('admin.promptDefault')}
+              </Badge>
+            </summary>
+            <div className="flex flex-col gap-2 px-3 pb-3">
+              <Textarea
+                rows={8}
+                aria-label={t(`prompt.${key}`)}
+                className="font-mono text-xs leading-5"
+                placeholder={text}
+                value={draft.prompts[key] ?? ''}
+                onChange={(e) => {
+                  const prompts = { ...draft.prompts, [key]: e.target.value };
+                  if (!e.target.value.trim()) delete prompts[key];
+                  set({ prompts });
+                }}
+              />
+              {custom && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="self-start"
+                  onClick={() => {
+                    const prompts = { ...draft.prompts };
+                    delete prompts[key];
+                    set({ prompts });
+                  }}
+                >
+                  <RotateCcw />
+                  {t('admin.promptReset')}
+                </Button>
+              )}
+            </div>
+          </details>
+        );
+      })}
     </Section>
   );
 }
 
-/** R-SEC-01: keys of external tools. Saved on their own (not with the form), never shown back. */
-function ApiKeys() {
+/** Per-person presence: 7 days × 2 meals as toggle chips (green = eats at home). */
+function PresenceGrid({
+  name,
+  presence,
+  onChange,
+}: {
+  name: string;
+  presence: string[];
+  onChange: (presence: string[]) => void;
+}) {
   const t = useT();
-  const qc = useQueryClient();
-  const status = useQuery({ queryKey: ['secrets'], queryFn: () => api.get<SecretsStatus>('/secrets') });
-  const [values, setValues] = useState<Partial<Record<SecretName, string>>>({});
-  const save = useMutation({
-    mutationFn: (body: Partial<Record<SecretName, string>>) => api.put<SecretsStatus>('/secrets', body),
-    onSuccess: (data) => {
-      qc.setQueryData(['secrets'], data);
-      setValues({});
-    },
-  });
-  const names: SecretName[] = ['anthropic_api_key', 'tavily_api_key'];
+  const toggle = (keys: string[], on: boolean) =>
+    onChange(SLOT_KEYS.filter((k) => (keys.includes(k) ? on : presence.includes(k))));
   return (
-    <Section title={t('admin.apiKeys')} help={t('admin.apiKeysHelp')}>
-      {names.map((name) => {
-        const s = status.data?.[name];
+    <div className="grid w-fit grid-cols-[auto_repeat(7,auto)] items-center gap-1 text-2xs">
+      <span />
+      {DAY_KEYS.map((d) => (
+        <span key={d} className="text-center font-semibold text-muted uppercase">
+          {t(`dayShort.${d}`)}
+        </span>
+      ))}
+      {MEALS.map((m) => {
+        const rowKeys = DAY_KEYS.map((d) => `${d}-${m}`);
+        const all = rowKeys.every((k) => presence.includes(k));
         return (
-          <div key={name} className="flex flex-wrap items-end gap-2">
-            <Field label={t(`secret.${name}`)} className="min-w-64 flex-1">
-              <Input
-                type="password"
-                autoComplete="off"
-                placeholder={s?.set ? t('admin.keySet', { hint: s.hint }) : t('admin.keyNotSet')}
-                value={values[name] ?? ''}
-                onChange={(e) => setValues({ ...values, [name]: e.target.value })}
-              />
-            </Field>
-            <Button
-              disabled={!values[name]?.trim() || save.isPending}
-              onClick={() => save.mutate({ [name]: values[name] })}
+          <Fragment key={m}>
+            <button
+              type="button"
+              className="pr-2 text-left text-xs text-muted hover:text-primary"
+              title={t('admin.toggleRow')}
+              onClick={() => toggle(rowKeys, !all)}
             >
-              {t('common.save')}
-            </Button>
-            {s?.set && (
-              <Button
-                variant="outline"
-                onClick={() =>
-                  window.confirm(t('admin.confirmDeleteKey', { name: t(`secret.${name}`) })) &&
-                  save.mutate({ [name]: '' })
-                }
-              >
-                {t('common.delete')}
-              </Button>
-            )}
-          </div>
+              {t(`meal.${m}`)}
+            </button>
+            {DAY_KEYS.map((d) => {
+              const key = `${d}-${m}`;
+              const on = presence.includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={on}
+                  aria-label={`${name} ${t(`day.${d}`)} ${t(`meal.${m}`)}`}
+                  onClick={() => toggle([key], !on)}
+                  className={cn(
+                    'inline-flex size-7 items-center justify-center rounded-md border transition-colors pointer-coarse:size-10',
+                    on
+                      ? 'border-success-border bg-success-soft text-success'
+                      : 'border-border-strong bg-surface text-subtle hover:border-border-hover',
+                  )}
+                >
+                  {on && <Check className="size-3.5" />}
+                </button>
+              );
+            })}
+          </Fragment>
         );
       })}
-      {save.error && <p className="text-sm text-danger">{save.error.message}</p>}
+    </div>
+  );
+}
+
+/** R-SEC-01: the key of one provider. Saved at once (not with the form), never shown back. A provider must be
+ * saved in the configuration before its key can be entered. */
+function KeyField({ name, label, saved }: { name: string; label: string; saved: boolean }) {
+  const t = useT();
+  const lang = useLang();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const status = useQuery({ queryKey: ['secrets'], queryFn: () => api.get<SecretsStatus>('/secrets') });
+  const [value, setValue] = useState('');
+  const save = useMutation({
+    mutationFn: (v: string) => api.put<SecretsStatus>('/secrets', { [name]: v }),
+    onSuccess: (data, v) => {
+      qc.setQueryData(['secrets'], data);
+      setValue('');
+      toast(v ? t('admin.keySaved', { name: label }) : t('admin.keyDeleted', { name: label }));
+    },
+    onError: (e) => toast(errorText(lang, e), { tone: 'error' }),
+  });
+  const s = status.data?.[name];
+  if (!saved) return <p className="text-xs text-subtle">{t('admin.keyAfterSave')}</p>;
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-medium text-muted">{t('admin.apiKey')}</span>
+        {s?.set ? (
+          <Badge tone="success">{t('admin.keySet', { hint: s.hint })}</Badge>
+        ) : (
+          <Badge>{t('admin.keyNotSet')}</Badge>
+        )}
+      </div>
+      <div className="flex gap-2">
+        <Input
+          type="password"
+          autoComplete="off"
+          aria-label={`${t('admin.apiKey')} ${label}`}
+          placeholder={s?.set ? t('admin.keyReplace') : t('admin.keyPaste')}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              if (value.trim()) save.mutate(value);
+            }
+          }}
+        />
+        <Button
+          disabled={!value.trim() || save.isPending}
+          title={value.trim() ? undefined : t('admin.keyPasteFirst')}
+          onClick={() => save.mutate(value)}
+        >
+          {t('common.save')}
+        </Button>
+        {s?.set && (
+          <Button
+            size="icon"
+            variant="danger-ghost"
+            aria-label={t('admin.keyDelete')}
+            title={t('admin.keyDelete')}
+            onClick={() => window.confirm(t('admin.confirmDeleteKey', { name: label })) && save.mutate('')}
+          >
+            <Trash2 />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const AI_KINDS: AiKind[] = ['anthropic', 'openai', 'openrouter', 'openai_compatible'];
+const SEARCH_KINDS: SearchKind[] = ['tavily', 'brave', 'searxng'];
+
+/** A new provider id: its kind, then -2, -3… when taken (lowercase letters, digits and dashes). */
+function newId(kind: string, taken: string[]): string {
+  const base = kind.replace(/_/g, '-');
+  let id = base;
+  for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+function ProviderAvatar({ name }: { name: string }) {
+  return (
+    <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary-soft text-sm font-semibold text-primary">
+      {(name.trim()[0] ?? '?').toUpperCase()}
+    </span>
+  );
+}
+
+/** R-AI-01 / R-AI-02: AI providers (each with its key), and the model used by the engine. */
+function AiSection({ draft, set, saved }: SectionProps & { saved: AppConfig }) {
+  const t = useT();
+  const lang = useLang();
+  const toast = useToast();
+  const savedIds = new Set(saved.ai_providers.map((p) => p.id));
+  const provider = draft.ai_providers.find((p) => p.id === draft.ai_model.provider_id);
+  const models = useMutation({
+    mutationFn: (id: string) => api.get<{ id: string; name: string }[]>(`/ai/providers/${id}/models`),
+    onSuccess: (list) => toast(t('admin.modelsLoaded', { count: list.length })),
+    onError: (e) => toast(errorText(lang, e), { tone: 'error' }),
+  });
+  const update = (id: string, patch: Partial<AiProvider>) =>
+    set({ ai_providers: draft.ai_providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
+  const add = (kind: AiKind) => {
+    const id = newId(
+      kind,
+      draft.ai_providers.map((p) => p.id),
+    );
+    set({ ai_providers: [...draft.ai_providers, { id, kind, name: t(`aiKind.${kind}`), base_url: '' }] });
+  };
+  const loaded = models.data && models.variables === draft.ai_model.provider_id ? models.data : [];
+  return (
+    <Section id="ai" title={t('admin.ai')} help={t('admin.aiHelp')}>
+      <div className="grid gap-x-4 gap-y-3 rounded-lg bg-surface-sunken/50 p-3 sm:grid-cols-[200px_minmax(0,1fr)]">
+        <Field label={t('admin.aiProvider')} hint={t('hint.aiProvider')}>
+          <Select
+            value={draft.ai_model.provider_id}
+            onChange={(e) => set({ ai_model: { provider_id: e.target.value, model: '' } })}
+          >
+            {!provider && <option value="">—</option>}
+            {draft.ai_providers.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label={t('admin.model')} hint={t('hint.model')}>
+          <div className="flex gap-2">
+            <Input
+              list="ai-models"
+              value={draft.ai_model.model}
+              placeholder={provider?.kind === 'anthropic' ? 'claude-opus-5-5' : t('admin.modelPlaceholder')}
+              onChange={(e) => set({ ai_model: { ...draft.ai_model, model: e.target.value } })}
+            />
+            <datalist id="ai-models">
+              {loaded.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </datalist>
+            <Button
+              disabled={!provider || !savedIds.has(provider.id) || models.isPending}
+              title={t('admin.loadModelsHint')}
+              onClick={() => provider && models.mutate(provider.id)}
+            >
+              {models.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+              {t('admin.loadModels')}
+            </Button>
+          </div>
+        </Field>
+      </div>
+      <ul className="flex flex-col gap-3">
+        {draft.ai_providers.map((p) => (
+          <li key={p.id} className="flex flex-col gap-3 rounded-lg border border-border p-3">
+            <div className="flex items-center gap-3">
+              <ProviderAvatar name={p.name} />
+              <div className="grid min-w-0 flex-1 gap-x-3 gap-y-2 sm:grid-cols-2">
+                <Field label={t('admin.providerName')} hint={t('hint.providerName')}>
+                  <Input value={p.name} onChange={(e) => update(p.id, { name: e.target.value })} required />
+                </Field>
+                <div className="flex flex-col gap-1">
+                  <span className="text-sm font-medium text-muted">{t('admin.providerKind')}</span>
+                  <span className="flex h-9 items-center gap-2 text-sm">
+                    {t(`aiKind.${p.kind}`)}
+                    {p.id === draft.ai_model.provider_id && <Badge tone="primary">{t('admin.inUse')}</Badge>}
+                  </span>
+                </div>
+              </div>
+              <Button
+                size="icon"
+                variant="danger-ghost"
+                className="self-start"
+                aria-label={t('common.delete')}
+                disabled={p.id === draft.ai_model.provider_id}
+                title={p.id === draft.ai_model.provider_id ? t('admin.providerInUse') : t('common.delete')}
+                onClick={() =>
+                  window.confirm(t('admin.confirmDeleteProvider', { name: p.name })) &&
+                  set({ ai_providers: draft.ai_providers.filter((x) => x.id !== p.id) })
+                }
+              >
+                <Trash2 />
+              </Button>
+            </div>
+            {p.kind === 'openai_compatible' && (
+              <Field label={t('admin.baseUrl')} hint={t('hint.baseUrl')}>
+                <Input
+                  type="url"
+                  required
+                  placeholder="https://llm.example.test/v1"
+                  value={p.base_url}
+                  onChange={(e) => update(p.id, { base_url: e.target.value })}
+                />
+              </Field>
+            )}
+            <KeyField name={`ai:${p.id}`} label={p.name} saved={savedIds.has(p.id)} />
+          </li>
+        ))}
+      </ul>
+      <AddMenu kinds={AI_KINDS} label={(k) => t(`aiKind.${k}`)} onAdd={add} />
+      <label className="flex items-start gap-2 text-sm">
+        <Checkbox
+          className="mt-0.5"
+          checked={draft.claude_web_search}
+          onChange={(e) => set({ claude_web_search: e.target.checked })}
+        />
+        <span>
+          {t('admin.claudeWebSearch')}
+          <span className="block text-xs text-muted">{t('hint.claudeWebSearch')}</span>
+        </span>
+      </label>
+    </Section>
+  );
+}
+
+/** « + OpenAI », « + OpenRouter »… one small button per kind. */
+function AddMenu<K extends string>({
+  kinds,
+  label,
+  onAdd,
+}: {
+  kinds: K[];
+  label: (k: K) => string;
+  onAdd: (k: K) => void;
+}) {
+  const t = useT();
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <span className="mr-1 text-sm text-muted">{t('common.add')} :</span>
+      {kinds.map((k) => (
+        <Button key={k} size="sm" variant="ghost" className="text-primary" onClick={() => onAdd(k)}>
+          <Plus />
+          {label(k)}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+/** R-SEARCH-01: internet search providers; every enabled one is queried by the engine. */
+function SearchSection({ draft, set, saved }: SectionProps & { saved: AppConfig }) {
+  const t = useT();
+  const savedIds = new Set(saved.search_providers.map((p) => p.id));
+  const update = (id: string, patch: Partial<SearchProvider>) =>
+    set({ search_providers: draft.search_providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
+  const add = (kind: SearchKind) => {
+    const id = newId(
+      kind,
+      draft.search_providers.map((p) => p.id),
+    );
+    set({
+      search_providers: [
+        ...draft.search_providers,
+        { id, kind, name: t(`searchKind.${kind}`), url: '', enabled: true },
+      ],
+    });
+  };
+  return (
+    <Section id="search" title={t('admin.search')} help={t('admin.searchHelp')}>
+      {draft.search_providers.length === 0 && (
+        <EmptyState icon={<Globe />}>{t('admin.searchEmpty')}</EmptyState>
+      )}
+      <ul className="flex flex-col gap-3">
+        {draft.search_providers.map((p) => (
+          <li
+            key={p.id}
+            className={cn(
+              'flex flex-col gap-3 rounded-lg border border-border p-3',
+              !p.enabled && 'opacity-70',
+            )}
+          >
+            <div className="flex items-center gap-3">
+              <ProviderAvatar name={p.name} />
+              <div className="min-w-0 flex-1">
+                <Input
+                  aria-label={t('admin.providerName')}
+                  className={cn(compactField, 'max-w-72 font-medium')}
+                  value={p.name}
+                  onChange={(e) => update(p.id, { name: e.target.value })}
+                  required
+                />
+                <span className="mt-0.5 block text-xs text-muted">{t(`searchKind.${p.kind}`)}</span>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={p.enabled} onChange={(e) => update(p.id, { enabled: e.target.checked })} />
+                {t('admin.enabled')}
+              </label>
+              <Button
+                size="icon"
+                variant="danger-ghost"
+                aria-label={t('common.delete')}
+                onClick={() =>
+                  window.confirm(t('admin.confirmDeleteProvider', { name: p.name })) &&
+                  set({ search_providers: draft.search_providers.filter((x) => x.id !== p.id) })
+                }
+              >
+                <Trash2 />
+              </Button>
+            </div>
+            {p.kind === 'searxng' ? (
+              <Field label={t('admin.searxngUrl')} hint={t('hint.searxngUrl')}>
+                <Input
+                  type="url"
+                  required
+                  placeholder="https://search.example.test"
+                  value={p.url}
+                  onChange={(e) => update(p.id, { url: e.target.value })}
+                />
+              </Field>
+            ) : (
+              <KeyField name={`search:${p.id}`} label={p.name} saved={savedIds.has(p.id)} />
+            )}
+          </li>
+        ))}
+      </ul>
+      <AddMenu kinds={SEARCH_KINDS} label={(k) => t(`searchKind.${k}`)} onAdd={add} />
     </Section>
   );
 }
@@ -610,12 +993,12 @@ function Tokens() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tokens'] }),
   });
   return (
-    <Section title={t('admin.tokens')} help={t('admin.tokensHelp')}>
+    <Section id="tokens" title={t('admin.tokens')} help={t('admin.tokensHelp')} note={t('admin.savedAtOnce')}>
       <div className="flex flex-wrap items-end gap-2">
-        <Field label={t('admin.tokenName')} className="w-64">
+        <Field label={t('admin.tokenName')} hint={t('hint.tokenName')} className="w-56">
           <Input value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label={t('admin.tokenScope')} className="w-40">
+        <Field label={t('admin.tokenScope')} hint={t('hint.tokenScope')} className="w-44">
           <Select value={scope} onChange={(e) => setScope(e.target.value as 'read' | 'write')}>
             <option value="read">{t('scope.read')}</option>
             <option value="write">{t('scope.write')}</option>
@@ -626,9 +1009,12 @@ function Tokens() {
         </Button>
       </div>
       {created && (
-        <p className="rounded-md bg-success-soft p-3 text-sm text-success">
-          {t('admin.tokenOnce')} <code className="break-all font-mono">{created}</code>
-        </p>
+        <div className="flex items-start gap-2 rounded-lg border border-success-border bg-success-soft p-3 text-sm text-success">
+          <p className="flex-1">
+            {t('admin.tokenOnce')} <code className="font-mono break-all">{created}</code>
+          </p>
+          <CopyButton text={created} />
+        </div>
       )}
       <SortableTable<ApiToken>
         rows={tokens.data ?? []}
@@ -651,22 +1037,41 @@ function Tokens() {
             key: 'actions',
             label: '',
             value: () => null,
-            className: 'w-14',
+            className: 'w-14 text-right',
             render: (r) => (
               <Button
-                size="icon"
-                variant="ghost"
+                size="icon-sm"
+                variant="danger-ghost"
                 aria-label={t('common.delete')}
                 onClick={() =>
                   window.confirm(t('admin.confirmDeleteToken', { name: r.name })) && remove.mutate(r.id)
                 }
               >
-                <Trash2 className="size-4" />
+                <Trash2 />
               </Button>
             ),
           },
         ]}
       />
     </Section>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const t = useT();
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      size="sm"
+      variant="success-outline"
+      onClick={async () => {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }}
+    >
+      {copied ? <Check /> : <Copy />}
+      {copied ? t('common.copied') : t('common.copy')}
+    </Button>
   );
 }

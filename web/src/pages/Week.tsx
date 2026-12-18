@@ -13,20 +13,31 @@ import { CSS } from '@dnd-kit/utilities';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
+  AlertTriangle,
+  CalendarRange,
   Check,
   ChevronLeft,
   ChevronRight,
   GripVertical,
+  Loader2,
+  Lock,
+  Minus,
+  PartyPopper,
+  Plus,
   Printer,
   RefreshCw,
+  RotateCcw,
   Sparkles,
+  Undo2,
+  Users,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Badge, Card } from '@/components/ui/card';
+import { Badge, Card, EmptyState, GroupTitle } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Field, Input, Textarea } from '@/components/ui/input';
+import { useToast } from '@/components/ui/toast';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Proposal, type Recipe, type Slot, type Week } from '@/lib/api';
 import { addDays, cn, parseIsoDate } from '@/lib/utils';
@@ -64,16 +75,17 @@ export function WeekPage() {
   const lang = useLang();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const toast = useToast();
   const start = useWeekStart();
   const week = useWeek(start);
-  const [error, setError] = useState('');
   const [regen, setRegen] = useState<Proposal | null>(null);
+  const [flash, setFlash] = useState<number | null>(null);
 
   const setWeek = (w: Week) => qc.setQueryData(['week', start], w);
-  const onError = (e: Error) => setError(errorText(lang, e));
+  const onError = (e: Error) => toast(errorText(lang, e), { tone: 'error' });
   // Autosave: every click is saved at once through the API.
   const patchSlot = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: Partial<Slot> }) =>
+    mutationFn: ({ id, data }: { id: number; data: SlotPatch }) =>
       api.patch<Week>(`/weeks/${week.data?.id}/slots/${id}`, data),
     onSuccess: setWeek,
     onError,
@@ -91,16 +103,16 @@ export function WeekPage() {
   });
   const loadTypical = useMutation({
     mutationFn: () => api.post<Week>(`/weeks/${week.data?.id}/typical`),
-    onSuccess: setWeek,
+    onSuccess: (w) => {
+      setWeek(w);
+      toast(t('week.typicalLoaded'));
+    },
     onError,
   });
   const runEngine = useMutation({
     mutationFn: (body: { replace_proposal_id?: number; instruction?: string }) =>
       api.post(`/weeks/${week.data?.id}/engine`, body),
-    onSuccess: () => {
-      setError('');
-      qc.invalidateQueries({ queryKey: ['week', start] });
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['week', start] }),
     onError,
   });
 
@@ -116,6 +128,7 @@ export function WeekPage() {
   const placedIds = new Set(w.slots.map((s) => s.proposal_id).filter((x): x is number => x !== null));
   const running = w.last_run?.status === 'running';
   const missing = Math.max(w.counter.to_find - w.counter.kept, 0);
+  const progress = w.counter.to_find ? Math.round((w.counter.placed / w.counter.to_find) * 100) : 100;
 
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over) return;
@@ -128,77 +141,102 @@ export function WeekPage() {
 
   return (
     <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-      <div className="flex flex-col gap-4 print:hidden">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="icon" aria-label={t('week.previous')} onClick={() => go(-7)}>
-            <ChevronLeft className="size-4" />
-          </Button>
-          <h1 className="text-xl font-semibold">{t('week.title', { date: dayLabel(w.start_date, lang) })}</h1>
-          <Button size="icon" aria-label={t('week.next')} onClick={() => go(7)}>
-            <ChevronRight className="size-4" />
-          </Button>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Badge tone="primary" data-testid="counter">
-              {t('week.counter', { placed: w.counter.placed, toFind: w.counter.to_find })}
-            </Badge>
-            <Badge>{t('week.kept', { kept: w.counter.kept })}</Badge>
-            <Button onClick={() => window.confirm(t('week.confirmTypical')) && loadTypical.mutate()}>
-              {t('week.loadTypical')}
+      <div className="flex flex-col gap-5 print:hidden">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex rounded-md shadow-xs [&>button+button]:-ml-px [&>button:first-child]:rounded-r-none [&>button:last-child]:rounded-l-none">
+            <Button size="icon" aria-label={t('week.previous')} onClick={() => go(-7)}>
+              <ChevronLeft />
             </Button>
-            <Button onClick={() => window.print()}>
-              <Printer className="size-4" />
-              {t('week.print')}
+            <Button size="icon" aria-label={t('week.next')} onClick={() => go(7)}>
+              <ChevronRight />
+            </Button>
+          </div>
+          <h1 className="text-xl font-semibold tracking-[-0.01em]">
+            {t('week.title', { date: dayLabel(w.start_date, lang) })}
+          </h1>
+          <div className="flex items-center gap-2">
+            <span
+              data-testid="counter"
+              className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs font-medium tabular text-muted"
+            >
+              {t('week.counter', { placed: w.counter.placed, toFind: w.counter.to_find })}
+            </span>
+            <span aria-hidden="true" className="h-1 w-20 overflow-hidden rounded-full bg-primary-soft">
+              <span
+                className="block h-full rounded-full bg-primary transition-all"
+                style={{ width: `${progress}%` }}
+              />
+            </span>
+          </div>
+          <div className="ml-auto flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              title={t('week.loadTypical')}
+              onClick={() => window.confirm(t('week.confirmTypical')) && loadTypical.mutate()}
+            >
+              <CalendarRange />
+              <span className="max-xl:sr-only">{t('week.loadTypical')}</span>
+            </Button>
+            <Button variant="ghost" size="sm" title={t('week.print')} onClick={() => window.print()}>
+              <Printer />
+              <span className="max-xl:sr-only">{t('week.print')}</span>
             </Button>
           </div>
         </div>
-        {error && (
-          <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger">
-            {error}
-          </p>
-        )}
-        <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
           <WeekGrid week={w} byId={byId} onPatch={(id, data) => patchSlot.mutate({ id, data })} />
-          <div className="flex flex-col gap-4">
-            <Card className="flex flex-col gap-3">
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="primary"
-                  disabled={running || missing === 0}
-                  onClick={() => runEngine.mutate({})}
-                  data-testid="run-engine"
-                >
-                  <Sparkles className="size-4" />
-                  {running ? t('week.engineRunning') : t('week.runEngine', { count: missing })}
-                </Button>
-              </div>
+          <aside className="flex flex-col gap-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pb-2">
+            <Card className="flex flex-col gap-3 p-4">
+              <Button
+                variant="primary"
+                className="w-full"
+                disabled={running || missing === 0}
+                onClick={() => runEngine.mutate({})}
+                data-testid="run-engine"
+              >
+                {running ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                {running ? t('week.engineRunning') : t('week.runEngine', { count: missing })}
+              </Button>
               {w.last_run?.status === 'failed' && (
-                <p className="text-sm text-danger">{t('week.engineFailed', { error: w.last_run.error })}</p>
+                <p role="alert" className="text-sm text-danger">
+                  {t('week.engineFailed', { error: w.last_run.error })}
+                </p>
               )}
               {w.engine_remarks.length > 0 && (
-                <div className="text-sm">
-                  <p className="font-medium">{t('week.remarks')}</p>
-                  <ul className="list-disc pl-5 text-muted">
+                <details className="rounded-lg border border-primary-border bg-primary-softer p-3 text-sm">
+                  <summary className="cursor-pointer text-xs font-semibold tracking-wide text-primary uppercase">
+                    {t('week.remarks', { count: w.engine_remarks.length })}
+                  </summary>
+                  <ul className="mt-2 space-y-1 text-muted">
                     {w.engine_remarks.map((r) => (
-                      <li key={r}>{r}</li>
+                      <li key={r} className="flex gap-2">
+                        <AlertTriangle className="mt-1 size-3.5 shrink-0 text-primary" />
+                        {r}
+                      </li>
                     ))}
                   </ul>
-                </div>
+                </details>
               )}
             </Card>
             <ProposalsPanel
               week={w}
               placedIds={placedIds}
+              flash={flash}
               onStatus={(id, status) => patchProposal.mutate({ id, status })}
               onRegenerate={setRegen}
               running={running}
+              onAdded={(wk, proposalId) => {
+                setWeek(wk);
+                setFlash(proposalId);
+              }}
             />
-            <AddRecipe weekId={w.id} onAdded={setWeek} />
-            <Card>
-              <Field label={t('week.needs')}>
+            <Card className="p-4">
+              <Field label={t('week.needs')} hint={t('week.needsHint')}>
                 <NeedsField value={w.needs} onSave={(needs) => patchWeek.mutate({ needs })} />
               </Field>
             </Card>
-          </div>
+          </aside>
         </div>
       </div>
       <PrintMenu week={w} byId={byId} />
@@ -213,6 +251,8 @@ export function WeekPage() {
     </DndContext>
   );
 }
+
+type SlotPatch = Partial<Omit<Slot, 'guests'>> & { guests?: number | null };
 
 function NeedsField({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const [text, setText] = useState(value);
@@ -234,35 +274,78 @@ function WeekGrid({
 }: {
   week: Week;
   byId: Map<number, Proposal>;
-  onPatch: (id: number, data: Partial<Slot>) => void;
+  onPatch: (id: number, data: SlotPatch) => void;
 }) {
   const lang = useLang();
   const t = useT();
   const days = useMemo(() => [...new Set(week.slots.map((s) => s.day))], [week.slots]);
+  const locale = lang === 'en' ? 'en-GB' : 'fr-FR';
   return (
-    <div className="grid min-w-0 grid-cols-2 content-start gap-2 self-start sm:grid-cols-[88px_1fr_1fr]">
+    <div className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-[64px_1fr_1fr]">
       <div className="hidden sm:block" />
       {(['lunch', 'dinner'] as const).map((meal) => (
-        <div key={meal} className="text-center text-sm font-semibold">
+        <div key={meal} className="pl-1 text-2xs font-semibold tracking-[0.08em] text-muted uppercase">
           {t(`meal.${meal}`)}
         </div>
       ))}
-      {days.map((d) => (
-        <div key={d} className="contents">
-          <div className="col-span-2 pt-2 text-sm font-medium capitalize text-muted sm:col-span-1">
-            {dayLabel(d, lang)}
+      {days.map((d) => {
+        const date = parseIsoDate(d);
+        const weekend = date.getDay() === 0 || date.getDay() === 6;
+        return (
+          <div key={d} className="contents">
+            <div
+              className={cn(
+                'col-span-2 flex items-baseline gap-1.5 pt-2 sm:col-span-1 sm:flex-col sm:gap-0',
+                weekend && 'text-primary',
+              )}
+            >
+              <span className="text-2xs font-semibold tracking-wider text-muted uppercase">
+                {date.toLocaleDateString(locale, { weekday: 'short' })}
+              </span>
+              <span className="text-lg font-semibold tabular">{date.getDate()}</span>
+            </div>
+            {(['lunch', 'dinner'] as const).map((meal) => {
+              const slot = week.slots.find((s) => s.day === d && s.meal === meal);
+              return slot ? (
+                <SlotCell key={slot.id} slot={slot} byId={byId} onPatch={onPatch} />
+              ) : (
+                <div key={`${d}-${meal}`} />
+              );
+            })}
           </div>
-          {(['lunch', 'dinner'] as const).map((meal) => {
-            const slot = week.slots.find((s) => s.day === d && s.meal === meal);
-            return slot ? (
-              <SlotCell key={slot.id} slot={slot} byId={byId} onPatch={onPatch} />
-            ) : (
-              <div key={`${d}-${meal}`} />
-            );
-          })}
-        </div>
-      ))}
+        );
+      })}
     </div>
+  );
+}
+
+/** A text that looks like text until hovered or focused; saved when leaving the field. */
+function GhostInput({
+  value,
+  onSave,
+  placeholder,
+  className,
+}: {
+  value: string;
+  onSave: (v: string) => void;
+  placeholder: string;
+  className?: string;
+}) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <Input
+      aria-label={placeholder}
+      className={cn(
+        'h-7 border-transparent bg-transparent px-1.5 text-sm shadow-none hover:border-border-strong focus:bg-surface pointer-coarse:h-10',
+        className,
+      )}
+      placeholder={placeholder}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => text !== value && onSave(text)}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+    />
   );
 }
 
@@ -273,7 +356,7 @@ function SlotCell({
 }: {
   slot: Slot;
   byId: Map<number, Proposal>;
-  onPatch: (id: number, data: Partial<Slot>) => void;
+  onPatch: (id: number, data: SlotPatch) => void;
 }) {
   const t = useT();
   const { isOver, setNodeRef } = useDroppable({
@@ -281,79 +364,144 @@ function SlotCell({
     disabled: !slot.covered || !!slot.fixed,
   });
   const placed = slot.proposal_id ? byId.get(slot.proposal_id) : undefined;
-  const [offTrack, setOffTrack] = useState(slot.off_track);
-  const [event, setEvent] = useState(slot.event);
-  useEffect(() => setOffTrack(slot.off_track), [slot.off_track]);
-  useEffect(() => setEvent(slot.event), [slot.event]);
+  const free = slot.covered && !slot.fixed && !placed && !slot.off_track;
   return (
     <div
       ref={setNodeRef}
       data-testid={`slot-${slot.position}`}
       className={cn(
-        'flex min-h-24 flex-col gap-2 rounded-md border p-2 text-sm',
-        slot.covered ? 'border-border bg-surface' : 'border-dashed border-border bg-transparent opacity-60',
-        isOver && 'border-primary ring-2 ring-primary',
+        'group relative flex min-h-[76px] min-w-0 flex-col gap-1 rounded-lg border p-2 transition-colors',
+        !slot.covered && 'border-dashed border-border bg-transparent',
+        free && 'border-dashed border-border-strong bg-surface-sunken/40',
+        slot.covered && !free && 'border-border bg-surface shadow-xs',
+        slot.covered && slot.fixed && 'border-l-[3px] border-l-subtle/50',
+        isOver && 'border-primary bg-primary-softer ring-2 ring-ring',
       )}
     >
       <div className="flex items-center gap-2">
-        <Checkbox
-          checked={slot.covered}
-          aria-label={t('week.covered')}
-          onChange={(e) => onPatch(slot.id, { covered: e.target.checked })}
-        />
-        {slot.covered && (
-          <label className="ml-auto flex items-center gap-1 text-xs text-muted">
-            {t('week.guests')}
-            <Input
-              type="number"
-              min={0}
-              max={50}
-              className="h-8 w-14 px-2"
-              value={slot.guests}
-              onChange={(e) => onPatch(slot.id, { guests: Number(e.target.value) })}
-            />
-          </label>
+        <label className="-m-1 inline-flex items-center gap-1.5 rounded-md p-1 hover:bg-primary-soft/50">
+          <Checkbox
+            checked={slot.covered}
+            className="accent-success"
+            onChange={(e) => onPatch(slot.id, { covered: e.target.checked })}
+          />
+          <span className="sr-only">{t('week.covered')}</span>
+        </label>
+        {!slot.covered && <span className="text-xs text-subtle italic">{t('week.notCovered')}</span>}
+        {slot.covered && slot.fixed && (
+          <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+            <Lock className="size-3 shrink-0 text-subtle" aria-hidden="true" />
+            <span className="truncate">{slot.fixed}</span>
+          </span>
         )}
+        {slot.covered && <GuestsControl slot={slot} onChange={(guests) => onPatch(slot.id, { guests })} />}
       </div>
-      {slot.covered && slot.fixed && <Badge tone="primary">{slot.fixed}</Badge>}
       {slot.covered && !slot.fixed && placed && (
-        <div className="flex items-start gap-1">
-          <DishChip proposal={placed} />
-          <button
-            type="button"
+        <div className="flex min-w-0 items-center gap-1">
+          <DishChip proposal={placed} placed />
+          <Button
+            variant="danger-ghost"
+            size="icon-sm"
             aria-label={t('week.unplace')}
-            className="mt-1 text-muted hover:text-danger"
             onClick={() => onPatch(slot.id, { proposal_id: null })}
           >
-            <X className="size-4" />
-          </button>
+            <X />
+          </Button>
         </div>
       )}
       {slot.covered && !slot.fixed && !placed && (
-        <Input
-          className="h-8 px-2 text-xs"
+        <GhostInput
+          value={slot.off_track}
           placeholder={t('week.offTrack')}
-          value={offTrack}
-          onChange={(e) => setOffTrack(e.target.value)}
-          onBlur={() => offTrack !== slot.off_track && onPatch(slot.id, { off_track: offTrack })}
-          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          onSave={(off_track) => onPatch(slot.id, { off_track })}
+          className={cn(!slot.off_track && 'placeholder:text-subtle/80')}
         />
       )}
       {slot.covered && (
-        <Input
-          className="mt-auto h-8 px-2 text-xs"
-          placeholder={t('week.event')}
-          value={event}
-          onChange={(e) => setEvent(e.target.value)}
-          onBlur={() => event !== slot.event && onPatch(slot.id, { event })}
-          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-        />
+        <div className="mt-auto flex items-center gap-1">
+          <PartyPopper
+            aria-hidden="true"
+            className={cn('size-3.5 shrink-0', slot.event ? 'text-primary' : 'text-subtle/50')}
+          />
+          <GhostInput
+            value={slot.event}
+            placeholder={t('week.event')}
+            onSave={(event) => onPatch(slot.id, { event })}
+            className={cn(
+              'h-6 text-xs placeholder:text-transparent group-hover:placeholder:text-subtle focus:placeholder:text-subtle pointer-coarse:placeholder:text-subtle',
+              slot.event && 'font-medium text-primary',
+            )}
+          />
+        </div>
       )}
     </div>
   );
 }
 
-function DishChip({ proposal }: { proposal: Proposal }) {
+/** R-WEEK-05: the number of guests follows Administration (people present) until it is set by hand. */
+function GuestsControl({ slot, onChange }: { slot: Slot; onChange: (guests: number | null) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const zero = slot.guests === 0;
+  const title = slot.guests_auto ? t('week.guestsAuto') : t('week.guestsManual');
+  return (
+    <fieldset
+      className="relative ml-auto"
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+      onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
+    >
+      <button
+        type="button"
+        title={title}
+        aria-expanded={open}
+        aria-label={`${t('week.guests')} : ${slot.guests}. ${title}`}
+        data-testid="guests"
+        onClick={() => setOpen((o) => !o)}
+        className={cn(
+          'inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs font-medium tabular pointer-coarse:h-9 pointer-coarse:px-3',
+          slot.guests_auto
+            ? 'border-border bg-surface text-muted hover:border-border-strong'
+            : 'border-primary-border bg-primary-soft text-primary',
+          zero && 'border-danger-border bg-danger-soft text-danger',
+        )}
+      >
+        <Users className="size-3.5" aria-hidden="true" />
+        {slot.guests}
+      </button>
+      {open && (
+        <div className="absolute top-full right-0 z-30 mt-1 flex w-56 flex-col gap-2 rounded-lg border border-border bg-surface-raised p-3 shadow-lg">
+          <p className="text-xs text-muted">{zero && slot.guests_auto ? t('week.guestsNobody') : title}</p>
+          <div className="flex items-center gap-1">
+            <Button
+              size="icon-sm"
+              aria-label={t('week.guestsLess')}
+              disabled={slot.guests <= 0}
+              onClick={() => onChange(slot.guests - 1)}
+            >
+              <Minus />
+            </Button>
+            <span className="w-8 text-center text-sm font-semibold tabular">{slot.guests}</span>
+            <Button
+              size="icon-sm"
+              aria-label={t('week.guestsMore')}
+              onClick={() => onChange(slot.guests + 1)}
+            >
+              <Plus />
+            </Button>
+          </div>
+          {!slot.guests_auto && (
+            <Button variant="ghost" size="sm" className="justify-start" onClick={() => onChange(null)}>
+              <RotateCcw />
+              {t('week.guestsReset')}
+            </Button>
+          )}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+function DishChip({ proposal, placed = false }: { proposal: Proposal; placed?: boolean }) {
   const t = useT();
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: `p-${proposal.id}`,
@@ -363,138 +511,312 @@ function DishChip({ proposal }: { proposal: Proposal }) {
       type="button"
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform) }}
+      title={proposal.label}
       className={cn(
-        'flex flex-1 touch-none items-start gap-1 rounded-md border border-primary/40 bg-primary-soft px-2 py-1 text-left',
-        isDragging && 'z-10 shadow-lg',
+        'flex min-w-0 flex-1 cursor-grab touch-none items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm font-medium active:cursor-grabbing',
+        placed ? 'border border-success-border bg-success-soft text-success' : 'hover:bg-primary-softer',
+        isDragging && 'z-10 rotate-1 bg-surface-raised opacity-90 shadow-lg',
       )}
       {...listeners}
       {...attributes}
       aria-label={t('week.dragDish', { dish: proposal.label })}
     >
-      <GripVertical className="mt-0.5 size-4 shrink-0 text-primary" />
-      <span className="font-medium">{proposal.label}</span>
+      <GripVertical className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+      <span className="truncate">{proposal.label}</span>
     </button>
+  );
+}
+
+function ProposalRow({
+  p,
+  flash,
+  running,
+  onStatus,
+  onRegenerate,
+}: {
+  p: Proposal;
+  flash: boolean;
+  running: boolean;
+  onStatus: (id: number, status: Proposal['status']) => void;
+  onRegenerate: (p: Proposal) => void;
+}) {
+  const t = useT();
+  const reason = p.reason && !['ok', 'bonus'].includes(p.reason.trim().toLowerCase()) ? p.reason : '';
+  return (
+    <div
+      data-testid="proposal"
+      className={cn(
+        'group/row flex flex-col gap-1 rounded-md px-1 py-1 hover:bg-primary-softer/70',
+        flash && 'motion-safe:animate-[flash_1.6s_ease-out]',
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-1">
+        {p.status === 'rejected' ? (
+          <span className="flex-1 truncate px-1.5 text-sm text-subtle line-through">{p.label}</span>
+        ) : (
+          <DishChip proposal={p} />
+        )}
+        <span className="flex shrink-0 items-center gap-0.5">
+          {p.source === 'new' && <Badge tone="primary">{t('source.new')}</Badge>}
+          {p.recipe_status === 'to_test' && p.source !== 'new' && <Badge>{t('status.to_test')}</Badge>}
+          {p.status === 'proposed' && (
+            <Button
+              size="icon-sm"
+              variant="success-outline"
+              aria-label={t('week.keep')}
+              title={t('week.keep')}
+              onClick={() => onStatus(p.id, 'kept')}
+            >
+              <Check />
+            </Button>
+          )}
+          {p.status === 'rejected' ? (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t('week.keep')}
+              title={t('week.keep')}
+              onClick={() => onStatus(p.id, 'kept')}
+            >
+              <Undo2 />
+            </Button>
+          ) : (
+            <>
+              <Button
+                size="icon-sm"
+                variant="danger-ghost"
+                aria-label={t('week.reject')}
+                title={t('week.reject')}
+                onClick={() => onStatus(p.id, 'rejected')}
+              >
+                <X />
+              </Button>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={t('week.regenerate')}
+                title={t('week.regenerate')}
+                disabled={running}
+                onClick={() => onRegenerate(p)}
+              >
+                <RefreshCw />
+              </Button>
+            </>
+          )}
+        </span>
+      </div>
+      {reason && p.status !== 'rejected' && <p className="line-clamp-2 pl-7 text-xs text-muted">{reason}</p>}
+    </div>
   );
 }
 
 function ProposalsPanel({
   week,
   placedIds,
+  flash,
   onStatus,
   onRegenerate,
+  onAdded,
   running,
 }: {
   week: Week;
   placedIds: Set<number>;
+  flash: number | null;
   onStatus: (id: number, status: Proposal['status']) => void;
   onRegenerate: (p: Proposal) => void;
+  onAdded: (w: Week, proposalId: number) => void;
   running: boolean;
 }) {
   const t = useT();
+  const [adding, setAdding] = useState(false);
+  const kept = week.proposals.filter((p) => p.status === 'kept' && !placedIds.has(p.id));
   const groups: { key: string; items: Proposal[] }[] = [
     { key: 'week.toDecide', items: week.proposals.filter((p) => p.status === 'proposed' && !p.bonus) },
-    {
-      key: 'week.keptToPlace',
-      items: week.proposals.filter((p) => p.status === 'kept' && !placedIds.has(p.id)),
-    },
     { key: 'week.bonus', items: week.proposals.filter((p) => p.status === 'proposed' && p.bonus) },
-    { key: 'week.rejected', items: week.proposals.filter((p) => p.status === 'rejected') },
   ];
+  const rejected = week.proposals.filter((p) => p.status === 'rejected');
+  const row = (p: Proposal) => (
+    <ProposalRow
+      key={p.id}
+      p={p}
+      flash={flash === p.id}
+      running={running}
+      onStatus={onStatus}
+      onRegenerate={onRegenerate}
+    />
+  );
   return (
-    <Card className="flex flex-col gap-4">
+    <Card className="flex flex-col gap-4 p-4">
+      <section className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <GroupTitle count={week.counter.kept}>{t('week.keptToPlace')}</GroupTitle>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-mr-1 text-primary"
+            onClick={() => setAdding((a) => !a)}
+          >
+            <Plus />
+            {t('week.addRecipe')}
+          </Button>
+        </div>
+        {adding && (
+          <AddRecipe
+            weekId={week.id}
+            existing={new Set(week.proposals.filter((p) => p.status !== 'rejected').map((p) => p.recipe_id))}
+            onClose={() => setAdding(false)}
+            onAdded={onAdded}
+          />
+        )}
+        {kept.map(row)}
+        {kept.length === 0 && !adding && <p className="py-2 text-xs text-subtle">{t('week.keptEmpty')}</p>}
+      </section>
       {groups.map((g) =>
         g.items.length === 0 ? null : (
-          <section key={g.key} className="flex flex-col gap-2">
-            <h2 className="text-sm font-semibold">{t(g.key)}</h2>
-            {g.items.map((p) => (
-              <div
-                key={p.id}
-                className="flex flex-col gap-1 rounded-md border border-border p-2"
-                data-testid="proposal"
-              >
-                <div className="flex items-start gap-2">
-                  {p.status === 'rejected' ? (
-                    <span className="flex-1 text-muted line-through">{p.label}</span>
-                  ) : (
-                    <DishChip proposal={p} />
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-1">
-                  <Badge tone={p.source === 'new' ? 'primary' : 'neutral'}>{t(`source.${p.source}`)}</Badge>
-                  {p.recipe_status === 'to_test' && <Badge tone="primary">{t('status.to_test')}</Badge>}
-                  {p.recipe_status === 'validated' && <Badge tone="success">{t('status.validated')}</Badge>}
-                  <span className="ml-auto flex gap-1">
-                    {p.status !== 'kept' && (
-                      <Button
-                        size="sm"
-                        variant="success"
-                        aria-label={t('week.keep')}
-                        onClick={() => onStatus(p.id, 'kept')}
-                      >
-                        <Check className="size-4" />
-                      </Button>
-                    )}
-                    {p.status !== 'rejected' && (
-                      <Button
-                        size="sm"
-                        aria-label={t('week.reject')}
-                        onClick={() => onStatus(p.id, 'rejected')}
-                      >
-                        <X className="size-4" />
-                      </Button>
-                    )}
-                    {p.status !== 'rejected' && (
-                      <Button
-                        size="sm"
-                        aria-label={t('week.regenerate')}
-                        disabled={running}
-                        onClick={() => onRegenerate(p)}
-                      >
-                        <RefreshCw className="size-4" />
-                      </Button>
-                    )}
-                  </span>
-                </div>
-                {p.reason && p.status !== 'rejected' && <p className="text-xs text-muted">{p.reason}</p>}
-              </div>
-            ))}
+          <section key={g.key} className="flex flex-col gap-1.5 border-t border-border pt-3">
+            <GroupTitle count={g.items.length}>{t(g.key)}</GroupTitle>
+            {g.items.map(row)}
           </section>
         ),
       )}
-      {week.proposals.length === 0 && <p className="text-sm text-muted">{t('week.noProposal')}</p>}
+      {rejected.length > 0 && (
+        <details className="border-t border-border pt-3">
+          <summary className="cursor-pointer list-none">
+            <GroupTitle count={rejected.length} className="inline-flex">
+              {t('week.rejected')}
+            </GroupTitle>
+          </summary>
+          <div className="mt-1.5 flex flex-col gap-1">{rejected.map(row)}</div>
+        </details>
+      )}
+      {week.proposals.length === 0 && <EmptyState icon={<Sparkles />}>{t('week.noProposal')}</EmptyState>}
     </Card>
   );
 }
 
-function AddRecipe({ weekId, onAdded }: { weekId: number; onAdded: (w: Week) => void }) {
+/** Manual add: search the recipe base (1 letter is enough), Enter or a click adds the first / chosen recipe;
+ * no result offers to create the recipe and add it at once. */
+function AddRecipe({
+  weekId,
+  existing,
+  onAdded,
+  onClose,
+}: {
+  weekId: number;
+  existing: Set<number | null>;
+  onAdded: (w: Week, proposalId: number) => void;
+  onClose: () => void;
+}) {
   const t = useT();
+  const lang = useLang();
+  const toast = useToast();
   const [q, setQ] = useState('');
+  const [active, setActive] = useState(0);
+  const query = q.trim();
   const results = useQuery({
-    queryKey: ['recipes', q],
-    queryFn: () => api.get<Recipe[]>(`/recipes?q=${encodeURIComponent(q)}`),
-    enabled: q.trim().length >= 2,
+    queryKey: ['recipes', query],
+    queryFn: () => api.get<Recipe[]>(`/recipes?q=${encodeURIComponent(query)}`),
+    enabled: query.length >= 1,
   });
+  const items = (results.data ?? []).filter((r) => r.status !== 'failed').slice(0, 8);
+  // Enter takes the highlighted recipe, or the first one not yet in the week.
+  const firstFree = items.findIndex((r) => !existing.has(r.id));
+  const current = items[active] && !existing.has(items[active].id) ? active : firstFree;
+  const done = (w: Week, name: string) => {
+    const added = [...w.proposals].sort((a, b) => b.id - a.id)[0];
+    onAdded(w, added?.id ?? 0);
+    setQ('');
+    toast(t('week.added', { dish: name }));
+  };
   const add = useMutation({
-    mutationFn: (recipeId: number) => api.post<Week>(`/weeks/${weekId}/proposals`, { recipe_id: recipeId }),
-    onSuccess: (w) => {
-      onAdded(w);
-      setQ('');
-    },
+    mutationFn: (r: Recipe) => api.post<Week>(`/weeks/${weekId}/proposals`, { recipe_id: r.id }),
+    onSuccess: (w, r) => done(w, r.name),
+    onError: (e) => toast(errorText(lang, e), { tone: 'error' }),
   });
+  const create = useMutation({
+    mutationFn: async (name: string) => {
+      const r = await api.post<Recipe>('/recipes', { name });
+      return api.post<Week>(`/weeks/${weekId}/proposals`, { recipe_id: r.id });
+    },
+    onSuccess: (w, name) => done(w, name),
+    onError: (e) => toast(errorText(lang, e), { tone: 'error' }),
+  });
+  const choose = (r: Recipe | undefined) => {
+    if (r && !existing.has(r.id)) add.mutate(r);
+  };
+  const listId = 'add-recipe-list';
   return (
-    <Card className="flex flex-col gap-2">
-      <Field label={t('week.addRecipe')}>
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('week.searchRecipe')} />
-      </Field>
-      {(results.data ?? [])
-        .filter((r) => r.status !== 'failed')
-        .slice(0, 8)
-        .map((r) => (
-          <Button key={r.id} variant="ghost" className="justify-start" onClick={() => add.mutate(r.id)}>
-            + {r.name}
-          </Button>
-        ))}
-    </Card>
+    <div className="relative">
+      <Input
+        autoFocus
+        aria-controls={listId}
+        aria-label={t('week.addRecipe')}
+        placeholder={t('week.searchRecipe')}
+        value={q}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setActive(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onClose();
+          if (e.key === 'ArrowDown') setActive((a) => Math.min(a + 1, Math.max(items.length - 1, 0)));
+          if (e.key === 'ArrowUp') setActive((a) => Math.max(a - 1, 0));
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            if (current >= 0) choose(items[current]);
+            else if (items.length === 0 && query && results.isSuccess) create.mutate(query);
+          }
+        }}
+      />
+      {query.length > 0 && (
+        <ul
+          id={listId}
+          className="mt-1 flex flex-col overflow-hidden rounded-md border border-border bg-surface-raised py-1 shadow-md"
+        >
+          {results.isFetching && items.length === 0 && (
+            <li className="px-3 py-1.5 text-xs text-muted">{t('common.searching')}</li>
+          )}
+          {items.map((r, i) => {
+            const already = existing.has(r.id);
+            return (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  disabled={already}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => choose(r)}
+                  className={cn(
+                    'flex h-8 w-full items-center gap-2 px-3 text-left text-sm disabled:text-subtle pointer-coarse:h-11',
+                    i === current && 'bg-primary-softer',
+                  )}
+                >
+                  <span className="truncate">{r.name}</span>
+                  {already ? (
+                    <span className="ml-auto text-2xs text-subtle">{t('week.alreadyInWeek')}</span>
+                  ) : (
+                    r.status === 'to_test' && <Badge className="ml-auto">{t('status.to_test')}</Badge>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+          {results.isSuccess && items.length === 0 && (
+            <li>
+              <p className="px-3 pt-1 text-xs text-muted">{t('week.noRecipeFound', { q: query })}</p>
+              <button
+                type="button"
+                disabled={create.isPending}
+                onClick={() => create.mutate(query)}
+                className="flex h-8 w-full items-center gap-2 bg-primary-softer px-3 text-left text-sm font-medium text-primary pointer-coarse:h-11"
+              >
+                <Plus className="size-3.5" />
+                {t('week.createRecipe', { q: query })}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -531,7 +853,7 @@ function RegenerateDialog({
             autoFocus
           />
         </Field>
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 pt-1">
           <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button type="submit" variant="primary">
             {t('week.regenerate')}

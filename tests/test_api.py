@@ -288,25 +288,72 @@ def test_R_PROP_01_discovery_enters_recipe_base_only_when_kept(client):
 
 
 def test_R_SEC_01_api_keys_set_in_administration_are_never_returned(client):
-    assert client.get("/api/secrets").json()["anthropic_api_key"] == {"set": False, "hint": ""}
-    r = client.put("/api/secrets", json={"anthropic_api_key": "sk-ant-invented-key-1234", "tavily_api_key": None})
+    # Default config: one AI provider (Anthropic), no search provider.
+    assert client.get("/api/secrets").json() == {"ai:anthropic": {"set": False, "hint": ""}}
+    cfg = client.get("/api/config").json()
+    cfg["search_providers"] = [{"id": "tavily", "kind": "tavily", "name": "Tavily"}]
+    configure(client, search_providers=cfg["search_providers"])
+    r = client.put("/api/secrets", json={"ai:anthropic": "sk-ant-invented-key-1234", "search:tavily": None})
     assert r.json() == {
-        "anthropic_api_key": {"set": True, "hint": "…1234"},
-        "tavily_api_key": {"set": False, "hint": ""},
+        "ai:anthropic": {"set": True, "hint": "…1234"},
+        "search:tavily": {"set": False, "hint": ""},
     }
     assert "invented" not in client.get("/api/secrets").text
     assert "invented" not in client.get("/api/config").text
-    # None keeps the key, "" deletes it.
-    client.put("/api/secrets", json={"tavily_api_key": "tvly-invented-5678"})
-    assert client.get("/api/secrets").json()["anthropic_api_key"]["set"] is True
-    client.put("/api/secrets", json={"anthropic_api_key": ""})
-    assert client.get("/api/secrets").json()["anthropic_api_key"]["set"] is False
+    # None keeps the key, "" deletes it; a key of an unknown provider is refused.
+    client.put("/api/secrets", json={"search:tavily": "tvly-invented-5678"})
+    assert client.get("/api/secrets").json()["ai:anthropic"]["set"] is True
+    client.put("/api/secrets", json={"ai:anthropic": ""})
+    assert client.get("/api/secrets").json()["ai:anthropic"]["set"] is False
+    assert client.put("/api/secrets", json={"ai:nope": "x"}).status_code == 422
+    # Removing a provider removes its key.
+    configure(client, search_providers=[])
+    assert "search:tavily" not in client.get("/api/secrets").json()
+    configure(client, search_providers=cfg["search_providers"])
+    assert client.get("/api/secrets").json()["search:tavily"]["set"] is False
     # API tokens (MCP, agents) can neither read nor write the keys.
     token = client.post("/api/tokens", json={"name": "agent", "scope": "write"}).json()["token"]
     client.post("/api/auth/logout")
     h = {"authorization": f"Bearer {token}"}
     assert client.get("/api/secrets", headers=h).status_code == 403
-    assert client.put("/api/secrets", json={"anthropic_api_key": "x"}, headers=h).status_code == 403
+    assert client.put("/api/secrets", json={"ai:anthropic": "x"}, headers=h).status_code == 403
+    assert client.get("/api/ai/providers/anthropic/models", headers=h).status_code == 403
+
+
+def test_R_AI_01_providers_are_validated(client):
+    cfg = client.get("/api/config").json()
+    bad = [
+        [{"id": "a", "kind": "anthropic", "name": "A"}, {"id": "a", "kind": "openai", "name": "B"}],  # same id
+        [{"id": "local", "kind": "openai_compatible", "name": "Local"}],  # no base URL
+        [{"id": "Bad Id", "kind": "openai", "name": "X"}],
+    ]
+    for providers in bad:
+        assert client.put("/api/config", json={**cfg, "ai_providers": providers}).status_code == 422
+    good = [
+        {"id": "anthropic", "kind": "anthropic", "name": "Anthropic"},
+        {"id": "local", "kind": "openai_compatible", "name": "Local", "base_url": "http://llm.example.test/v1"},
+    ]
+    assert client.put("/api/config", json={**cfg, "ai_providers": good}).status_code == 200
+    assert set(client.get("/api/secrets").json()) == {"ai:anthropic", "ai:local"}
+
+
+def test_R_AI_02_models_need_the_provider_key(client):
+    assert client.get("/api/ai/providers/anthropic/models").status_code == 409
+    assert client.get("/api/ai/providers/nope/models").status_code == 404
+
+
+def test_R_AI_01_config_of_version_0_1_is_taken_over():
+    from itadaki.domain.config import AppConfig, Secrets
+
+    cfg = AppConfig.model_validate(
+        {"llm_model": "claude-sonnet-5-5", "web_search": "searxng", "searxng_url": "https://search.example.test"}
+    )
+    assert (cfg.ai_model.provider_id, cfg.ai_model.model) == ("anthropic", "claude-sonnet-5-5")
+    assert cfg.claude_web_search is False
+    assert [(s.kind, s.url) for s in cfg.search_providers] == [("searxng", "https://search.example.test")]
+    assert AppConfig.model_validate({"web_search": "claude"}).claude_web_search is True
+    secrets = Secrets.model_validate({"anthropic_api_key": "sk-ant-x", "tavily_api_key": ""})
+    assert secrets.keys == {"ai:anthropic": "sk-ant-x"}
 
 
 def test_R_SEC_01_engine_without_claude_key_is_refused_before_any_run(tmp_path):
@@ -342,3 +389,54 @@ def test_R_WEEK_02_slot_count_is_set_in_administration(client):
     w = client.post(f"/api/weeks/{wid}/typical").json()
     assert len(w["slots"]) == 14
     assert client.put("/api/config", json={**client.get("/api/config").json(), "slot_count": 15}).status_code == 422
+
+
+def test_R_WEEK_05_guests_follow_administration_until_set_by_hand(client):
+    ids = seed(client)
+    wid = open_week(client)["id"]  # opened before any guest is configured
+    assert client.get(f"/api/weeks/{wid}").json()["slots"][0]["guests"] == 0
+    cfg = client.get("/api/config").json()
+    all_keys = [s["key"] for s in cfg["typical_week"]]
+    configure(client, people=[{"name": "A", "presence": all_keys}, {"name": "B", "presence": all_keys}])
+    w = client.get(f"/api/weeks/{wid}").json()
+    tue = w["slots"][0]
+    assert tue["guests"] == 2 and tue["guests_auto"] is True  # the open week follows the Administration
+    w = client.patch(f"/api/weeks/{wid}/slots/{tue['id']}", json={"guests": 5}).json()
+    assert (w["slots"][0]["guests"], w["slots"][0]["guests_auto"]) == (5, False)
+    configure(client, people=[{"name": "A", "presence": all_keys}])
+    w = client.get(f"/api/weeks/{wid}").json()
+    assert w["slots"][0]["guests"] == 5 and w["slots"][1]["guests"] == 1
+    # The shopping list uses the same numbers.
+    w = client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": ids["Curry test"]}).json()
+    client.patch(f"/api/weeks/{wid}/slots/{tue['id']}", json={"proposal_id": w["proposals"][0]["id"]})
+    items = client.post(f"/api/weeks/{wid}/shopping").json()["items"]
+    poulet = next(i for i in items if i["name"] == "Poulet")
+    assert poulet["quantity"] == 750  # 600 g for 4, scaled to 5
+    w = client.patch(f"/api/weeks/{wid}/slots/{tue['id']}", json={"guests": None}).json()
+    assert (w["slots"][0]["guests"], w["slots"][0]["guests_auto"]) == (1, True)
+
+
+def test_R_WEEK_05_migration_puts_existing_slots_on_automatic(tmp_path):
+    import sqlite3
+
+    from alembic import command
+    from alembic.config import Config
+
+    from itadaki.db import MIGRATIONS_DIR, make_engine
+
+    engine = make_engine(tmp_path / "m.db")
+    cfg = Config()
+    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0002")
+        conn.exec_driver_sql(
+            "INSERT INTO weeks (id, start_date, needs, checked_habits, engine_remarks, updated_at) "
+            "VALUES (1, '2026-12-22', '', '[]', '[]', '2026-12-21 09:00:00')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO slots (week_id, position, day, meal, covered, guests, event, fixed, "
+            "off_track) VALUES (1, 0, '2026-12-22', 'dinner', 1, 0, '', '', '')"
+        )
+        command.upgrade(cfg, "head")
+    assert sqlite3.connect(tmp_path / "m.db").execute("SELECT guests FROM slots").fetchall() == [(None,)]

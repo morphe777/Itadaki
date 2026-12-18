@@ -11,7 +11,14 @@ from sqlalchemy.orm import Session
 
 from itadaki.domain import shopping
 from itadaki.domain.config import AppConfig, Secrets, secret_hint
-from itadaki.domain.week import SlotState, align_week_start, counter, initial_slot_values, week_slots
+from itadaki.domain.week import (
+    SlotState,
+    align_week_start,
+    counter,
+    initial_slot_values,
+    slot_guests,
+    week_slots,
+)
 from itadaki.engine.schemas import MenuItemOut, MenuOut, RecipeOut
 from itadaki.models import (
     Component,
@@ -47,6 +54,11 @@ def get_config(db: Session) -> AppConfig:
 
 def save_config(db: Session, cfg: AppConfig) -> AppConfig:
     db.merge(Setting(key=CONFIG_KEY, value=cfg.model_dump(mode="json")))
+    # R-SEC-01: a removed provider takes its key with it.
+    secrets = get_secrets(db)
+    kept = {k: v for k, v in secrets.keys.items() if k in cfg.secret_names()}
+    if kept != secrets.keys:
+        db.merge(Setting(key=SECRETS_KEY, value=Secrets(keys=kept).model_dump()))
     return cfg
 
 
@@ -58,19 +70,29 @@ def get_secrets(db: Session) -> Secrets:
     return Secrets.model_validate(row.value) if row else Secrets()
 
 
-def save_secrets(db: Session, changes: dict[str, str | None]) -> Secrets:
-    """R-SEC-01: None keeps the stored value, "" deletes it, any other text replaces it."""
-    data = get_secrets(db).model_dump()
+def save_secrets(db: Session, cfg: AppConfig, changes: dict[str, str | None]) -> Secrets:
+    """R-SEC-01: None keeps the stored key, "" deletes it, any other text replaces it. Only keys of configured
+    providers are accepted."""
+    allowed = cfg.secret_names()
+    unknown = [n for n in changes if n not in allowed]
+    if unknown:
+        raise HTTPException(422, f"unknown key names: {unknown}")
+    keys = dict(get_secrets(db).keys)
     for name, value in changes.items():
-        if name in data and value is not None:
-            data[name] = value.strip()
-    secrets = Secrets.model_validate(data)
+        if value is None:
+            continue
+        if value.strip():
+            keys[name] = value.strip()
+        else:
+            keys.pop(name, None)
+    secrets = Secrets(keys=keys)
     db.merge(Setting(key=SECRETS_KEY, value=secrets.model_dump()))
     return secrets
 
 
-def secrets_status(secrets: Secrets) -> dict[str, dict[str, Any]]:
-    return {name: {"set": bool(v), "hint": secret_hint(v)} for name, v in secrets.model_dump().items()}
+def secrets_status(secrets: Secrets, cfg: AppConfig) -> dict[str, dict[str, Any]]:
+    """For each key the Administration asks for: whether it is set, and its last 4 characters."""
+    return {n: {"set": bool(secrets.get(n)), "hint": secret_hint(secrets.get(n))} for n in cfg.secret_names()}
 
 
 # ---------------------------------------------------------------- recipes
@@ -211,7 +233,7 @@ def load_typical_week(week: Week, cfg: AppConfig) -> None:
             continue
         slot.position = spec.position
         slot.covered = bool(values["covered"])
-        slot.guests = int(values["guests"])  # type: ignore[call-overload]
+        slot.guests = None  # R-WEEK-05: back to automatic
         slot.fixed = str(values["fixed"])
         slot.fixed_recipe_id = values["fixed_recipe_id"]  # type: ignore[assignment]
         if not slot.covered or slot.fixed:
@@ -227,6 +249,7 @@ def week_counter(week: Week) -> dict[str, int]:
 
 
 def week_dict(db: Session, week: Week) -> dict[str, Any]:
+    cfg = get_config(db)
     run = db.scalar(select(EngineRun).where(EngineRun.week_id == week.id).order_by(EngineRun.id.desc()).limit(1))
     kept = [p for p in week.proposals if p.status == "kept"]
     return {
@@ -244,7 +267,8 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "day": s.day,
                 "meal": s.meal,
                 "covered": s.covered,
-                "guests": s.guests,
+                "guests": slot_guests(cfg, s.day, s.meal, s.guests),
+                "guests_auto": s.guests is None,
                 "event": s.event,
                 "fixed": s.fixed,
                 "fixed_recipe_id": s.fixed_recipe_id,
@@ -286,11 +310,13 @@ def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> 
     slot = next((s for s in week.slots if s.id == slot_id), None)
     if slot is None:
         raise not_found("slot")
-    for key in ("covered", "guests", "event", "fixed", "off_track"):
+    for key in ("covered", "event", "fixed", "off_track"):
         if key in data and data[key] is not None:
             setattr(slot, key, data[key])
-    if slot.guests < 0:
-        raise HTTPException(422, "guests must be >= 0")
+    if "guests" in data:  # R-WEEK-05: null = back to automatic
+        if data["guests"] is not None and data["guests"] < 0:
+            raise HTTPException(422, "guests must be >= 0")
+        slot.guests = data["guests"]
     if "proposal_id" in data:
         pid = data["proposal_id"]
         if pid is None:
@@ -384,9 +410,10 @@ def store_menu(db: Session, week: Week, menu: MenuOut, remarks: list[str], repla
 # ---------------------------------------------------------------- shopping list
 
 
-def _needs_of_slot(db: Session, week: Week, slot: Slot) -> tuple[str, list[shopping.Need]]:
+def _needs_of_slot(db: Session, week: Week, slot: Slot, cfg: AppConfig) -> tuple[str, list[shopping.Need]]:
     if not slot.covered or slot.off_track:  # R-SHOP-03: meals outside tracking have no impact
         return "", []
+    guests = slot_guests(cfg, slot.day, slot.meal, slot.guests)
     recipe: Recipe | None = None
     if slot.proposal_id:
         p = next((x for x in week.proposals if x.id == slot.proposal_id), None)
@@ -394,7 +421,7 @@ def _needs_of_slot(db: Session, week: Week, slot: Slot) -> tuple[str, list[shopp
             comps = [c for c in (db.get(Component, i) for i in p.component_ids) if c is not None]
             label = " + ".join(c.name for c in comps)
             return label, [
-                shopping.Need(i.name, shopping.per_person(i.quantity_per_person, slot.guests), i.unit, label)
+                shopping.Need(i.name, shopping.per_person(i.quantity_per_person, guests), i.unit, label)
                 for c in comps
                 for i in c.ingredients
             ]
@@ -404,7 +431,7 @@ def _needs_of_slot(db: Session, week: Week, slot: Slot) -> tuple[str, list[shopp
     if recipe is None:
         return "", []
     return recipe.name, [
-        shopping.Need(i.name, shopping.scale(i.quantity, slot.guests, recipe.base_servings), i.unit, recipe.name)
+        shopping.Need(i.name, shopping.scale(i.quantity, guests, recipe.base_servings), i.unit, recipe.name)
         for i in recipe.ingredients
     ]
 
@@ -418,7 +445,7 @@ def generate_shopping(db: Session, week: Week, cfg: AppConfig) -> None:
     """Rebuild the menu, habit and consumable lines. Notepad lines (typed by hand) are kept."""
     needs: list[shopping.Need] = []
     for slot in week.slots:
-        needs += _needs_of_slot(db, week, slot)[1]
+        needs += _needs_of_slot(db, week, slot, cfg)[1]
     week.shopping_items = [i for i in week.shopping_items if i.origin == "notepad"]
     for line in shopping.group(needs):
         week.shopping_items.append(

@@ -2,6 +2,24 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
+## [0.2.0] - 2026-12-18
+### Added
+- Several AI providers in Administration (Anthropic, OpenAI, OpenRouter, OpenAI-compatible API), each with its key; the model is chosen per provider, with the provider's model list.
+- Several internet search providers (Tavily, Brave Search, SearXNG); every enabled one is queried, a provider that fails does not stop the others.
+- Info hints (« i ») on the Administration fields.
+- Manual add of a recipe to the week: visible confirmation, keyboard (Enter), and creation of an unknown recipe in one step.
+- Toast messages after actions and on errors.
+
+### Changed
+- The number of guests of a meal follows the people present (Administration) until it is set by hand; existing weeks switch to automatic.
+- Interface redesign: compact controls on desktop (touch size kept on tablets), new week grid, proposal list, tables, Administration sections, login page.
+- The configuration and keys of version 0.1 are taken over automatically.
+
+### Fixed
+- Select chevrons no longer overflow nor cover the text.
+- The number of guests was 0 on weeks created before the people were set up (and so were the shopping list quantities).
+- Adding a recipe by hand gave no feedback and did nothing when no recipe matched.
+
 ## [0.1.0] - 2026-12-17
 ### Added
 - Weekly menu: consecutive meal slots from the week start meal (14 by default, set in Administration), prefilled from the typical week (covered slots, guests, fixed meals), autosaved and resumed.

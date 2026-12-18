@@ -85,5 +85,5 @@ def test_web_search_failure_does_not_stop_the_engine():
     def broken(q):
         raise RuntimeError("down")
 
-    res = run_engine(make_input(web_search="tavily", search=broken, queries=["x"]), FakeLLM())
+    res = run_engine(make_input(search=broken, queries=["x"]), FakeLLM())
     assert res.remarks == []
