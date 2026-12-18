@@ -16,7 +16,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - « Place » button: puts the selected dishes on the free meals, on the meal planned by the AI first, else on the first free meal.
 
 ### Changed
-- Printed menu: A5 portrait, one row per day with its name on a yellow band, fixed lunch and dinner columns, dates of the week in small print.
+- Printed menu: A5 portrait filling the page, a list by day (name marked like the page titles, one full line per meal, thin grey rule between days), dates of the week in small print.
 - Web searches and search providers are queried at the same time.
 - « Keep » is now « Select »; dish names are always shown in full; the select button is an icon.
 - Day colors: white page, very pale yellow cards, yellow top bar and table headers; centered menu.

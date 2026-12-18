@@ -989,15 +989,15 @@ function RegenerateDialog({
   );
 }
 
-/** A5 portrait menu for the kitchen wall: one row per day (its name on a yellow band), lunch and dinner columns of
- * fixed width, the dates of the week in small print. Colors are fixed: the night theme never reaches the paper. */
+/** A5 portrait menu for the kitchen wall, filling the page: one block per day (its name marked like the page
+ * titles), then one full line per covered meal; a thin grey rule between days. Colors are fixed: the night theme
+ * never reaches the paper. */
 function PrintMenu({ week, byId }: { week: Week; byId: Map<number, Proposal> }) {
   const t = useT();
   const lang = useLang();
   const locale = lang === 'en' ? 'en-GB' : 'fr-FR';
   const days = [...new Set(week.slots.map((s) => s.day))];
-  const dish = (s: Slot | undefined) => {
-    if (!s?.covered) return '—';
+  const dish = (s: Slot) => {
     if (s.fixed) return s.fixed;
     if (s.proposal_id) return byId.get(s.proposal_id)?.label ?? '';
     return s.off_track;
@@ -1005,16 +1005,13 @@ function PrintMenu({ week, byId }: { week: Week; byId: Map<number, Proposal> }) 
   const short = (iso: string) =>
     parseIsoDate(iso).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
   const weekday = (iso: string) => parseIsoDate(iso).toLocaleDateString(locale, { weekday: 'long' });
-  const cell = (s: Slot | undefined) => (
-    <td className="border-b border-[#eadfc2] px-2 align-middle text-[10.5pt] leading-tight">
-      <span className={s?.covered ? '' : 'text-[#b9ad8f]'}>{dish(s)}</span>
-      {s?.event && <span className="mt-0.5 block text-[8pt] text-[#7a6a50] italic">{s.event}</span>}
-    </td>
-  );
+  const meals = days
+    .map((d) => ({ day: d, slots: week.slots.filter((s) => s.day === d && s.covered) }))
+    .filter((d) => d.slots.length > 0);
   return (
-    <div className="print-area hidden text-black print:block">
-      <header className="mb-3 flex items-end justify-between">
-        <h1 className="text-[15pt] font-semibold tracking-tight">
+    <div className="print-area hidden h-[198mm] flex-col text-black print:flex">
+      <header className="mb-[3mm] flex items-baseline justify-between">
+        <h1 className="text-[16pt] font-semibold tracking-tight">
           <span className="page-title">{t('print.title')}</span>
         </h1>
         {days.length > 0 && (
@@ -1023,34 +1020,29 @@ function PrintMenu({ week, byId }: { week: Week; byId: Map<number, Proposal> }) 
           </p>
         )}
       </header>
-      <table className="w-full table-fixed border-collapse">
-        <colgroup>
-          <col className="w-[22%]" />
-          <col className="w-[39%]" />
-          <col className="w-[39%]" />
-        </colgroup>
-        <thead>
-          <tr className="text-[8pt] tracking-[0.08em] text-[#7a6a50] uppercase">
-            <th />
-            <th className="px-2 pb-1 text-left font-semibold">{t('meal.lunch')}</th>
-            <th className="px-2 pb-1 text-left font-semibold">{t('meal.dinner')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {days.map((d) => (
-            <tr key={d} className="h-[21.5mm]">
-              <th
-                scope="row"
-                className="border-b border-white bg-[#fff1c7] px-2 text-left text-[10pt] font-semibold capitalize"
-              >
-                {weekday(d)}
-              </th>
-              {cell(week.slots.find((s) => s.day === d && s.meal === 'lunch'))}
-              {cell(week.slots.find((s) => s.day === d && s.meal === 'dinner'))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ol className="flex flex-1 flex-col">
+        {meals.map(({ day, slots }) => (
+          <li
+            key={day}
+            className="flex flex-1 flex-col justify-center gap-[1mm] border-t border-[#d9d9d9] py-[1.5mm] first:border-t-0"
+          >
+            <h2 className="text-[11.5pt] font-semibold capitalize">
+              <span className="page-title">{weekday(day)}</span>
+            </h2>
+            {slots.map((s) => (
+              <p key={s.id} className="flex gap-[3mm] text-[10.5pt] leading-snug">
+                <span className="w-[11mm] shrink-0 pt-[0.6mm] text-[7.5pt] font-semibold tracking-[0.08em] text-[#7a6a50] uppercase">
+                  {t(`meal.${s.meal}`)}
+                </span>
+                <span>
+                  {dish(s)}
+                  {s.event && <span className="text-[8.5pt] text-[#7a6a50] italic"> · {s.event}</span>}
+                </span>
+              </p>
+            ))}
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
