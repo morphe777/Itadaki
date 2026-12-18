@@ -168,7 +168,8 @@ def test_engine_run_then_keep_reject_place_and_shopping(client, box):
         week = client.patch(f"/api/weeks/{wid}/slots/{slot['id']}", json={"proposal_id": p["id"]}).json()
     assert week["counter"]["placed"] == 3
     moved = client.patch(f"/api/weeks/{wid}/slots/{slots[1]['id']}", json={"proposal_id": placed[0]["id"]}).json()
-    assert next(s for s in moved["slots"] if s["id"] == slots[0]["id"])["proposal_id"] is None
+    # R-PLACE-03 (changed at Mehdi's request): moved onto a filled meal, the two dishes swap meals
+    assert next(s for s in moved["slots"] if s["id"] == slots[0]["id"])["proposal_id"] == placed[1]["id"]
 
     # shopping list: off-track meal ignored, notepad kept, categories learned
     client.patch(f"/api/weeks/{wid}/slots/{slots[0]['id']}", json={"off_track": "Restaurant"})
@@ -604,3 +605,18 @@ def test_R_RECIPE_01_migration_removes_proposals_of_deleted_recipes(tmp_path):
     db = sqlite3.connect(tmp_path / "m.db")
     assert db.execute("SELECT id FROM proposals").fetchall() == [(2,)]  # a discovery draft is not an orphan
     assert db.execute("SELECT proposal_id FROM slots").fetchall() == [(None,)]
+
+
+def test_R_PLACE_03_moving_a_dish_onto_a_filled_meal_swaps_them(client):
+    ids = seed(client)
+    week = open_week(client)
+    wid = week["id"]
+    for name in ("Curry test", "Hachis test"):
+        week = client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": ids[name]}).json()
+    curry, hachis = (next(p["id"] for p in week["proposals"] if p["label"] == n) for n in ("Curry test", "Hachis test"))
+    a, b = [s["id"] for s in week["slots"] if s["covered"] and not s["fixed"]][:2]
+    client.patch(f"/api/weeks/{wid}/slots/{a}", json={"proposal_id": curry})
+    client.patch(f"/api/weeks/{wid}/slots/{b}", json={"proposal_id": hachis})
+    w = client.patch(f"/api/weeks/{wid}/slots/{b}", json={"proposal_id": curry}).json()  # Curry dropped on Hachis
+    on = {s["id"]: s["proposal_id"] for s in w["slots"]}
+    assert (on[a], on[b]) == (hachis, curry)

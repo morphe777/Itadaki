@@ -177,7 +177,7 @@ input[type="number"]::-webkit-outer-spin-button {
 @media print {
   @page {
     size: A5 portrait;
-    margin: 6mm;
+    margin: 7mm;
   }
   body * {
     visibility: hidden;

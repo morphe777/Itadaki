@@ -1009,13 +1009,13 @@ function PrintMenu({ week, byId }: { week: Week; byId: Map<number, Proposal> }) 
     .map((d) => ({ day: d, slots: week.slots.filter((s) => s.day === d && s.covered) }))
     .filter((d) => d.slots.length > 0);
   return (
-    <div className="print-area hidden h-[198mm] flex-col text-black print:flex">
-      <header className="mb-[3mm] flex items-baseline justify-between">
-        <h1 className="text-[16pt] font-semibold tracking-tight">
+    <div className="print-area hidden h-[196mm] flex-col text-black print:flex">
+      <header className="mb-[4mm] flex items-baseline justify-between">
+        <h1 className="text-[20pt] font-semibold tracking-tight">
           <span className="page-title">{t('print.title')}</span>
         </h1>
         {days.length > 0 && (
-          <p className="text-[8pt] text-[#7a6a50]">
+          <p className="text-[9pt] text-[#7a6a50]">
             {t('print.range', { from: short(days[0]), to: short(days[days.length - 1]) })}
           </p>
         )}
@@ -1024,19 +1024,19 @@ function PrintMenu({ week, byId }: { week: Week; byId: Map<number, Proposal> }) 
         {meals.map(({ day, slots }) => (
           <li
             key={day}
-            className="flex flex-1 flex-col justify-center gap-[1mm] border-t border-[#d9d9d9] py-[1.5mm] first:border-t-0"
+            className="flex flex-1 flex-col justify-center gap-[1.5mm] border-t border-[#d9d9d9] py-[1.5mm] first:border-t-0"
           >
-            <h2 className="text-[11.5pt] font-semibold capitalize">
+            <h2 className="text-[14pt] font-semibold capitalize">
               <span className="page-title">{weekday(day)}</span>
             </h2>
             {slots.map((s) => (
-              <p key={s.id} className="flex gap-[3mm] text-[10.5pt] leading-snug">
-                <span className="w-[11mm] shrink-0 pt-[0.6mm] text-[7.5pt] font-semibold tracking-[0.08em] text-[#7a6a50] uppercase">
+              <p key={s.id} className="flex gap-[4mm] text-[13pt] leading-snug">
+                <span className="w-[13mm] shrink-0 pt-[1mm] text-[8.5pt] font-semibold tracking-[0.08em] text-[#7a6a50] uppercase">
                   {t(`meal.${s.meal}`)}
                 </span>
                 <span>
                   {dish(s)}
-                  {s.event && <span className="text-[8.5pt] text-[#7a6a50] italic"> · {s.event}</span>}
+                  {s.event && <span className="text-[10pt] text-[#7a6a50] italic"> · {s.event}</span>}
                 </span>
               </p>
             ))}

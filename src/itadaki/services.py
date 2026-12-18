@@ -437,9 +437,11 @@ def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> 
             if p is None:
                 raise not_found("proposal")
             # One dish on one slot: placing it elsewhere moves it. Placing a dish keeps it.
-            for other in week.slots:
-                if other.proposal_id == pid:
-                    other.proposal_id = None
+            # R-PLACE-03: moved onto a meal holding another dish, the two dishes swap meals; a dish coming from the
+            # « to place » list sends the other one back there.
+            source = next((o for o in week.slots if o.proposal_id == pid and o is not slot), None)
+            if source is not None:
+                source.proposal_id = slot.proposal_id
             slot.proposal_id = pid
             slot.off_track = ""
             p.status = "kept"
