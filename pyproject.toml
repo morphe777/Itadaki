@@ -1,6 +1,6 @@
 [project]
 name = "itadaki"
-version = "0.2.0"
+version = "0.3.0"
 description = "Itadaki: weekly family menus proposed by AI, and the shopping list that goes with them"
 readme = "README.md"
 license = "MIT"

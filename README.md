@@ -3,17 +3,18 @@
 Plans the family's weekly menu with an AI menu engine, then builds the shopping list.
 
 ## Features
-- Week of 14 meal slots, prefilled from a typical week; dishes placed by drag and drop (mouse or finger).
+- Week of 14 meal slots, prefilled from a typical week; one engine proposal per free meal, selected in its row or dragged from a carousel of photo cards (mouse, finger or keyboard); « Semaine prête à » card, world tour of the countries and discoveries of the week.
 - Menu engine (LangGraph + Claude): a generator, then a constraint checker, an AI nutritionist and an AI red team, looped a bounded number of times.
 - Shopping list computed from the placed meals, scaled to the number of guests, grouped by store category.
-- Recipes, dish ideas and plate components; French or English interface.
+- Recipes (country, equipment, preparation and cooking times, photo), dish ideas and plate components; a maximum time per meal of the typical week.
+- Search everywhere (Cmd+K), printed menu in A5 portrait, day and night themes, French or English interface.
 - REST API (`/api`) and a read-only MCP server (`/mcp`, Bearer token created in Administration).
 
 ## Stack
 | Part | Tools |
 |---|---|
 | Back | Python 3.12, FastAPI, SQLAlchemy + Alembic (SQLite), LangGraph, Anthropic SDK, httpx (OpenAI-compatible APIs), MCP SDK |
-| Front | React, Vite, TypeScript, TanStack Router and Query, Tailwind CSS, dnd-kit |
+| Front | React, Vite, TypeScript, TanStack Router and Query, Tailwind CSS, shadcn/ui (Radix), dnd-kit, flag-icons, Bricolage Grotesque |
 | Checks | Ruff, mypy, pytest, Biome, Playwright |
 
 ## Development

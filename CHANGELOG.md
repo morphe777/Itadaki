@@ -3,6 +3,8 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-18
 ### Added
 - Recipe photos: add one from the device or pick one found on the internet by the search providers; shown in the recipe list and on the meal where the dish is placed. Pictures are shrunk by the browser and stored in the data folder; internet pictures are downloaded only from public addresses.
 - Engine progress while it runs: current step, turn, elapsed time.
