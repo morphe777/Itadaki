@@ -161,6 +161,23 @@ test('proposals: other dish, a card dropped on a filled meal, iPad portrait at n
   await expect(trace.getByText(/^Plats possibles : /)).toBeVisible();
   await page.keyboard.press('Escape');
 
+  // R-WEEK-07, R-MENU-01: a profile and an instruction for one meal; the two other proposals stay.
+  const slot2 = page.getByTestId('slot-2');
+  const others = await Promise.all([0, 4].map((n) => page.getByTestId(`slot-${n}`).textContent()));
+  const old = (await slot2.getByTestId('row-proposal').textContent()) ?? '';
+  await slot2.hover();
+  await slot2.getByTestId('slot-menu').click();
+  await page.getByRole('menuitem', { name: 'Profil : Profil normal' }).click();
+  await page.getByRole('menuitem', { name: 'Sport' }).click();
+  await expect(slot2.getByText('Sport')).toBeVisible();
+  await slot2.hover();
+  await slot2.getByTestId('slot-menu').click();
+  await page.getByRole('menuitem', { name: 'Proposer un autre plat…' }).click();
+  await page.getByLabel('Consigne (facultatif)').fill('plus léger');
+  await page.getByRole('dialog').getByRole('button', { name: 'Proposer' }).click();
+  await expect(slot2.getByTestId('row-proposal')).not.toHaveText(old);
+  expect(await Promise.all([0, 4].map((n) => page.getByTestId(`slot-${n}`).textContent()))).toEqual(others);
+
   // ↻ in a row: replaced by an extra idea that fits the meal, without the AI.
   const before = (await page.getByTestId('slot-4').getByTestId('row-proposal').textContent()) ?? '';
   await page.getByTestId('slot-4').getByRole('button', { name: 'Autre plat' }).click();

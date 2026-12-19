@@ -16,7 +16,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - Original title of a recipe (« 親子丼 »), next to its name. Main starch and main protein of a recipe, read in its ingredients and correctable.
 
 - Details of a run (Week › The engine says): the dishes that were possible, those left out and why, the menu and the remarks of each turn.
-- One meal can be proposed again without touching the others.
+- One meal can be proposed again without touching the others, with a free instruction (« lighter, with the leeks of the fridge »): menu of the meal › Propose another dish.
+- Profile of a meal (sport, treat, light), set in the typical week and changeable on each meal; the engine follows it.
+- A fixed meal of the typical week can hold for some seasons only; the rest of the year the meal is to be found.
 
 ### Changed
 - Menu engine rebuilt. The AI now chooses dishes in a list prepared by the app (recipes, composed plates, discoveries in stock) instead of writing recipes: faster, and only complete recipes reach the menu. Allergies and dislikes, failed dishes, equipment, time limits, duplicates and the structure of a plate are checked by code and can never be broken: a dish that does not fit is replaced, or the meal is left empty with the reason. Only the criticised meals change from one turn to the next.

@@ -522,6 +522,7 @@ def load_typical_week(week: Week, cfg: AppConfig, keep_by_hand: bool = False) ->
             continue
         slot.by_hand = False
         slot.covered = bool(values["covered"])
+        slot.profile = str(values["profile"])
         if not keep_by_hand:
             slot.guests = None  # R-WEEK-05: back to automatic
         slot.fixed = str(values["fixed"])
@@ -707,6 +708,7 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "day": s.day,
                 "meal": s.meal,
                 "covered": s.covered,
+                "profile": s.profile,
                 "guests": slot_guests(cfg, s.day, s.meal, s.guests),
                 "guests_auto": s.guests is None,
                 "event": s.event,
@@ -765,10 +767,10 @@ def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> 
     slot = next((s for s in week.slots if s.id == slot_id), None)
     if slot is None:
         raise not_found("slot")
-    for key in ("covered", "event", "fixed", "off_track"):
+    for key in ("covered", "event", "fixed", "off_track", "profile"):
         if key in data and data[key] is not None:
             setattr(slot, key, data[key])
-    if any(data.get(key) is not None for key in ("covered", "fixed")):
+    if any(data.get(key) is not None for key in ("covered", "fixed", "profile")):
         slot.by_hand = True  # R-WEEK-06
     if "guests" in data:  # R-WEEK-05: null = back to automatic
         if data["guests"] is not None and data["guests"] < 0:

@@ -201,7 +201,7 @@ def _meals(
         for p in week.proposals:
             if p.status == "proposed" and not p.bonus and p.planned_position is not None:
                 on_slot.setdefault(p.planned_position, p.id)
-        targets = [s for s in week.slots if s.position == only and s.covered and not s.fixed]
+        targets = [s for s in week.slots if s.position == only and s.covered and not s.fixed and not s.off_track]
     else:
         targets = free
     wanted = {s.position for s in targets}
@@ -376,6 +376,7 @@ def build_input(
                 "meal": meal_label(cfg, s),
                 "guests": slot_guests(cfg, s.day, s.meal, s.guests),
                 "event": s.event,
+                "profile": s.profile,  # R-WEEK-07
                 "max_minutes": slot_max_minutes(cfg, s),  # R-PLACE-02
             }
             for s in slots

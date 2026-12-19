@@ -16,7 +16,7 @@ from itadaki import __version__, photos, push, search, security, services, webpa
 from itadaki.api.access import enforce
 from itadaki.config import Settings
 from itadaki.domain import foods
-from itadaki.domain.config import AppConfig
+from itadaki.domain.config import AppConfig, MealProfile
 from itadaki.domain.week import slot_guests, today_paris, upcoming_week_start
 from itadaki.engine import discovery
 from itadaki.engine import service as engine
@@ -685,6 +685,7 @@ class SlotPatch(BaseModel):
     event: str | None = None
     fixed: str | None = None
     off_track: str | None = None
+    profile: MealProfile | None = None  # R-WEEK-07
     proposal_id: int | None = None
 
 

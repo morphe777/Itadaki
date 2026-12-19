@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from itadaki.domain.config import AppConfig, slot_key
+from itadaki.domain.season import season_of
 
 PARIS = ZoneInfo("Europe/Paris")
 MAX_SLOTS = 14  # two meals a day over 7 days: each slot key (day-meal) appears at most once
@@ -79,14 +80,18 @@ def slot_guests(cfg: AppConfig, day: date, meal: str, set_by_hand: int | None) -
 
 
 def initial_slot_values(cfg: AppConfig, spec: SlotSpec) -> dict[str, object]:
-    """Values of a new week's slot, pre-filled from the typical week."""
+    """Values of a new week's slot, pre-filled from the typical week.
+
+    R-WEEK-08: a fixed meal set for some seasons is fixed only on the days of these seasons; else the meal is free."""
     t = cfg.typical(spec.key)
+    fixed = t.covered and (not t.fixed_seasons or season_of(spec.day.month) in t.fixed_seasons)
     return {
         "position": spec.position,
         "day": spec.day,
         "meal": spec.meal,
         "covered": t.covered,
         "guests": None,  # R-WEEK-05: automatic
-        "fixed": t.fixed if t.covered else "",
-        "fixed_recipe_id": t.fixed_recipe_id if t.covered else None,
+        "fixed": t.fixed if fixed else "",
+        "fixed_recipe_id": t.fixed_recipe_id if fixed else None,
+        "profile": t.profile,  # R-WEEK-07
     }

@@ -188,6 +188,10 @@ export interface Idea {
   recipe_id: number | null;
 }
 
+export const PROFILES = ['', 'sport', 'treat', 'light'] as const;
+export type MealProfile = (typeof PROFILES)[number];
+export const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const;
+
 export interface Slot {
   id: number;
   position: number;
@@ -203,6 +207,8 @@ export interface Slot {
   fixed_recipe_id: number | null;
   proposal_id: number | null;
   off_track: string;
+  /** R-WEEK-07 */
+  profile: MealProfile;
   /** R-PHOTO-01: photo of the recipe placed (or fixed) on this slot, empty when none. */
   photo_url: string;
   /** R-COUNTRY-01: country of the dish on this slot (placed or fixed), empty when unknown. */
@@ -288,6 +294,9 @@ export interface TypicalSlot {
   fixed_recipe_id: number | null;
   /** R-PLACE-02: most minutes (preparation + cooking) for this meal, null = no limit. */
   max_minutes: number | null;
+  profile: MealProfile;
+  /** R-WEEK-08: seasons of the fixed meal, empty = all year. */
+  fixed_seasons: (typeof SEASONS)[number][];
 }
 
 export interface ListItem {

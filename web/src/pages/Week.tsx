@@ -28,8 +28,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/card';
 import { regenerateAsk, useConfirm } from '@/components/ui/confirm';
+import { Dialog } from '@/components/ui/dialog';
 import { PageTitle } from '@/components/ui/heading';
-import { Input } from '@/components/ui/input';
+import { Field, Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
@@ -108,6 +109,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
     }
     setPlate(null);
   };
+  const [redo, setRedo] = useState<Slot | null>(null);
   const [failedSeen, setFailedSeen] = useState<number | null>(null);
 
   const byId = new Map(w.proposals.map((p) => [p.id, p]));
@@ -203,7 +205,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
       ) : failed ? (
         <FailedCard
           error={failed.error}
-          onRetry={() => a.run.mutate()}
+          onRetry={() => a.run.mutate(undefined)}
           onClose={() => setFailedSeen(failed.id)}
         />
       ) : (
@@ -275,7 +277,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
               variant="primary"
               disabled={running || a.run.isPending}
               className={cn(running && 'bg-primary-soft text-primary disabled:opacity-100')}
-              onClick={() => a.run.mutate()}
+              onClick={() => a.run.mutate(undefined)}
               data-testid="run-engine"
             >
               {running ? <Loader2 className="motion-safe:animate-spin" /> : <Sparkles />}
@@ -287,12 +289,14 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
           <WeekGrid
             week={w}
             byId={byId}
-            running={running}
+            running={running && !w.last_run?.one_meal}
+            busy={running}
             onPatch={(slot, data) => a.patchSlot.mutate({ id: slot.id, data })}
             onSelect={(p) => a.select.mutate(p)}
             onOther={(p) => a.other.mutate(p)}
             onReject={(p) => a.setStatus.mutate({ id: p.id, status: 'rejected' })}
             hasOther={hasOther}
+            onRedo={setRedo}
             onEditPlate={(proposal) => setPlate({ proposal })}
             renderChooser={(slot, close) => (
               <Chooser
@@ -326,7 +330,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
           onSelect={(p) => a.select.mutate(p)}
           onReject={(p) => a.setStatus.mutate({ id: p.id, status: 'rejected' })}
           onUndo={(p) => a.setStatus.mutate({ id: p.id, status: 'proposed' })}
-          onNewSeries={() => a.run.mutate()}
+          onNewSeries={() => a.run.mutate(undefined)}
           onClear={() => a.clear.mutate(undefined)}
           onPlace={() => a.place.mutate(undefined)}
           placing={a.place.isPending}
@@ -334,6 +338,17 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
       </div>
       <DragOverlay dropAnimation={null}>{dragged ? <DragPreview proposal={dragged} /> : null}</DragOverlay>
       <PrintMenu week={w} byId={byId} />
+      {redo && (
+        <RedoDialog
+          slot={redo}
+          busy={a.run.isPending}
+          onGo={async (instruction) => {
+            await a.run.mutateAsync({ slot_id: redo.id, instruction }).catch(() => undefined); // shown as a toast
+            setRedo(null);
+          }}
+          onClose={() => setRedo(null)}
+        />
+      )}
       {plate && (
         <PlateDialog
           current={'proposal' in plate ? plate.proposal.component_ids : []}
@@ -343,6 +358,49 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
         />
       )}
     </DndContext>
+  );
+}
+
+/** One meal proposed again by the engine, with a free instruction. */
+function RedoDialog({
+  slot,
+  busy,
+  onGo,
+  onClose,
+}: {
+  slot: Slot;
+  busy: boolean;
+  onGo: (instruction: string) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const lang = useLang();
+  const [instruction, setInstruction] = useState('');
+  return (
+    <Dialog open onClose={onClose} title={t('wk.redoTitle', { meal: mealLabel(slot, lang, t) })}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onGo(instruction.trim());
+        }}
+      >
+        <p className="text-sm text-muted">{t('wk.redoHelp')}</p>
+        <Field label={t('wk.instruction')}>
+          <Input
+            autoFocus
+            maxLength={500}
+            placeholder={t('wk.instructionPlaceholder')}
+            value={instruction}
+            onChange={(e) => setInstruction(e.target.value)}
+          />
+        </Field>
+        <Button type="submit" variant="primary" className="self-end" disabled={busy}>
+          <Sparkles />
+          {t('wk.redoGo')}
+        </Button>
+      </form>
+    </Dialog>
   );
 }
 

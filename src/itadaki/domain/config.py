@@ -49,12 +49,18 @@ class Person(BaseModel):
         return v
 
 
+MealProfile = Literal["", "sport", "treat", "light"]
+Season = Literal["winter", "spring", "summer", "autumn"]
+
+
 class TypicalSlot(BaseModel):
     key: str
     covered: bool = True
     fixed: str = ""  # fixed meal, free text (« Raviolis »)
     fixed_recipe_id: int | None = None  # optional link: its ingredients then go to the shopping list
     max_minutes: int | None = Field(default=None, ge=1, le=1440)  # R-PLACE-02: preparation + cooking; None = no limit
+    profile: MealProfile = ""  # R-WEEK-07: what kind of dish the engine looks for
+    fixed_seasons: list[Season] = []  # R-WEEK-08: seasons of the fixed meal; empty = all year
 
 
 AiKind = Literal["anthropic", "openai", "openrouter", "openai_compatible"]

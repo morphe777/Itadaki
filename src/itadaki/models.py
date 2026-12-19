@@ -209,7 +209,8 @@ class Slot(Base):
     fixed_recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
     proposal_id: Mapped[int | None] = mapped_column(ForeignKey("proposals.id", ondelete="SET NULL"), nullable=True)
     off_track: Mapped[str] = mapped_column(String(200), default="")  # meal outside tracking, free text
-    # R-WEEK-06: covered or fixed meal changed by hand in the week; until then the slot follows the typical week.
+    profile: Mapped[str] = mapped_column(String(8), default="")  # R-WEEK-07: "" | sport | treat | light
+    # R-WEEK-06: covered, fixed meal or profile changed by hand; until then the slot follows the typical week.
     by_hand: Mapped[bool] = mapped_column(default=False)
     # R-RATE-01: rating of the meal ("" | failed | good | again), optional comment.
     rating: Mapped[str] = mapped_column(String(8), default="")

@@ -223,3 +223,44 @@ def test_R_MENU_02_plates_are_composed_with_the_components(client):
     configure(client, plates_per_week=2, bonus_count=0, typical_week=only_meals(client, {"tue-dinner": None}))
     p = run_engine(client, open_week(client)["id"])["proposals"][0]
     assert (p["kind"], p["source"], len(p["component_ids"])) == ("plate", "plate", 3)
+
+
+def test_R_WEEK_07_profile_of_the_typical_week_reaches_the_engine_and_changes_by_meal(client, box):
+    seed(client)
+    typical = only_meals(client, {"tue-dinner": None, "wed-dinner": None})
+    for s in typical:
+        s["profile"] = "sport" if s["key"] == "tue-dinner" else ""
+    configure(client, typical_week=typical, bonus_count=0)
+    w = open_week(client)
+    tue, wed = (s for s in w["slots"] if s["covered"])
+    assert (tue["profile"], wed["profile"]) == ("sport", "")
+    client.patch(f"/api/weeks/{w['id']}/slots/{wed['id']}", json={"profile": "light"})
+    assert client.patch(f"/api/weeks/{w['id']}/slots/{wed['id']}", json={"profile": "x"}).status_code == 422
+    configure(client, bonus_count=0)  # R-WEEK-06: saving Administration leaves the meal changed by hand
+    run_engine(client, w["id"])
+    for task in ("chef", "nutritionist"):
+        payload = next(p for t, p in box.llm.calls if t == task)
+        assert [m["profile"] for m in payload["meals" if task == "chef" else "menu"]] == ["sport", "light"]
+
+
+def test_R_WEEK_08_a_fixed_meal_may_hold_for_some_seasons_only(client):
+    typical = only_meals(client, {"tue-dinner": None, "wed-dinner": None, "thu-dinner": None})
+    fixed = {"tue-dinner": ("Raclette", ["winter"]), "wed-dinner": ("Salade", ["spring", "summer"])}
+    for s in typical:
+        s["fixed"], s["fixed_seasons"] = fixed.get(s["key"], ("", []))
+    configure(client, typical_week=typical)
+    winter = open_week(client)
+    assert [s["fixed"] for s in winter["slots"] if s["covered"]] == ["Raclette", "", ""]
+    summer = client.post("/api/weeks/by-date/2027-07-06").json()
+    assert [s["fixed"] for s in summer["slots"] if s["covered"]] == ["", "Salade", ""]
+    # the day decides, not the start of the week: Tuesday 23-02 is winter, Wednesday 03-03 is spring
+    edge = client.post("/api/weeks/by-date/2027-03-02").json()
+    assert [s["fixed"] for s in edge["slots"] if s["covered"]] == ["", "Salade", ""]
+
+
+def test_R_MENU_01_a_meal_outside_tracking_is_not_redone(client):
+    seed(client)
+    w = open_week(client)
+    slot = w["slots"][0]
+    client.patch(f"/api/weeks/{w['id']}/slots/{slot['id']}", json={"off_track": "Restaurant"})
+    assert client.post(f"/api/weeks/{w['id']}/engine", json={"slot_id": slot["id"]}).status_code == 409

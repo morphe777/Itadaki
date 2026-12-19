@@ -31,7 +31,10 @@ import {
   DAY_KEYS,
   type ListItem,
   MEALS,
+  type MealProfile,
   type Person,
+  PROFILES,
+  SEASONS,
   type SearchKind,
   type SearchProvider,
   type SecretsStatus,
@@ -400,7 +403,7 @@ function TypicalWeek({ draft, set }: SectionProps) {
                           title={t('hint.maxMinutes')}
                           placeholder="∞"
                           value={slot.max_minutes ?? ''}
-                          disabled={!slot.covered || !!slot.fixed}
+                          disabled={!slot.covered || (!!slot.fixed && slot.fixed_seasons.length === 0)}
                           onChange={(e) =>
                             update(slot.key, {
                               max_minutes:
@@ -411,6 +414,47 @@ function TypicalWeek({ draft, set }: SectionProps) {
                           }
                         />
                       </div>
+                      {slot.covered && (
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-xs text-muted">
+                          {slot.fixed && (
+                            <fieldset
+                              className="flex flex-wrap gap-x-2 gap-y-1"
+                              title={t('hint.seasons')}
+                              aria-label={`${t(`day.${d}`)} ${t(`meal.${m}`)} : ${t('admin.seasons')}`}
+                            >
+                              {SEASONS.map((s) => (
+                                <label key={s} className="flex items-center gap-1">
+                                  <Checkbox
+                                    checked={slot.fixed_seasons.includes(s)}
+                                    onChange={(e) =>
+                                      update(slot.key, {
+                                        fixed_seasons: e.target.checked
+                                          ? [...slot.fixed_seasons, s]
+                                          : slot.fixed_seasons.filter((x) => x !== s),
+                                      })
+                                    }
+                                  />
+                                  {t(`season.${s}`)}
+                                </label>
+                              ))}
+                            </fieldset>
+                          )}
+                          {(!slot.fixed || slot.fixed_seasons.length > 0) && (
+                            <Select
+                              className={cn(compactField, 'w-36 text-xs')}
+                              aria-label={`${t(`day.${d}`)} ${t(`meal.${m}`)} : ${t('admin.profile')}`}
+                              value={slot.profile}
+                              onChange={(e) => update(slot.key, { profile: e.target.value as MealProfile })}
+                            >
+                              {PROFILES.map((p) => (
+                                <option key={p} value={p}>
+                                  {t(`profile.${p || 'none'}`)}
+                                </option>
+                              ))}
+                            </Select>
+                          )}
+                        </div>
+                      )}
                     </td>
                   );
                 })}

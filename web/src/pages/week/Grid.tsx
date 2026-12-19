@@ -1,6 +1,7 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import {
   Check,
+  Dumbbell,
   GripVertical,
   Loader2,
   Lock,
@@ -9,6 +10,7 @@ import {
   PartyPopper,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
   Users,
   UtensilsCrossed,
@@ -22,13 +24,16 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
 import { useLang, useT } from '@/i18n';
-import type { Proposal, Slot, Week } from '@/lib/api';
+import { PROFILES, type Proposal, type Slot, type Week } from '@/lib/api';
 import { cn, parseIsoDate } from '@/lib/utils';
 import { GuestsEditor } from './Guests';
 import type { SlotPatch } from './shared';
@@ -41,6 +46,10 @@ export interface GridProps {
   week: Week;
   byId: Map<number, Proposal>;
   running: boolean;
+  /** The engine runs, for the week or for one meal: no other run. */
+  busy: boolean;
+  /** R-MENU-01: this meal alone proposed again, with an instruction. */
+  onRedo: (slot: Slot) => void;
   onPatch: (slot: Slot, data: SlotPatch) => void;
   onSelect: (p: Proposal) => void;
   onOther: (p: Proposal) => void;
@@ -105,6 +114,8 @@ function SlotCell({
   onOther,
   onReject,
   hasOther,
+  busy,
+  onRedo,
   onEditPlate,
   renderChooser,
 }: GridProps & { slot: Slot }) {
@@ -201,6 +212,8 @@ function SlotCell({
                 hasDish={!!placed}
                 onPatch={(data) => onPatch(slot, data)}
                 onEdit={setEditing}
+                onRedo={slot.fixed || slot.off_track || busy ? undefined : () => onRedo(slot)}
+                redoLabel={t(placed || pending ? 'wk.redo' : 'wk.redoFree')}
                 onEditPlate={placed?.kind === 'plate' ? () => onEditPlate(placed) : undefined}
               />
             </span>
@@ -219,6 +232,12 @@ function SlotCell({
           </PopoverContent>
         </Popover>
       </div>
+      {slot.covered && !slot.fixed && slot.profile && (
+        <span className="flex items-center gap-1 text-xs text-muted">
+          <Dumbbell className="size-3.5 shrink-0" aria-hidden="true" />
+          {t(`profile.${slot.profile}`)}
+        </span>
+      )}
       {slot.covered && slot.event && (
         <span className="flex items-center gap-1 text-xs font-medium text-primary">
           <PartyPopper className="size-3.5 shrink-0" aria-hidden="true" />
@@ -386,10 +405,14 @@ function SlotMenu({
   hasDish,
   onPatch,
   onEdit,
+  onRedo,
+  redoLabel,
   onEditPlate,
 }: {
   slot: Slot;
   hasDish: boolean;
+  onRedo?: () => void;
+  redoLabel: string;
   /** Only for a composed plate. */
   onEditPlate?: () => void;
   onPatch: (data: SlotPatch) => void;
@@ -424,6 +447,28 @@ function SlotMenu({
               <DropdownMenuItem onSelect={() => onEdit('note')}>
                 <NotebookPen />
                 {slot.off_track ? t('wk.offTrack').replace('…', '') : t('wk.offTrack')}
+              </DropdownMenuItem>
+            )}
+            {!slot.fixed && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <Dumbbell />
+                  {t('wk.profile', { name: t(`profile.${slot.profile || 'none'}`) })}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  {PROFILES.map((p) => (
+                    <DropdownMenuItem key={p} onSelect={() => onPatch({ profile: p })}>
+                      {p === slot.profile ? <Check /> : <span className="size-4" />}
+                      {t(`profile.${p || 'none'}`)}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )}
+            {onRedo && (
+              <DropdownMenuItem onSelect={onRedo}>
+                <Sparkles />
+                {redoLabel}
               </DropdownMenuItem>
             )}
             {onEditPlate && (
