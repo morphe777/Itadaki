@@ -3,18 +3,17 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.5.0] - 2026-12-19
 ### Added
 - Import a recipe from a web page (« Import from a web page » in Recipes): the server reads the page (public addresses only), takes its schema.org recipe or else its text, and the AI rewrites it in the app format; it enters « to test » with its address, and the picture of the page is offered as its photo. One import per address.
 - Recipe versions: a dated variant of the ingredients, quantities and steps, with a rating (Failed, Good, Make again) and a comment; compared with the main recipe (added, removed, changed); « Make it the main recipe » keeps the former main recipe as a version. « Add a dated note » starts the notes with today's date.
 - Meal ratings in two taps (« Rate » in the menu, with the number of meals waiting): the past meals of the last 7 days with a dish, rated Failed, Good or Make again, then an optional comment. The recipe keeps its last rating: Failed makes it a failed recipe (never proposed again), Good or Make again validates a recipe to test. The engine favours the recipes and composed plates to make again; a composed plate rated Failed is never proposed again.
 - Morning rating reminder by notification (Web Push): Itadaki can be added to the iPhone Home Screen (iOS 16.4 or later), notifications are turned on in Administration › Notifications, with the hour of the reminder (Paris time, 09:00 by default). When a meal of yesterday is not rated, a notification opens « Rate ». A failed send is tried again every 15 minutes and shown in the footer.
 - Kitchen mode (« Kitchen » in the menu, or « Kitchen mode » in a recipe): the meals of the week, then one dish with its quantities for the guests of the meal (+ / −), one step at a time with big buttons, a timer for each duration written in a step, the screen kept on.
-
 - Composed plates can be used: « Compose a plate » on a free meal (one protein, starch, vegetable and sauce at most), « Edit the plate » from its menu. « Add the starter components » in Recipes › Components adds about 40 everyday basics with quantities per person, to adjust. A component has a time and an « all year round » box (frozen, canned); the time of a plate is the one of its longest component.
-
 - Discovery engine (Recipes › Discoveries): it looks for new dishes on the internet in the background, every night at the hour set in Administration until the stock is full, or now for N recipes. It chooses titles (what the stock lacks, part of them from the ideas), drops the dishes already known, rejected or failed, reads several pages for each dish, takes the best rated one (weighted by its number of reviews) and writes the recipe from that page alone. Only complete recipes are stocked: ingredients with quantities, servings, steps, time and a photo. A discovery is added to the recipes or rejected for good. Every variable is in Administration › Discoveries. A failed night is tried again every hour and shown in the footer. The first automatic search runs the day after the update.
 - Original title of a recipe (« 親子丼 »), next to its name. Main starch and main protein of a recipe, read in its ingredients and correctable.
-
 - Details of a run (Week › The engine says): the dishes that were possible, those left out and why, the menu and the remarks of each turn.
 - One meal can be proposed again without touching the others, with a free instruction (« lighter, with the leeks of the fridge »): menu of the meal › Propose another dish.
 - Profile of a meal (sport, treat, light), set in the typical week and changeable on each meal; the engine follows it.

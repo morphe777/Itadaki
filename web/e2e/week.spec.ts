@@ -167,7 +167,7 @@ test('proposals: other dish, a card dropped on a filled meal, iPad portrait at n
   const old = (await slot2.getByTestId('row-proposal').textContent()) ?? '';
   await slot2.hover();
   await slot2.getByTestId('slot-menu').click();
-  await page.getByRole('menuitem', { name: 'Profil : Profil normal' }).click();
+  await page.getByRole('menuitem', { name: 'Profil : Normal' }).click();
   await page.getByRole('menuitem', { name: 'Sport' }).click();
   await expect(slot2.getByText('Sport')).toBeVisible();
   await slot2.hover();

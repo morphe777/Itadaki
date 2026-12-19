@@ -198,7 +198,7 @@ function RunCard({ state: s, onError }: { state: DiscoveryState; onError: (e: Er
               start.mutate();
             }}
           >
-            <Field label={t('disc.count')} className="w-32">
+            <Field label={t('disc.count')} className="w-44">
               <Input
                 type="number"
                 min={1}
