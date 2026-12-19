@@ -1,96 +1,277 @@
-import time
+"""Menu engine (R-MENU-01..07, R-ENG-01, R-ENG-02): the AI chooses, code decides."""
 
+import time
+from datetime import date, timedelta
+
+import pytest
+
+from itadaki.domain import menu
 from itadaki.domain.checker import CheckContext
 from itadaki.engine import websearch
 from itadaki.engine.fake import FakeLLM
 from itadaki.engine.graph import EngineInput, run_engine
-from itadaki.engine.schemas import MenuItemOut, MenuOut
+from itadaki.engine.schemas import ChefOut, ChoiceOut, MenuCritiqueOut, SlotRemarkOut
 from itadaki.engine.websearch import WebResult
 
+MONDAY = date(2026, 12, 28)
 
-def make_input(count=3, max_iterations=3, new_count=1, **kw):
-    candidates = {
-        1: {"id": 1, "name": "Curry", "ingredients": ["Poulet"], "equipment": [], "status": "validated", "tags": []},
-        2: {"id": 2, "name": "Hachis", "ingredients": ["Boeuf"], "equipment": [], "status": "validated", "tags": []},
-        3: {"id": 3, "name": "Quiche", "ingredients": ["Oeuf"], "equipment": [], "status": "validated", "tags": []},
-    }
-    payload = {"candidates": list(candidates.values()), "new_count": new_count, "already_planned": []}
+
+def meal(position, limit=None):
+    return menu.Meal(position, MONDAY + timedelta(days=position // 2), f"meal {position}", limit)
+
+
+def known(n, name, **kw):
+    return menu.Option(f"r{n}", "known", name, **kw)
+
+
+def new(n, name, **kw):
+    return menu.Option(f"d{n}", "new", name, **kw)
+
+
+PIECES = [
+    menu.Piece(10, "Poulet rôti", "protein", ("Poulet",), minutes=40, protein="poultry"),
+    menu.Piece(11, "Riz nature", "starch", ("Riz",), minutes=15, starch="rice"),
+    menu.Piece(12, "Poireaux", "vegetable", ("Poireaux",), minutes=20),
+    menu.Piece(13, "Tofu grillé", "protein", ("Tofu",), minutes=10, protein="tofu"),
+    menu.Piece(14, "Tomates", "vegetable", ("Tomates",), minutes=5),
+]
+
+
+def brief(count=3, options=None, pieces=(), excluded=(), **kw):
+    options = options or [known(1, "Curry"), known(2, "Hachis"), known(3, "Quiche"), known(4, "Soupe"), new(1, "Bibim")]
+    meals = kw.pop("meals", [meal(i) for i in range(count)])
+    return menu.Brief(
+        meals=meals,
+        options={o.ref: o for o in options},
+        pieces={p.id: p for p in pieces},
+        check=CheckContext(excluded_terms=list(excluded), equipment=[]),
+        **kw,
+    )
+
+
+def make_input(b=None, max_iterations=3, bonus=1, **kw):
+    b = b or brief()
     return EngineInput(
-        payload=payload,
-        candidates=candidates,
-        components=kw.pop("components", {}),
-        check_ctx=CheckContext(excluded_terms=kw.pop("excluded", []), equipment=[]),
-        count=count,
-        bonus_count=1,
+        brief=b,
+        payload={"locked": [], "rules": {}},
+        meals={m.position: {"slot": m.position, "meal": m.label, "max_minutes": m.max_minutes} for m in b.meals},
+        dishes=[{"ref": o.ref, "kind": o.kind, "name": o.name, "minutes": o.minutes} for o in b.options.values()],
+        components=[{"id": p.id, "name": p.name, "category": p.category} for p in b.pieces.values()],
+        bonus_count=bonus,
         max_iterations=max_iterations,
         prompts={},
         **kw,
     )
 
 
+def names(b, result):
+    return [menu.served(b, result.menu[m.position]).name for m in b.meals if m.position in result.menu]
+
+
+class Chef(FakeLLM):
+    """Gives these menus, one per turn, the last one again and again."""
+
+    def __init__(self, *turns, **kw):
+        super().__init__(**kw)
+        self.turns = list(turns)
+
+    def _menu(self, payload):
+        turn = self.turns.pop(0) if len(self.turns) > 1 else self.turns[0]
+        return ChefOut(
+            meals=[
+                ChoiceOut(slot=p, components=c) if isinstance(c, list) else ChoiceOut(slot=p, dish=c)
+                for p, c in turn.items()
+            ]
+        )
+
+
 def test_menu_accepted_first_time():
-    llm = FakeLLM()
-    res = run_engine(make_input(), llm)
+    llm, b = FakeLLM(), brief(new_wanted=1)
+    res = run_engine(make_input(b), llm)
     assert res.iterations == 1 and res.remarks == []
-    assert [i.kind for i in res.menu.items] == ["known", "known", "new"]
-    assert len(res.menu.bonus) == 1
-    tasks = [t for t, _ in llm.calls]
-    assert tasks.count("nutritionist") == 1 and tasks.count("red_team") == 1
+    assert names(b, res) == ["Curry", "Hachis", "Bibim"]
+    assert res.bonus == ["r3"]
+    assert [t for t, _ in llm.calls].count("nutritionist") == 1
 
 
-def test_critic_rejection_loops_back_with_remarks():
-    llm = FakeLLM(rejections={"nutritionist": 1})
-    res = run_engine(make_input(), llm)
+def test_critic_rejection_changes_only_the_flagged_meal():
+    llm, b = FakeLLM(rejections={"nutritionist": 1}), brief()
+    res = run_engine(make_input(b), llm)
     assert res.iterations == 2 and res.remarks == []
-    second_generation = [p for t, p in llm.calls if t == "generator"][1]
-    assert second_generation["remarks"] == ["nutritionist: trop de féculents"]
+    second = [p for t, p in llm.calls if t == "chef"][1]
+    assert [(m["slot"], m["refused"], m["remarks"]) for m in second["meals"]] == [
+        (0, "Curry", ["nutritionist: trop de féculents"])
+    ]
+    assert [k["dish"]["name"] for k in second["kept"]] == ["Hachis", "Quiche"]
+    assert names(b, res) == ["Soupe", "Hachis", "Quiche"]
+
+
+def test_the_chef_cannot_change_a_meal_that_is_not_flagged():
+    chef = Chef({0: "r1", 1: "r2", 2: "r3"}, {0: "r4", 1: "r4", 2: "d1"}, rejections={"red_team": 1})
+    b = brief()
+    assert names(b, run_engine(make_input(b), chef)) == ["Soupe", "Hachis", "Quiche"]
 
 
 def test_limit_reached_returns_best_menu_with_remarks():
-    llm = FakeLLM(rejections={"red_team": 99})
-    res = run_engine(make_input(max_iterations=2), llm)
+    res = run_engine(make_input(max_iterations=2), FakeLLM(rejections={"red_team": 99}))
     assert res.iterations == 2
-    assert res.remarks == ["red_team: trop de féculents"]
+    assert [(r.position, r.text) for r in res.remarks] == [(0, "red_team: trop de féculents")]
 
 
-def test_checker_is_deterministic_and_blocks_excluded():
-    llm = FakeLLM()
-    res = run_engine(make_input(excluded=["poulet"], max_iterations=1), llm)
-    assert any("poulet" in r for r in res.remarks)
+def test_a_remark_on_the_whole_week_is_shown_without_another_turn():
+    class Whole(FakeLLM):
+        def structured(self, *, task, **kw):
+            if task == "red_team":
+                return MenuCritiqueOut(ok=False, remarks=[SlotRemarkOut(slot=None, text="cher")])
+            return super().structured(task=task, **kw)
+
+    res = run_engine(make_input(), Whole())
+    assert res.iterations == 1 and [(r.position, r.text) for r in res.remarks] == [(None, "cher")]
 
 
-class PlateLLM(FakeLLM):
-    def _menu(self, payload):
-        item = MenuItemOut(kind="plate", recipe_id=None, component_ids=[10, 11], new_recipe=None, reason="")
-        return MenuOut(items=[item], bonus=[])
+def test_R_MENU_03_a_broken_blocking_rule_never_pays_for_the_critics():
+    chef = Chef({0: "r1", 1: "r1", 2: "r99"})
+    b = brief()
+    res = run_engine(make_input(b, max_iterations=2), chef)
+    assert {t for t, _ in chef.calls} == {"chef"}
+    assert menu.blocking(b, res.menu) == []  # R-MENU-05: replaced by code
+    assert len(set(names(b, res))) == 3
 
 
 def test_R_CHK_06_plate_needs_protein_starch_vegetable():
-    comps = {
-        10: {"id": 10, "name": "Falafels", "category": "protein", "ingredients": [], "equipment": []},
-        11: {"id": 11, "name": "Riz", "category": "starch", "ingredients": [], "equipment": []},
+    b = brief(1, pieces=PIECES)
+    texts = [r.text for r in menu.blocking(b, {0: menu.Choice(component_ids=(10, 11))})]
+    assert len(texts) == 1 and "Poulet rôti + Riz nature" in texts[0]
+    assert menu.blocking(b, {0: menu.Choice(component_ids=(10, 11, 12))}) == []
+
+
+def test_R_MENU_03_time_exclusion_and_duplicate_are_blocking():
+    b = brief(
+        meals=[meal(0, 30), meal(1), meal(2)],
+        options=[known(1, "Rôti", minutes=90), known(2, "Satay", ingredients=("Cacahuètes",)), known(3, "Curry")],
+        excluded=["cacahuète"],
+        locked=[menu.Locked(5, "Curry")],
+    )
+    remarks = menu.blocking(b, {0: menu.Choice("r1"), 1: menu.Choice("r2"), 2: menu.Choice("r3")})
+    assert [r.position for r in remarks] == [0, 1, 2] and all(r.blocking for r in remarks)
+
+
+def test_R_MENU_04_starch_protein_and_row_count_the_locked_meals():
+    rice = [known(i, f"Riz {i}", starch="rice", protein="fish") for i in (1, 2)]
+    rules = menu.Rules(starch_per_week=2, protein_per_week=2)
+    b = brief(meals=[meal(1), meal(4)], options=rice, locked=[menu.Locked(0, "Sushi", "rice", "fish")], rules=rules)
+    found = [(r.position, r.text) for r in menu.wishes(b, {1: menu.Choice("r1"), 4: menu.Choice("r2")})]
+    assert [p for p, _ in found] == [4, 4, 1, 4]  # third rice, third fish, rice after rice twice
+    assert "riz" in found[0][1] and "poisson" in found[1][1]
+    off = menu.Rules(0, 0, 0, False, False)
+    b.rules = off
+    assert menu.wishes(b, {1: menu.Choice("r1"), 4: menu.Choice("r2")}) == []
+
+
+def test_R_MENU_04_season_recent_and_component():
+    b = brief(
+        meals=[meal(0), meal(2), meal(4)],
+        options=[known(1, "Curry", recent=True)],
+        pieces=PIECES,
+        plates_wanted=2,
+        rules=menu.Rules(no_starch_in_a_row=False),
+    )
+    chosen = {
+        0: menu.Choice("r1"),
+        2: menu.Choice(component_ids=(10, 11, 14)),
+        4: menu.Choice(component_ids=(10, 11, 12)),
     }
-    res = run_engine(make_input(count=1, max_iterations=1, components=comps), PlateLLM())
-    assert any("Falafels + Riz" in r for r in res.remarks)
+    found = [(r.position, r.text) for r in menu.wishes(b, chosen)]
+    assert [p for p, _ in found] == [0, 2, 4]
+    assert "servi il y a peu" in found[0][1] and "Tomates" in found[1][1] and "Poulet rôti" in found[2][1]
 
 
-def test_unknown_recipe_reference_is_a_remark():
-    class Bad(FakeLLM):
-        def _menu(self, payload):
-            return MenuOut(
-                items=[MenuItemOut(kind="known", recipe_id=99, component_ids=[], new_recipe=None, reason="")], bonus=[]
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ((10, 2, 5, 40, 30, True), (2, 5)),  # the normal week
+        ((10, 2, 5, 40, 0, True), (0, 5)),  # no discovery in stock: more recipes
+        ((10, 2, 5, 1, 30, True), (4, 5)),  # few recipes: discoveries take over
+        ((10, 2, 5, 0, 2, True), (2, 8)),  # then plates
+        ((10, 2, 5, 4, 3, False), (3, 0)),  # no full plate possible
+        ((1, 0, 0, 40, 30, True), (0, 0)),
+    ],
+)
+def test_R_MENU_02_shares(args, expected):
+    assert menu.shares(*args) == expected
+
+
+def test_R_MENU_02_shortlist_keeps_dishes_for_the_short_meals():
+    long = [known(i, f"Long {i}", ingredients=("x",), minutes=90) for i in range(20)]
+    options = [known(90, "Servi", ingredients=("x",), recent=True, minutes=20), *long]
+    chosen = menu.shortlist(options, [meal(0, 30), meal(1)], 5)
+    assert [o.name for o in chosen] == ["Long 0", "Long 1", "Long 2", "Long 3", "Long 4", "Servi"]
+
+
+def test_R_MENU_05_a_meal_nothing_fits_stays_empty_and_says_why():
+    b = brief(meals=[meal(0, 10), meal(1)], options=[known(1, "Rôti", minutes=90), known(2, "Daube", minutes=90)])
+    res = run_engine(make_input(b, max_iterations=1), Chef({0: "r1", 1: "r2"}))
+    assert names(b, res) == ["Daube"]
+    assert [(r.position, "10 min" in r.text) for r in res.remarks] == [(0, True)]
+
+
+def weeks():
+    """Ten reference weeks: many or few dishes, time limits, allergies, locked meals, single meal."""
+    foods = ["rice", "pasta", "potato", "bread", ""]
+    proteins = ["beef", "fish", "poultry", "egg", "tofu"]
+
+    def stock(n, start=1):
+        return [
+            known(
+                i, f"Plat {i}", minutes=15 + 10 * (i % 8), starch=foods[i % 5], protein=proteins[i % 5],
+                ingredients=("Cacahuètes",) if i % 7 == 0 else ("Poireaux",),
             )
+            for i in range(start, start + n)
+        ]  # fmt: skip
 
-    res = run_engine(make_input(count=1, max_iterations=1), Bad())
-    assert any("99" in r for r in res.remarks)
+    finds = [new(i, f"Trouvé {i}", minutes=20 + i, ingredients=("Tomates",)) for i in range(1, 6)]
+    allergy = ["cacahuète"]
+    yield brief(14, stock(40), PIECES, allergy, new_wanted=2, plates_wanted=5)
+    yield brief(14, stock(3), PIECES, allergy, new_wanted=2, plates_wanted=5)
+    yield brief(14, stock(20) + finds, (), allergy, new_wanted=2)
+    yield brief(5, stock(8) + finds, PIECES, meals=[meal(i, 25) for i in range(5)])
+    yield brief(5, stock(8), PIECES, ["riz"], plates_wanted=5)
+    yield brief(1, stock(2), (), allergy)
+    yield brief(1, stock(1), PIECES, locked=[menu.Locked(3, "Plat 1")])
+    yield brief(7, finds, PIECES, ["tomate"], plates_wanted=7)
+    yield brief(3, stock(7, 7), (), allergy, locked=[menu.Locked(9, "Plat 8", "potato", "poultry")])
+    yield brief(2, stock(1), (), ["poireau"])
 
 
-def test_web_search_failure_does_not_stop_the_engine():
-    def broken(q):
-        raise RuntimeError("down")
+class HostileChef(FakeLLM):
+    """Always the worst answers: unknown dishes, the same dish everywhere, half plates, meals left out."""
 
-    res = run_engine(make_input(search=broken, queries=["x"]), FakeLLM())
-    assert res.remarks == []
+    def __init__(self, turn=0):
+        super().__init__()
+        self.turn = turn
+
+    def _menu(self, payload):
+        self.turn += 1
+        refs = [d["ref"] for d in payload["dishes"]] or ["r1"]
+        kinds = [{"dish": "r999"}, {"dish": refs[0]}, {"components": [10, 11]}, {"components": [10, 999, 12]}, None]
+        out = []
+        for i, m in enumerate(payload["meals"]):
+            bad = kinds[(i + self.turn) % 5]
+            if bad is not None:
+                out.append(ChoiceOut(slot=m["slot"], **bad))
+        return ChefOut(meals=[*out, ChoiceOut(slot=77, dish=refs[0])], spare=["r999", refs[0], refs[0]])
+
+
+@pytest.mark.parametrize("number", range(10))
+@pytest.mark.parametrize("chef", [FakeLLM, HostileChef])
+def test_R_MENU_05_no_blocking_rule_is_ever_broken(number, chef):
+    b = list(weeks())[number]
+    res = run_engine(make_input(b), chef())
+    left = menu.blocking(b, res.menu)
+    empty = {m.position for m in b.meals} - set(res.menu)
+    assert {r.position for r in left} == empty  # nothing but empty meals
+    assert empty <= {r.position for r in res.remarks}  # each one explained
+    assert "r999" not in res.bonus and not {c.ref for c in res.menu.values()} & set(res.bonus)
 
 
 class SlowLLM(FakeLLM):
@@ -108,20 +289,19 @@ def test_R_ENG_01_both_critics_run_at_the_same_time():
     assert time.monotonic() - started < 0.7
 
 
-def test_R_ENG_01_web_searches_run_at_the_same_time():
-    def slow_search(q):
-        time.sleep(0.3)
-        return [WebResult(q, f"https://r.example.test/{q}", "")]
-
-    started = time.monotonic()
-    run_engine(make_input(search=slow_search, queries=["a", "b", "c"]), FakeLLM())
-    assert time.monotonic() - started < 0.6
-
-
 def test_R_ENG_02_each_step_is_reported():
     steps: list[tuple[str, int]] = []
     run_engine(make_input(on_step=lambda s, n: steps.append((s, n))), FakeLLM(rejections={"red_team": 1}))
-    assert steps == [("search", 0), ("generate", 1), ("check", 1), ("generate", 2), ("check", 2)]
+    turn = ["compose", "check", "critique"]
+    assert steps == [(s, 1) for s in turn] + [(s, 2) for s in turn]
+
+
+def test_R_MENU_07_each_turn_is_traced():
+    res = run_engine(make_input(), FakeLLM(rejections={"red_team": 1}))
+    assert [t["menu"][0]["dish"] for t in res.turns] == ["Curry", "Soupe"]
+    assert res.turns[0]["remarks"] == [
+        {"slot": 0, "text": "red_team: trop de féculents", "blocking": False, "by": "red_team"}
+    ]
 
 
 def test_R_SEARCH_01_providers_are_queried_at_the_same_time():

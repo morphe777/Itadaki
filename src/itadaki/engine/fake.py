@@ -9,13 +9,15 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from itadaki.engine.schemas import (
+    ChefOut,
+    ChoiceOut,
     CritiqueOut,
     DiscoveryRecipeOut,
     DuplicatesOut,
     IngredientOut,
-    MenuItemOut,
-    MenuOut,
+    MenuCritiqueOut,
     RecipeOut,
+    SlotRemarkOut,
     TitleOut,
     TitlesOut,
 )
@@ -30,19 +32,22 @@ class FakeLLM:
         self.rejections = dict(rejections or {})  # critic -> how many times it says no first
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.new_counter = 0
+        self.chosen: set[str] = set()  # dishes already given by the chef
 
     def structured(
         self, *, task: str, system: str, payload: dict[str, Any], schema: type[T], web_search: bool = False
     ) -> T:
         self.calls.append((task, payload))
-        if task == "generator":
+        if task == "chef":
             return self._menu(payload)  # type: ignore[return-value]
         if task in ("nutritionist", "red_team"):
             left = self.rejections.get(task, 0)
             if left > 0:
                 self.rejections[task] = left - 1
-                return CritiqueOut(ok=False, remarks=[f"{task}: trop de féculents"])  # type: ignore[return-value]
-            return CritiqueOut(ok=True, remarks=[])  # type: ignore[return-value]
+                slot = payload["menu"][0]["slot"]
+                remark = SlotRemarkOut(slot=slot, text=f"{task}: trop de féculents")
+                return MenuCritiqueOut(ok=False, remarks=[remark])  # type: ignore[return-value]
+            return MenuCritiqueOut(ok=True, remarks=[])  # type: ignore[return-value]
         if task == "idea_to_recipe":
             return self._recipe(str(payload.get("idea", "Idée")))  # type: ignore[return-value]
         if task == "url_to_recipe":
@@ -87,26 +92,35 @@ class FakeLLM:
             cook_minutes=15,
         )
 
-    def _menu(self, payload: dict[str, Any]) -> MenuOut:
-        count = int(payload["count"])
-        new_count = min(int(payload.get("new_count", 0)), count)
-        planned = {str(x).lower() for x in payload.get("already_planned", [])}
-        known = [c for c in payload.get("candidates", []) if c["name"].lower() not in planned]
-        items: list[MenuItemOut] = []
-        positions = [int(s["position"]) for s in payload.get("slots", [])]
-        for c in known[: count - new_count]:
-            items.append(MenuItemOut(kind="known", recipe_id=c["id"], component_ids=[], new_recipe=None, reason="ok"))
-        while len(items) < count:
-            self.new_counter += 1
-            recipe = self._recipe(f"Donburi test {self.new_counter}")
-            items.append(MenuItemOut(kind="new", recipe_id=None, component_ids=[], new_recipe=recipe, reason="ok"))
-        for item, position in zip(items, positions, strict=False):
-            item.slot = position  # R-PLACE-01: planned in time order
-        bonus = [
-            MenuItemOut(kind="known", recipe_id=c["id"], component_ids=[], new_recipe=None, reason="bonus")
-            for c in known[count - new_count :][: int(payload.get("bonus_count", 0))]
-        ]
-        return MenuOut(items=items, bonus=bonus)
+    def _menu(self, payload: dict[str, Any]) -> ChefOut:
+        """Fills the meals in time order: recipes, then plates, then discoveries, never a dish seen before."""
+        fixing = any("remarks" in m for m in payload["meals"])
+        taken = {e["dish"]["name"] for e in payload["kept"] if e["dish"]} | {m.get("refused") for m in payload["meals"]}
+        pool = [d for d in payload["dishes"] if d["name"] not in taken and not (fixing and d["ref"] in self.chosen)]
+        known, new = ([d for d in pool if d["kind"] == k] for k in ("known", "new"))
+        by: dict[str, list[int]] = {}
+        for c in payload["components"]:
+            by.setdefault(c["category"], []).append(c["id"])
+        share = payload["share"]
+        n = len(payload["meals"])
+        kinds = ["known"] * (n - share["plates"] - share["discoveries"])
+        kinds += ["plate"] * share["plates"] + ["new"] * share["discoveries"]
+        out: list[ChoiceOut] = []
+        for i, meal in enumerate(payload["meals"]):
+            kind = kinds[i] if i < len(kinds) else "known"
+            if kind == "plate":
+                ids = [by[c][i % len(by[c])] for c in ("protein", "starch", "vegetable")]
+                out.append(ChoiceOut(slot=meal["slot"], components=ids, reason="ok"))
+                continue
+            limit = meal.get("max_minutes")
+            for options in (known, new) if kind == "known" else (new, known):
+                fits = [d for d in options if limit is None or d["minutes"] is None or d["minutes"] <= limit]
+                if fits:
+                    options.remove(fits[0])
+                    self.chosen.add(fits[0]["ref"])
+                    out.append(ChoiceOut(slot=meal["slot"], dish=fits[0]["ref"], reason="ok"))
+                    break
+        return ChefOut(meals=out, spare=[d["ref"] for d in [*known, *new][: payload["spare_count"]]])
 
 
 def _png(red: int, green: int, blue: int) -> bytes:

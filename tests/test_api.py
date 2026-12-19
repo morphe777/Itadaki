@@ -1,7 +1,7 @@
 import time
 
 from itadaki.api.access import ACCESS
-from tests.conftest import PASSWORD, seed
+from tests.conftest import PASSWORD, seed, stock
 
 
 def test_every_api_route_is_declared_in_the_access_list(app):
@@ -132,6 +132,7 @@ def test_R_WEEK_04_load_typical_week_keeps_placed_dishes(client):
 
 def test_engine_run_then_keep_reject_place_and_shopping(client, box):
     ids = seed(client)
+    stock(client, 2)
     cfg = client.get("/api/config").json()
     for s in cfg["typical_week"]:
         s["covered"] = s["key"] in ("tue-dinner", "wed-dinner", "thu-dinner")
@@ -156,8 +157,9 @@ def test_engine_run_then_keep_reject_place_and_shopping(client, box):
         client.patch(f"/api/weeks/{wid}/proposals/{p['id']}", json={"status": "kept"})
     client.patch(f"/api/weeks/{wid}/proposals/{new['id']}", json={"status": "rejected"})
     week = run_engine(client, wid)
-    gen = [p for t, p in box.llm.calls if t == "generator"][-1]
-    assert new["label"] in gen["rejected"]
+    chef = [p for t, p in box.llm.calls if t == "chef"][-1]
+    assert chef["dishes"] and new["label"] not in [d["name"] for d in chef["dishes"]]  # never offered again
+    assert new["label"] not in [d["name"] for d in client.get("/api/discoveries").json()["items"]]  # R-DISC-02
     proposed = [p for p in week["proposals"] if p["status"] == "proposed" and not p["bonus"]]
     assert len(proposed) == 1
 
@@ -223,8 +225,9 @@ def test_regenerate_one_meal_with_an_instruction(client, box):
     wid = open_week(client)["id"]
     p = run_engine(client, wid)["proposals"][0]
     run_engine(client, wid, replace_proposal_id=p["id"], instruction="plus gourmand")
-    gen = [x for t, x in box.llm.calls if t == "generator"][-1]
-    assert gen["instruction"] == "plus gourmand" and gen["count"] == 1
+    chef = [x for t, x in box.llm.calls if t == "chef"][-1]
+    assert chef["instruction"] == "plus gourmand" and len(chef["meals"]) == 1
+    assert p["label"] not in [d["name"] for d in chef["dishes"]]
     statuses = {x["id"]: x["status"] for x in client.get(f"/api/weeks/{wid}").json()["proposals"]}
     assert statuses[p["id"]] == "rejected"
 
@@ -248,7 +251,7 @@ def test_R_ENG_02_progress_is_shown_while_the_engine_runs(client, box):
 
     class Waiting(FakeLLM):
         def structured(self, *, task, **kw):
-            if task == "generator":
+            if task == "chef":
                 reached.set()
                 release.wait(5)
             return super().structured(task=task, **kw)
@@ -261,7 +264,7 @@ def test_R_ENG_02_progress_is_shown_while_the_engine_runs(client, box):
     assert reached.wait(5)
     run = client.get(f"/api/weeks/{wid}").json()["last_run"]
     assert run["status"] == "running"
-    assert (run["step"], run["turn"], run["max_turns"]) == ("generate", 1, 2)
+    assert (run["step"], run["turn"], run["max_turns"]) == ("compose", 1, 2)
     assert run["step_started_at"] is not None
     release.set()
     for _ in range(100):
@@ -307,6 +310,7 @@ def test_components_validation(client):
 
 def test_R_PROP_01_discovery_enters_recipe_base_only_when_kept(client):
     seed(client)
+    stock(client, 3)
     wid = open_week(client)["id"]
     count = lambda: len(client.get("/api/recipes").json())  # noqa: E731
     before = count()
@@ -634,6 +638,7 @@ def test_R_FOOT_01_footer_state_ai_ready_and_last_engine_run(client):
     assert client.put("/api/secrets", json={"ai:anthropic": "sk-invented"}).status_code == 200
     assert client.get("/api/meta").json()["state"]["ai_ready"] is True
     week = open_week(client)
+    seed(client)
     run_engine(client, week["id"])
     last = client.get("/api/meta").json()["state"]["last_run"]
     assert last["status"] == "done" and last["week_start"] == week["start_date"] and last["at"]

@@ -1,11 +1,12 @@
+import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Loader2, RotateCcw, ShoppingBasket, X } from 'lucide-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { countryName, Flag } from '@/components/Flag';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { SectionTitle } from '@/components/ui/heading';
 import { useLang, useT } from '@/i18n';
-import type { Week } from '@/lib/api';
+import { api, type EngineTrace, type Week } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { duration, useElapsed } from './shared';
 import { countries, discoveries, readiness, tone } from './stats';
@@ -79,7 +80,7 @@ export function ReadyCard({
   );
 }
 
-const STEPS = ['search', 'generate', 'check', 'save'] as const;
+const STEPS = ['prepare', 'compose', 'check', 'critique', 'save'] as const;
 
 /** R-ENG-02: the engine follow-up, in place of the ready card while it runs. */
 export function EngineCard({
@@ -94,7 +95,7 @@ export function EngineCard({
   const t = useT();
   const total = useElapsed(run.started_at);
   const inStep = useElapsed(run.step_started_at ?? run.started_at);
-  const index = Math.max(0, STEPS.indexOf(run.step || 'search'));
+  const index = Math.max(0, STEPS.indexOf(run.step || 'prepare'));
   return (
     <section
       role="status"
@@ -123,7 +124,7 @@ export function EngineCard({
         ))}
       </ol>
       <div className="flex flex-col gap-0.5">
-        <span className="text-sm font-semibold">{t(`engine.step.${run.step || 'search'}`)}</span>
+        <span className="text-sm font-semibold">{t(`engine.step.${run.step || 'prepare'}`)}</span>
         <span className="text-xs opacity-80 tabular">
           {t('wk.elapsed', { step: duration(inStep), total: duration(total) })}
         </span>
@@ -246,16 +247,18 @@ export function Discoveries({ week, goal }: { week: Week; goal: number }) {
   );
 }
 
-export function EngineSays({ remarks }: { remarks: string[] }) {
+export function EngineSays({ week }: { week: Week }) {
   const t = useT();
   const [all, setAll] = useState(false);
-  if (remarks.length === 0) return null;
+  const [trace, setTrace] = useState(false);
+  const remarks = week.engine_remarks;
+  if (remarks.length === 0 && week.last_run?.status !== 'done') return null;
   return (
     <section className="flex flex-col gap-2 rounded-[20px] border border-primary-border bg-primary-softer p-5">
       <h2 className="text-2xs font-semibold tracking-[0.08em] text-primary uppercase">
         {t('wk.engineSays')}
       </h2>
-      <ul className="flex flex-col gap-1.5 text-[13px] text-muted">
+      <ul className="flex flex-col gap-1.5 text-[13px] text-muted empty:hidden">
         {remarks.slice(0, 2).map((r) => (
           <li key={r} className="flex gap-2">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
@@ -272,6 +275,14 @@ export function EngineSays({ remarks }: { remarks: string[] }) {
           {t('wk.allRemarks', { n: remarks.length })}
         </button>
       )}
+      <button
+        type="button"
+        className="self-start text-[13px] font-medium text-primary underline-offset-2 hover:underline"
+        onClick={() => setTrace(true)}
+      >
+        {t('wk.trace')}
+      </button>
+      {trace && <TraceDialog weekId={week.id} onClose={() => setTrace(false)} />}
       <Dialog open={all} onClose={() => setAll(false)} title={t('wk.remarksTitle')}>
         <ul className="flex flex-col gap-2 text-sm text-muted">
           {remarks.map((r) => (
@@ -283,5 +294,82 @@ export function EngineSays({ remarks }: { remarks: string[] }) {
         </ul>
       </Dialog>
     </section>
+  );
+}
+
+/** R-MENU-07: what the engine could take, then the menu and the remarks of each turn. */
+function TraceDialog({ weekId, onClose }: { weekId: number; onClose: () => void }) {
+  const t = useT();
+  const trace = useQuery({
+    queryKey: ['trace', weekId],
+    queryFn: () => api.get<EngineTrace>(`/weeks/${weekId}/engine/trace`),
+    staleTime: 0,
+  }).data;
+  const label = (slot: number | null) => trace?.meals?.find((m) => m.slot === slot)?.label ?? t('trace.week');
+  return (
+    <Dialog open onClose={onClose} title={t('wk.trace')} className="w-[min(760px,calc(100vw-32px))]">
+      {!trace ? (
+        <p className="text-sm text-muted">{t('common.loading')}</p>
+      ) : !trace.meals ? (
+        <p className="text-sm text-muted">{t('trace.empty')}</p>
+      ) : (
+        <div className="flex flex-col gap-5 text-sm">
+          <div className="flex flex-col gap-1 text-muted">
+            <p>{t('trace.offered', trace.offered)}</p>
+            <p>{t('trace.share', trace.share)}</p>
+          </div>
+          {trace.dropped.length > 0 && (
+            <details>
+              <summary className="cursor-pointer font-medium">
+                {t('trace.dropped', { n: trace.dropped.length })}
+              </summary>
+              <ul className="mt-1 ml-5 list-disc text-muted">
+                {trace.dropped.map((d) => (
+                  <li key={d.dish}>{d.reason}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {trace.turns.map((turn, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the turns have no other id and never move
+            <section key={i} className="flex flex-col gap-2" data-testid="trace-turn">
+              <h3 className="font-semibold">{t('trace.turn', { n: i + 1 })}</h3>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5">
+                {turn.menu.map((m) => (
+                  <Fragment key={m.slot}>
+                    <dt className="text-muted">{label(m.slot)}</dt>
+                    <dd>{m.dish || t('trace.none')}</dd>
+                  </Fragment>
+                ))}
+              </dl>
+              {turn.remarks.length === 0 ? (
+                <p className="text-success">{t('trace.ok')}</p>
+              ) : (
+                <ul className="flex flex-col gap-1 border-l-2 border-primary-border pl-3">
+                  {turn.remarks.map((r) => (
+                    <li key={`${r.by}-${r.slot}-${r.text}`} className={cn(r.blocking && 'text-danger')}>
+                      <span className="font-medium">
+                        {t(`trace.by.${r.by}`)}, {label(r.slot)} :
+                      </span>{' '}
+                      {r.text}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ))}
+          {trace.final.length > 0 && (
+            <section className="flex flex-col gap-1">
+              <h3 className="font-semibold">{t('trace.final')}</h3>
+              <ul className="ml-5 list-disc text-muted">
+                {trace.final.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
+    </Dialog>
   );
 }

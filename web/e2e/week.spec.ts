@@ -61,8 +61,8 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
     await boxes.nth(0).uncheck();
     if (d < 1 || d > 3) await boxes.nth(1).uncheck();
   }
-  await page.getByLabel('Nouvelles recettes par semaine').fill('1');
-  await page.getByLabel('Recettes bonus').fill('0');
+  await page.getByLabel('Découvertes par semaine').fill('1');
+  await page.getByLabel("Autres idées choisies par l'IA").fill('3');
   await page.getByTestId('save-config').click();
   await expect(page.getByText('Enregistré.')).toBeVisible();
 
@@ -73,6 +73,12 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
   await key.locator('xpath=..').getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.getByText('Enregistrée (…9876)')).toBeVisible();
   await expect(key).toHaveValue('');
+
+  // The menu engine takes its dishes from the recipes and the stock: fill the stock first (R-DISC-05).
+  await page.goto('/recettes?tab=discoveries');
+  await page.getByLabel('Nouvelles recettes').fill('12');
+  await page.getByRole('button', { name: 'Chercher maintenant' }).click();
+  await expect(page.getByTestId('discovery')).toHaveCount(12, { timeout: 15_000 });
 
   // Week: 3 meals to find (Tue, Wed, Thu dinners), 2 guests each.
   await page.getByRole('link', { name: 'Semaine', exact: true }).click();
@@ -148,6 +154,12 @@ test('proposals: other dish, a card dropped on a filled meal, iPad portrait at n
   await page.getByTestId('run-engine').click();
   const pending = page.getByTestId('row-proposal');
   await expect(pending).toHaveCount(3);
+  // R-MENU-07: how the menu was made.
+  await page.getByRole('button', { name: 'Détail du calcul' }).click();
+  const trace = page.getByRole('dialog', { name: 'Détail du calcul' });
+  await expect(trace.getByTestId('trace-turn')).toHaveCount(1);
+  await expect(trace.getByText(/^Plats possibles : /)).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // ↻ in a row: replaced by an extra idea that fits the meal, without the AI.
   const before = (await page.getByTestId('slot-4').getByTestId('row-proposal').textContent()) ?? '';
@@ -493,16 +505,17 @@ test('R-DISC-01: search for new recipes now, read one, add it to the recipes, re
 }) => {
   await login(page);
   await page.getByRole('link', { name: 'Administration' }).click();
-  await page.getByLabel('Stock visé').fill('12');
+  await page.getByLabel('Stock visé').fill('40');
   await page.getByTestId('save-config').click();
   await expect(page.getByText('Enregistré.')).toBeVisible();
   await page.goto('/recettes?tab=discoveries');
+  await expect(page.getByTestId('discovery-stock')).toContainText('/ 40');
   const before = await page.getByTestId('discovery').count();
   await page.getByLabel('Nouvelles recettes').fill('2');
   await page.getByRole('button', { name: 'Chercher maintenant' }).click();
   const cards = page.getByTestId('discovery');
   await expect(cards).toHaveCount(before + 2);
-  await expect(page.getByTestId('discovery-stock')).toHaveText(`Stock : ${before + 2} / 12`);
+  await expect(page.getByTestId('discovery-stock')).toHaveText(`Stock : ${before + 2} / 40`);
   await expect(page.getByText('Dernière recherche : 2 ajoutées sur 2 demandées.')).toBeVisible();
 
   // The card opens the whole recipe; added, it is in the recipes with its photo and its original title.

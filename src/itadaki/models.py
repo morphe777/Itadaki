@@ -259,12 +259,13 @@ class EngineRun(Base):
     week_id: Mapped[int] = mapped_column(ForeignKey("weeks.id", ondelete="CASCADE"), index=True)
     status: Mapped[str] = mapped_column(String(10), default="running")  # running | done | failed | cancelled
     cancel_requested: Mapped[bool] = mapped_column(default=False)  # R-ENG-03: stop at the next step
-    requested: Mapped[int] = mapped_column(Integer, default=0)
+    requested: Mapped[int] = mapped_column(Integer, default=0)  # 1 = one meal is redone, 0 = the whole week
     instruction: Mapped[str] = mapped_column(Text, default="")
     iterations: Mapped[int] = mapped_column(Integer, default=0)
     remarks: Mapped[list[str]] = mapped_column(JSON, default=list)
     error: Mapped[str] = mapped_column(Text, default="")
-    # R-ENG-02: progress shown while it runs: step (search | generate | check | save), turn, max turns.
+    trace: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # R-MENU-07: how the menu was made
+    # R-ENG-02: progress shown while it runs: step (prepare | compose | check | critique | save), turn, max turns.
     step: Mapped[str] = mapped_column(String(10), default="")
     max_turns: Mapped[int] = mapped_column(Integer, default=0)
     step_started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

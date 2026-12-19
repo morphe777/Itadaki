@@ -216,7 +216,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
       )}
       <WorldTour week={w} />
       <Discoveries week={w} goal={config.new_per_week} />
-      <EngineSays remarks={w.engine_remarks} />
+      <EngineSays week={w} />
     </>
   );
 

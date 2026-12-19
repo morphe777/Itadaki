@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, object_session
 
 from itadaki import photos, starter
 from itadaki.domain import (
+    checker,
     country,
     equipment,
     foods,
@@ -24,6 +25,7 @@ from itadaki.domain import (
     versions,
 )
 from itadaki.domain.config import AppConfig, Secrets, secret_hint, slot_key
+from itadaki.domain.menu import Choice
 from itadaki.domain.week import (
     SlotState,
     align_week_start,
@@ -32,7 +34,7 @@ from itadaki.domain.week import (
     slot_guests,
     week_slots,
 )
-from itadaki.engine.schemas import MenuItemOut, MenuOut, RecipeOut
+from itadaki.engine.schemas import RecipeOut
 from itadaki.models import (
     Component,
     ComponentIngredient,
@@ -281,9 +283,15 @@ def new_recipe_from_ai(db: Session, out: RecipeOut, note: str) -> Recipe:
 # ---------------------------------------------------------------- discoveries (R-DISC-01..05)
 
 
+def main_foods(recipe: dict[str, Any]) -> tuple[str, str]:
+    """R-FOOD-01: main starch and protein of a recipe written by the AI."""
+    items = [(str(i["name"]), i.get("quantity"), str(i.get("unit") or "")) for i in recipe.get("ingredients", [])]
+    return foods.starch_of(items), foods.protein_of(items)
+
+
 def discovery_dict(d: Discovery) -> dict[str, Any]:
     data = d.recipe or {}
-    items = [(str(i["name"]), i.get("quantity"), str(i.get("unit") or "")) for i in data.get("ingredients", [])]
+    starch, protein = main_foods(data)
     return {
         "id": d.id,
         "name": d.name,
@@ -301,8 +309,8 @@ def discovery_dict(d: Discovery) -> dict[str, Any]:
         "tags": data.get("tags", []),
         "equipment": data.get("equipment", []),
         "tips": data.get("tips", ""),
-        "starch": foods.starch_of(items),
-        "protein": foods.protein_of(items),
+        "starch": starch,
+        "protein": protein,
         "created_at": d.created_at,
     }
 
@@ -454,6 +462,21 @@ def proposal_country(p: Proposal) -> str:
     return country.split_country(str(draft.get("country") or ""), list(draft.get("tags") or []))[0]
 
 
+def proposal_photo(db: Session, p: Proposal) -> str:
+    """R-PHOTO-01: the photo of the recipe, or of the discovery still in stock."""
+    if p.recipe:
+        return photos.url_of(p.recipe.photo)
+    found = db.get(Discovery, p.discovery_id) if p.discovery_id else None
+    used = db.get(Recipe, found.recipe_id) if found and found.recipe_id else None  # kept in another week meanwhile
+    return photos.url_of(used.photo if used else found.photo if found else "")
+
+
+def proposal_original_name(db: Session, p: Proposal) -> str:
+    if p.recipe:
+        return p.recipe.original_name
+    return str((p.draft or {}).get("original_name") or "")
+
+
 def proposal_minutes(p: Proposal) -> int | None:
     """R-TIME-01: time of the dish (recipe or discovery draft); R-TIME-02 for a composed plate."""
     if p.kind == "plate":
@@ -510,14 +533,14 @@ def load_typical_week(week: Week, cfg: AppConfig, keep_by_hand: bool = False) ->
     week.slots = slots  # slots outside the new range are deleted; their dishes go back to « kept, to place »
 
 
-def _free(s: Slot) -> bool:
+def is_free(s: Slot) -> bool:
     """A free meal: covered, not fixed, nothing on it."""
     return s.covered and not s.fixed and not s.proposal_id and not s.off_track
 
 
 def _fits(cfg: AppConfig, p: Proposal, s: Slot) -> bool:
     """R-PLACE-02 on a free meal."""
-    return _free(s) and timing.fits(proposal_minutes(p), slot_max_minutes(cfg, s))
+    return is_free(s) and timing.fits(proposal_minutes(p), slot_max_minutes(cfg, s))
 
 
 def place_one(week: Week, cfg: AppConfig, p: Proposal, planned_first: bool = True) -> bool:
@@ -586,7 +609,7 @@ def other_dish(db: Session, week: Week, cfg: AppConfig, proposal_id: int) -> Pro
     )
     if spare is None:
         raise HTTPException(409, "no other idea left")
-    set_proposal_status(db, week, p.id, "rejected")
+    set_proposal_status(db, week, p.id, "rejected", by_user=False)
     spare.bonus, spare.planned_position = False, p.planned_position
     return spare
 
@@ -600,30 +623,50 @@ def clear_pending(week: Week) -> int:
     return len(pending)
 
 
+def served_before(db: Session, week: Week) -> dict[int, date]:
+    """The last day each recipe was served (placed on a meal) in the weeks before this one."""
+    last: dict[int, date] = {}
+    for w in db.scalars(select(Week).where(Week.start_date < week.start_date)):
+        by_id = {x.id: x for x in w.proposals}
+        for s in w.slots:
+            p = by_id.get(s.proposal_id) if s.proposal_id else None
+            if p is not None and p.recipe_id:
+                last[p.recipe_id] = max(s.day, last.get(p.recipe_id, date.min))
+    return last
+
+
+def recent_limit(week: Week, cfg: AppConfig) -> date:
+    """R-MENU-04: a dish served on or after this day was served recently; 0 week = never."""
+    return week.start_date - timedelta(weeks=cfg.recent_weeks)
+
+
+def check_context(db: Session, cfg: AppConfig) -> checker.CheckContext:
+    """What may never be proposed (R-CHK-01, 02, 04)."""
+    failed = [tuple(x["component_ids"]) for x in rated_plates(db) if x["rating"] == "failed"]
+    return checker.CheckContext(cfg.excluded_terms(), cfg.equipment, failed_plates=failed)
+
+
+def recipe_dish(r: Recipe) -> checker.Dish:
+    names = [f"{i.name} {i.detail}".strip() for i in r.ingredients]
+    return checker.Dish(r.name, names, r.equipment, r.id, r.status)
+
+
 def top_up_ideas(db: Session, week: Week, cfg: AppConfig) -> int:
-    """R-IDEAS-01: complete the other ideas of the week up to ideas.IDEAS_TOTAL with recipes of the base."""
+    """R-IDEAS-01: complete the other ideas of the week, up to the number of Administration, with recipes of the
+    base that may be proposed."""
     waiting = [p for p in week.proposals if p.bonus and p.status == "proposed"]
-    missing = ideas.IDEAS_TOTAL - len(waiting)
+    missing = cfg.ideas_total - len(waiting)
     if missing <= 0:
         return 0
     in_week = {p.recipe_id for p in week.proposals if p.recipe_id}
     in_week |= {s.fixed_recipe_id for s in week.slots if s.fixed_recipe_id}
-    since = week.start_date - timedelta(weeks=ideas.RECENT_WEEKS)
-    last: dict[int, date] = {}
-    recent: set[int] = set()
-    for w in db.scalars(select(Week).where(Week.start_date < week.start_date)):
-        by_id = {x.id: x for x in w.proposals}
-        for sl in w.slots:
-            p = by_id.get(sl.proposal_id) if sl.proposal_id else None
-            if p is None or not p.recipe_id:
-                continue
-            last[p.recipe_id] = max(sl.day, last.get(p.recipe_id, date.min))
-            if w.start_date >= since:
-                recent.add(p.recipe_id)
+    last, since, ctx = served_before(db, week), recent_limit(week, cfg), check_context(db, cfg)
     candidates = [
         ideas.Candidate(r.id, r.country, last.get(r.id))
-        for r in db.scalars(select(Recipe).where(Recipe.status != "failed"))
-        if r.id not in in_week and r.id not in recent
+        for r in db.scalars(select(Recipe))
+        if r.id not in in_week
+        and not (r.id in last and last[r.id] >= since)
+        and not checker.forbidden(recipe_dish(r), ctx)
     ]
     countries = {proposal_country(p) for p in week.proposals if p.status != "rejected"}
     reason = "Idée prise dans les recettes." if cfg.language == "fr" else "Idea taken from the recipes."
@@ -694,7 +737,8 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "status": p.status,
                 "reason": p.reason,
                 "planned_position": p.planned_position,  # R-PLACE-01: the meal planned by the engine
-                "photo_url": photos.url_of(p.recipe.photo) if p.recipe else "",
+                "photo_url": proposal_photo(db, p),
+                "original_name": proposal_original_name(db, p),
             }
             for p in week.proposals
         ],
@@ -712,6 +756,7 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
             "step_started_at": run.step_started_at,
             "started_at": run.started_at,
             "finished_at": run.finished_at,
+            "one_meal": run.requested == 1,
         },
     }
 
@@ -754,18 +799,25 @@ def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> 
         slot.off_track = ""
 
 
-def set_proposal_status(db: Session, week: Week, proposal_id: int, status: str) -> None:
+def set_proposal_status(db: Session, week: Week, proposal_id: int, status: str, by_user: bool = True) -> None:
+    """by_user: the family said so itself; only then is a discovery rejected for good (R-DISC-02)."""
     p = next((x for x in week.proposals if x.id == proposal_id), None)
     if p is None:
         raise not_found("proposal")
     if status not in ("proposed", "kept", "rejected"):
         raise HTTPException(422, "unknown status")
     p.status = status
+    found = db.get(Discovery, p.discovery_id) if p.discovery_id else None
     if status == "kept" and p.draft is not None and p.recipe_id is None:
         # R-PROP-01: a kept discovery enters the recipe base, « to test ».
         note = f"Proposée par le moteur de menus, semaine du {week.start_date.isoformat()}."
-        p.recipe = new_recipe_from_ai(db, RecipeOut.model_validate(p.draft), note)
+        if found is not None:
+            p.recipe = use_discovery(db, found, note)
+        else:  # a draft of a version before 0.5
+            p.recipe = new_recipe_from_ai(db, RecipeOut.model_validate(p.draft), note)
         p.draft = None
+    elif found is not None and by_user and found.status in ("ready", "rejected"):
+        found.status = "rejected" if status == "rejected" else "ready"  # « Undo » puts it back in stock
     if status != "kept":
         for s in week.slots:
             if s.proposal_id == p.id:
@@ -794,30 +846,47 @@ def change_plate(db: Session, week: Week, proposal_id: int, component_ids: list[
     p.component_ids = component_ids
 
 
-def store_menu(db: Session, week: Week, menu: MenuOut, remarks: list[str], replace_id: int | None) -> None:
-    """Persist the engine output: one proposal per dish; discoveries stay drafts until kept (R-PROP-01)."""
-    if replace_id is not None:
-        set_proposal_status(db, week, replace_id, "rejected")
+def store_menu(
+    db: Session,
+    week: Week,
+    menu: dict[int, Choice],
+    bonus: list[str],
+    remarks: list[str],
+    replace_id: int | None,
+    one_meal: bool,
+) -> None:
+    """Persist the engine output: one proposal per meal, then the other ideas. A discovery stays a draft until kept
+    (R-PROP-01). one_meal: only this meal was asked, the other proposals stay."""
+    if one_meal:
+        if replace_id is not None and menu:  # nothing found: the dish stays
+            set_proposal_status(db, week, replace_id, "rejected", by_user=False)
     else:
         # A new run replaces the proposals not kept yet; rejected ones stay, as history for the engine.
         for p in list(week.proposals):
             if p.status == "proposed":
                 week.proposals.remove(p)
 
-    def add(item: MenuItemOut, bonus: bool) -> None:
-        planned = None if bonus else item.slot  # R-PLACE-01
-        common = {"bonus": bonus, "reason": item.reason, "planned_position": planned}
-        if item.kind == "known" and item.recipe_id is not None and db.get(Recipe, item.recipe_id) is not None:
-            week.proposals.append(Proposal(kind="recipe", recipe_id=item.recipe_id, source="known", **common))
-        elif item.kind == "plate" and item.component_ids:
-            week.proposals.append(Proposal(kind="plate", component_ids=item.component_ids, source="plate", **common))
-        elif item.kind == "new" and item.new_recipe is not None:
-            week.proposals.append(Proposal(kind="recipe", draft=item.new_recipe.model_dump(), source="new", **common))
+    def add(choice: Choice, position: int | None) -> None:
+        common: dict[str, Any] = {
+            "bonus": position is None,
+            "reason": choice.reason,
+            "planned_position": position,  # R-PLACE-01
+        }
+        kind, item_id = choice.ref[:1], choice.ref[1:]
+        if choice.component_ids:
+            ids = list(choice.component_ids)
+            week.proposals.append(Proposal(kind="plate", component_ids=ids, source="plate", **common))
+        elif kind == "r" and db.get(Recipe, int(item_id)) is not None:
+            week.proposals.append(Proposal(kind="recipe", recipe_id=int(item_id), source="known", **common))
+        elif kind == "d" and (d := db.get(Discovery, int(item_id))) is not None:
+            week.proposals.append(
+                Proposal(kind="recipe", draft=d.recipe, discovery_id=d.id, source="new", **common),
+            )
 
-    for item in menu.items:
-        add(item, False)
-    for item in menu.bonus:
-        add(item, True)
+    for position, choice in sorted(menu.items()):
+        add(choice, position)
+    for ref in bonus:
+        add(Choice(ref=ref), None)
     week.engine_remarks = remarks
     db.flush()
     top_up_ideas(db, week, get_config(db))  # R-IDEAS-01

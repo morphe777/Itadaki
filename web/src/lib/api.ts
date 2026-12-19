@@ -108,6 +108,19 @@ export interface Discovery {
   tips: string;
 }
 
+/** R-MENU-07: how the last menu was made. Empty before the first run. */
+export interface EngineTrace {
+  meals?: { slot: number; label: string }[];
+  share: { discoveries: number; plates: number };
+  offered: { known: number; new: number; components: number };
+  dropped: { dish: string; reason: string }[];
+  turns: {
+    menu: { slot: number; dish: string }[];
+    remarks: { slot: number | null; text: string; blocking: boolean; by: string }[];
+  }[];
+  final: string[];
+}
+
 export interface DiscoveryState {
   items: Discovery[];
   target: number;
@@ -234,12 +247,14 @@ export interface Week {
     iterations: number;
     error: string;
     /** R-ENG-02: progress while it runs. */
-    step: '' | 'search' | 'generate' | 'check' | 'save';
+    step: '' | 'prepare' | 'compose' | 'check' | 'critique' | 'save';
     turn: number;
     max_turns: number;
     step_started_at: string | null;
     started_at: string;
     finished_at: string | null;
+    /** One meal is redone: the other proposals stay on screen. */
+    one_meal: boolean;
   } | null;
 }
 
@@ -293,8 +308,17 @@ export interface AppConfig {
   diet: string;
   budget_per_week: number | null;
   max_kcal_per_portion: number | null;
-  known_ratio: number;
   new_per_week: number;
+  plates_per_week: number;
+  /** R-MENU-04: 0 or off = no rule. */
+  starch_per_week: number;
+  protein_per_week: number;
+  component_per_week: number;
+  no_starch_in_a_row: boolean;
+  in_season: boolean;
+  recent_weeks: number;
+  shortlist_size: number;
+  ideas_total: number;
   bonus_count: number;
   max_iterations: number;
   prompts: Record<string, string>;

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -53,6 +54,18 @@ def client(app):
         r = c.post("/api/auth/setup", json={"code": code, "password": PASSWORD})
         assert r.status_code == 200, r.text
         yield c
+
+
+def stock(client: TestClient, count: int = 2) -> dict:
+    """Run the discovery engine by hand and wait for it: its state, with the recipes in stock."""
+    r = client.post("/api/discoveries/run", json={"count": count})
+    assert r.status_code == 200, r.text
+    for _ in range(300):
+        state = client.get("/api/discoveries").json()
+        if state["run"] and state["run"]["status"] != "running":
+            return state
+        time.sleep(0.02)
+    raise AssertionError("discovery still running")
 
 
 def seed(client: TestClient) -> dict[str, int]:

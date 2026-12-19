@@ -26,6 +26,7 @@ from itadaki.models import (
     Component,
     Discovery,
     DiscoveryRun,
+    EngineRun,
     Idea,
     Proposal,
     Recipe,
@@ -866,7 +867,9 @@ def cancel_engine(week_id: int, request: Request, db: Session = DB) -> dict[str,
 
 
 class EngineIn(BaseModel):
+    # One meal only: the dish to replace, or the meal to fill again. Neither: every free meal of the week.
     replace_proposal_id: int | None = None
+    slot_id: int | None = None
     instruction: str = Field(default="", max_length=500)
 
 
@@ -878,12 +881,26 @@ def run_engine(week_id: int, body: EngineIn, request: Request, db: Session = DB)
     week = services.load_week(db, week_id)
     cfg = services.get_config(db)
     # Validate now (no meal to find → 409) rather than in the background job.
-    secrets = services.get_secrets(db)
-    engine.build_input(db, week, cfg, secrets, body.replace_proposal_id, body.instruction)
-    llm = request.app.state.llm_factory(cfg, secrets)  # 409 when the Claude key is missing
-    run_id = engine.start_run(request.app.state.db.sessions, week.id, body.replace_proposal_id, body.instruction)
-    request.app.state.run_engine(run_id, body.replace_proposal_id, llm)
+    llm = request.app.state.llm_factory(cfg, services.get_secrets(db))  # 409 when the Claude key is missing
+    only, replace_id = engine.target_of(week, body.replace_proposal_id, body.slot_id)
+    engine.build_input(db, week, cfg, only, replace_id, body.instruction)
+    run_id = engine.start_run(request.app.state.db.sessions, week.id, body.instruction, only is not None)
+    request.app.state.run_engine(run_id, llm, only, replace_id)
     return {"run_id": run_id}
+
+
+@router.get("/weeks/{week_id}/engine/trace")
+def engine_trace(week_id: int, db: Session = DB) -> dict[str, Any]:
+    """R-MENU-07: how the last menu of the week was made: meals, shares, dishes left out, menu and remarks of each
+    turn. Empty when no run is finished."""
+    services.load_week(db, week_id)
+    run = db.scalar(
+        select(EngineRun)
+        .where(EngineRun.week_id == week_id, EngineRun.status == "done")
+        .order_by(EngineRun.id.desc())
+        .limit(1)
+    )
+    return dict(run.trace) if run is not None else {}
 
 
 # ---------------------------------------------------------------- shopping list

@@ -1,7 +1,8 @@
 """Ideas taken from the recipe base, without AI (R-IDEAS-01).
 
-R-IDEAS-01: after a run, the « other ideas » of the week (engine bonus dishes) are completed up to IDEAS_TOTAL with
-recipes of the base, never a failed one, never one already in the week, never one served in the RECENT_WEEKS before.
+R-IDEAS-01: after a run, the « other ideas » of the week (engine bonus dishes) are completed, up to the number set in
+Administration, with recipes of the base: never a failed or forbidden one, never one already in the week, never one
+served in the weeks before (number of weeks set in Administration).
 Order: recipes never served first, then the served ones, least recently served first. Inside each of these two groups,
 a recipe whose country is not yet in the week (nor already picked) goes first, so the ideas vary.
 """
@@ -10,9 +11,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-
-IDEAS_TOTAL = 8
-RECENT_WEEKS = 3
 
 
 @dataclass(frozen=True)

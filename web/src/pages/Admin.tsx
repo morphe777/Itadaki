@@ -524,43 +524,98 @@ function Engine({ draft, set }: SectionProps) {
   return (
     <Section id="engine" title={t('admin.engine')} help={t('admin.engineHelp')}>
       <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
-        <Field label={t('admin.knownRatio')} hint={t('hint.knownRatio')}>
-          <Input
-            type="number"
-            min={0}
-            max={100}
-            value={draft.known_ratio}
-            onChange={(e) => set({ known_ratio: Number(e.target.value) })}
-          />
-        </Field>
-        <Field label={t('admin.newPerWeek')} hint={t('hint.newPerWeek')}>
-          <Input
-            type="number"
-            min={0}
-            max={14}
-            value={draft.new_per_week}
-            onChange={(e) => set({ new_per_week: Number(e.target.value) })}
-          />
-        </Field>
-        <Field label={t('admin.bonus')} hint={t('hint.bonus')}>
-          <Input
-            type="number"
-            min={0}
-            max={14}
-            value={draft.bonus_count}
-            onChange={(e) => set({ bonus_count: Number(e.target.value) })}
-          />
-        </Field>
-        <Field label={t('admin.iterations')} hint={t('hint.iterations')}>
-          <Input
-            type="number"
-            min={1}
-            max={10}
-            value={draft.max_iterations}
-            onChange={(e) => set({ max_iterations: Number(e.target.value) })}
-          />
-        </Field>
+        <NumberField
+          label={t('admin.newPerWeek')}
+          hint={t('hint.newPerWeek')}
+          min={0}
+          max={14}
+          value={draft.new_per_week}
+          onChange={(new_per_week) => set({ new_per_week })}
+        />
+        <NumberField
+          label={t('admin.platesPerWeek')}
+          hint={t('hint.platesPerWeek')}
+          min={0}
+          max={14}
+          value={draft.plates_per_week}
+          onChange={(plates_per_week) => set({ plates_per_week })}
+        />
+        <NumberField
+          label={t('admin.starchPerWeek')}
+          hint={t('hint.starchPerWeek')}
+          min={0}
+          max={14}
+          value={draft.starch_per_week}
+          onChange={(starch_per_week) => set({ starch_per_week })}
+        />
+        <NumberField
+          label={t('admin.proteinPerWeek')}
+          hint={t('hint.proteinPerWeek')}
+          min={0}
+          max={14}
+          value={draft.protein_per_week}
+          onChange={(protein_per_week) => set({ protein_per_week })}
+        />
+        <NumberField
+          label={t('admin.componentPerWeek')}
+          hint={t('hint.componentPerWeek')}
+          min={0}
+          max={14}
+          value={draft.component_per_week}
+          onChange={(component_per_week) => set({ component_per_week })}
+        />
+        <NumberField
+          label={t('admin.recentWeeks')}
+          hint={t('hint.recentWeeks')}
+          min={0}
+          max={26}
+          value={draft.recent_weeks}
+          onChange={(recent_weeks) => set({ recent_weeks })}
+        />
+        <NumberField
+          label={t('admin.ideasTotal')}
+          hint={t('hint.ideasTotal')}
+          min={0}
+          max={30}
+          value={draft.ideas_total}
+          onChange={(ideas_total) => set({ ideas_total })}
+        />
+        <NumberField
+          label={t('admin.bonus')}
+          hint={t('hint.bonus')}
+          min={0}
+          max={14}
+          value={draft.bonus_count}
+          onChange={(bonus_count) => set({ bonus_count })}
+        />
+        <NumberField
+          label={t('admin.shortlist')}
+          hint={t('hint.shortlist')}
+          min={10}
+          max={300}
+          value={draft.shortlist_size}
+          onChange={(shortlist_size) => set({ shortlist_size })}
+        />
+        <NumberField
+          label={t('admin.iterations')}
+          hint={t('hint.iterations')}
+          min={1}
+          max={10}
+          value={draft.max_iterations}
+          onChange={(max_iterations) => set({ max_iterations })}
+        />
       </div>
+      <label className="flex items-center gap-2 text-sm font-medium">
+        <Checkbox
+          checked={draft.no_starch_in_a_row}
+          onChange={(e) => set({ no_starch_in_a_row: e.target.checked })}
+        />
+        {t('admin.noStarchRow')}
+      </label>
+      <label className="flex items-center gap-2 text-sm font-medium">
+        <Checkbox checked={draft.in_season} onChange={(e) => set({ in_season: e.target.checked })} />
+        {t('admin.inSeason')}
+      </label>
     </Section>
   );
 }

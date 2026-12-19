@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from itadaki.domain.timing import fits, total_minutes
+from tests.conftest import stock
 from tests.test_api import configure, open_week, run_engine
 
 
@@ -74,6 +75,7 @@ def test_R_PLACE_02_a_dish_too_long_for_every_free_meal_stays_to_place(client):
 
 
 def test_R_TIME_01_engine_discoveries_carry_their_times(client):
+    stock(client, 1)
     cfg = client.get("/api/config").json()
     for s in cfg["typical_week"]:
         s["max_minutes"] = 25 if s["key"] == "tue-dinner" else None

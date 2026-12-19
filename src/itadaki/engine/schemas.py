@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 from pydantic import BaseModel, Field
 
 
@@ -61,19 +59,30 @@ class PagesOut(BaseModel):
     pages: list[PageOut]
 
 
-class MenuItemOut(BaseModel):
-    kind: Literal["known", "plate", "new"]
-    recipe_id: int | None  # kind = known
-    component_ids: list[int]  # kind = plate: protein, starch, vegetable, optional sauce
-    new_recipe: RecipeOut | None  # kind = new
-    reason: str
-    # R-PLACE-01: the meal planned for this dish (slots[].position of the context); None for bonus dishes.
-    slot: int | None = Field(default=None, description="slots[].position of the meal planned for this dish")
+class ChoiceOut(BaseModel):
+    slot: int = Field(description="meals[].slot of the meal")
+    dish: str = Field(default="", description="dishes[].ref of the dish; empty for a composed plate")
+    components: list[int] = Field(
+        default_factory=list, description="composed plate: ids of a protein, a starch, a vegetable, optional sauce"
+    )
+    reason: str = Field(default="", description="one short sentence: why this dish on this meal")
 
 
-class MenuOut(BaseModel):
-    items: list[MenuItemOut]
-    bonus: list[MenuItemOut]
+class ChefOut(BaseModel):
+    """The menu: one choice per meal, taken in the lists given (R-MENU-06)."""
+
+    meals: list[ChoiceOut]
+    spare: list[str] = Field(default_factory=list, description="refs of other dishes, as spare ideas")
+
+
+class SlotRemarkOut(BaseModel):
+    slot: int | None = Field(description="menu[].slot of the meal to change; null for the whole week")
+    text: str
+
+
+class MenuCritiqueOut(BaseModel):
+    ok: bool
+    remarks: list[SlotRemarkOut]
 
 
 class CritiqueOut(BaseModel):

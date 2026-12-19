@@ -1,4 +1,4 @@
-"""Internet search for new recipe ideas: Tavily, Brave, SearXNG (Claude's own web search runs inside the LLM
+"""Internet search for the discovery engine: Tavily, Brave, SearXNG (Claude's own web search runs inside the LLM
 call). R-SEARCH-01: every enabled provider is queried; results are merged, one per URL."""
 
 from __future__ import annotations
@@ -150,10 +150,3 @@ def combined[R: _HasUrl](searches: list[Callable[[str], list[R]]]) -> Callable[[
         return out
 
     return search
-
-
-def discovery_queries(language: str) -> list[str]:
-    """Queries for new recipes: world cuisine, Japan first, then Korea."""
-    if language == "en":
-        return ["easy Japanese family recipe", "easy Korean family recipe"]
-    return ["recette japonaise facile famille", "recette coréenne facile famille"]

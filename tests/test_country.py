@@ -26,8 +26,10 @@ def test_R_COUNTRY_01_recipes_keep_their_country_apart_from_tags(client):
 
 
 def test_R_COUNTRY_01_discoveries_of_the_engine_get_their_country(client, box):
+    from tests.conftest import stock
     from tests.test_api import configure, open_week, run_engine
 
+    stock(client, 1)
     configure(client, new_per_week=1, bonus_count=0)
     week = run_engine(client, open_week(client)["id"])
     new = next(p for p in week["proposals"] if p["source"] == "new")

@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from itadaki import photos, webpage
 from itadaki.domain import discovery as rules
-from itadaki.domain import foods, reminder, timing
+from itadaki.domain import reminder, timing
 from itadaki.domain.checker import CheckContext, Dish, check
 from itadaki.domain.config import AppConfig, Secrets
 from itadaki.domain.week import PARIS
@@ -30,7 +30,7 @@ from itadaki.engine.prompts import prompt
 from itadaki.engine.schemas import CritiqueOut, DiscoveryRecipeOut, DuplicatesOut, PagesOut, TitleOut, TitlesOut
 from itadaki.engine.service import make_image_search, make_search, uses_claude_web_search
 from itadaki.models import Discovery, DiscoveryRun, Idea, Recipe, Setting
-from itadaki.services import get_config
+from itadaki.services import get_config, main_foods
 
 log = logging.getLogger("itadaki.discovery")
 
@@ -399,12 +399,6 @@ def known_dishes(db: Session) -> list[tuple[str, str]]:
     """R-DISC-02: (French name, original name) of the recipes and of every discovery, whatever its status."""
     rows = [(r.name, r.original_name) for r in db.scalars(select(Recipe))]
     return rows + [(d.name, d.original_name) for d in db.scalars(select(Discovery))]
-
-
-def main_foods(recipe: dict[str, Any]) -> tuple[str, str]:
-    """R-FOOD-01: main starch and protein of a recipe written by the AI."""
-    items = [(str(i["name"]), i.get("quantity"), str(i.get("unit") or "")) for i in recipe.get("ingredients", [])]
-    return foods.starch_of(items), foods.protein_of(items)
 
 
 def minutes_of(recipe: dict[str, Any]) -> int | None:

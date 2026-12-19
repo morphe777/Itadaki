@@ -90,6 +90,7 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("PATCH", "/api/weeks/{week_id}/proposals/{proposal_id}"): "write",
     ("PUT", "/api/weeks/{week_id}/proposals/{proposal_id}/components"): "write",
     ("POST", "/api/weeks/{week_id}/engine"): "write",
+    ("GET", "/api/weeks/{week_id}/engine/trace"): "read",
     ("POST", "/api/weeks/{week_id}/engine/cancel"): "write",
     ("POST", "/api/weeks/{week_id}/proposals/{proposal_id}/select"): "write",
     ("POST", "/api/weeks/{week_id}/proposals/{proposal_id}/other"): "write",

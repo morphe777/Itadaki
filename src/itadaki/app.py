@@ -122,9 +122,9 @@ def create_app(
     factory = llm_factory or partial(engine.make_llm, settings)
     api.state.llm_factory = factory
 
-    def run_engine_job(run_id: int, replace_id: int | None, llm: LLM) -> None:
+    def run_engine_job(run_id: int, llm: LLM, only: int | None, replace_id: int | None) -> None:
         """Run the engine in a background thread (the AI calls can take minutes)."""
-        job = partial(engine.execute_run, db.sessions, run_id, replace_id, llm)
+        job = partial(engine.execute_run, db.sessions, run_id, llm, only, replace_id)
         threading.Thread(target=job, name=f"engine-run-{run_id}", daemon=True).start()
 
     api.state.run_engine = run_engine_job

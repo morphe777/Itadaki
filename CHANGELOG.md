@@ -15,7 +15,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - Discovery engine (Recipes › Discoveries): it looks for new dishes on the internet in the background, every night at the hour set in Administration until the stock is full, or now for N recipes. It chooses titles (what the stock lacks, part of them from the ideas), drops the dishes already known, rejected or failed, reads several pages for each dish, takes the best rated one (weighted by its number of reviews) and writes the recipe from that page alone. Only complete recipes are stocked: ingredients with quantities, servings, steps, time and a photo. A discovery is added to the recipes or rejected for good. Every variable is in Administration › Discoveries. A failed night is tried again every hour and shown in the footer. The first automatic search runs the day after the update.
 - Original title of a recipe (« 親子丼 »), next to its name. Main starch and main protein of a recipe, read in its ingredients and correctable.
 
+- Details of a run (Week › The engine says): the dishes that were possible, those left out and why, the menu and the remarks of each turn.
+- One meal can be proposed again without touching the others.
+
 ### Changed
+- Menu engine rebuilt. The AI now chooses dishes in a list prepared by the app (recipes, composed plates, discoveries in stock) instead of writing recipes: faster, and only complete recipes reach the menu. Allergies and dislikes, failed dishes, equipment, time limits, duplicates and the structure of a plate are checked by code and can never be broken: a dish that does not fit is replaced, or the meal is left empty with the reason. Only the criticised meals change from one turn to the next.
+- New settings of the menu in Administration: composed plates a week, same starch, same protein and same component at most N times a week, no starch twice in a row, fruit and vegetables in season, weeks before a dish is served again, number of other ideas, number of dishes shown to the AI. They are wishes: 0 or unticked = no rule. « Share of known recipes » is gone: the numbers of discoveries and of plates replace it.
+- The other ideas never include a dish with an excluded ingredient or a missing equipment.
 - Questions before an action (deletions, regenerating the shopping list, loading the typical week, promoting a recipe version) are asked in the app's own dialog, no longer in the browser's.
 
 ## [0.4.0] - 2026-12-18

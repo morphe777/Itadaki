@@ -133,8 +133,17 @@ class AppConfig(BaseModel):
     diet: str = ""
     budget_per_week: float | None = None
     max_kcal_per_portion: int | None = None
-    known_ratio: int = Field(default=70, ge=0, le=100)  # % of known recipes in proposals
-    new_per_week: int = Field(default=2, ge=0, le=14)
+    new_per_week: int = Field(default=2, ge=0, le=14)  # R-MENU-02: discoveries
+    plates_per_week: int = Field(default=5, ge=0, le=14)  # R-MENU-02: composed plates
+    # R-MENU-04: wished rules; 0 or off = no rule.
+    starch_per_week: int = Field(default=3, ge=0, le=14)
+    protein_per_week: int = Field(default=2, ge=0, le=14)
+    component_per_week: int = Field(default=1, ge=0, le=14)
+    no_starch_in_a_row: bool = True
+    in_season: bool = True
+    recent_weeks: int = Field(default=3, ge=0, le=26)  # a dish served in these weeks is avoided (R-IDEAS-01 too)
+    shortlist_size: int = Field(default=40, ge=10, le=300)  # dishes shown to the AI, of each kind
+    ideas_total: int = Field(default=8, ge=0, le=30)  # R-IDEAS-01
     bonus_count: int = Field(default=5, ge=0, le=14)
     max_iterations: int = Field(default=3, ge=1, le=10)
     prompts: dict[str, str] = Field(default_factory=dict)  # overrides of the default AI prompts (D-10)
