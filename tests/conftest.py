@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from itadaki.app import create_app
 from itadaki.config import Settings
-from itadaki.engine.fake import FakeLLM
+from itadaki.engine.fake import FakeLLM, FakeWeb
 
 # Fixed clock: Monday 21-12-2026, 10:00 in Paris (planning day). Never the real day.
 NOW = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
@@ -17,19 +17,26 @@ PASSWORD = "correct horse battery"
 
 class Box:
     llm = FakeLLM()
+    web = FakeWeb()
 
 
 @pytest.fixture
 def box() -> Box:
     b = Box()
     b.llm = FakeLLM()
+    b.web = FakeWeb()
     return b
 
 
 @pytest.fixture
 def app(tmp_path: Path, box: Box):
     settings = Settings(data_dir=tmp_path / "data", secure_cookies=False, commit="abc1234", scheduler=False)
-    return create_app(settings, clock=lambda: NOW, llm_factory=lambda cfg, secrets: box.llm)
+    return create_app(
+        settings,
+        clock=lambda: NOW,
+        llm_factory=lambda cfg, secrets: box.llm,
+        web_factory=lambda cfg, secrets, llm: box.web,
+    )
 
 
 @pytest.fixture

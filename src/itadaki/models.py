@@ -83,6 +83,10 @@ class Recipe(Base):
     prep_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)  # R-TIME-01: None = unknown
     cook_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_rating: Mapped[str] = mapped_column(String(8), default="")  # R-RATE-01: rating of the last meal served
+    original_name: Mapped[str] = mapped_column(String(200), default="")  # title in its own language (« 親子丼 »)
+    # R-FOOD-01: set by hand; "" = read in the ingredients, "none" = none.
+    main_starch: Mapped[str] = mapped_column(String(16), default="")
+    main_protein: Mapped[str] = mapped_column(String(16), default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     ingredients: Mapped[list[RecipeIngredient]] = relationship(
@@ -231,6 +235,7 @@ class Proposal(Base):
     reason: Mapped[str] = mapped_column(Text, default="")
     # R-PROP-01: a discovery (source "new") is a draft recipe until kept; only then does it enter the base.
     draft: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    discovery_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the discovery the draft comes from
     week: Mapped[Week] = relationship(back_populates="proposals")
     recipe: Mapped[Recipe | None] = relationship()
 
@@ -263,6 +268,46 @@ class EngineRun(Base):
     step: Mapped[str] = mapped_column(String(10), default="")
     max_turns: Mapped[int] = mapped_column(Integer, default=0)
     step_started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class Discovery(Base):
+    """R-DISC-01: a dish found by the discovery engine: a complete recipe in stock, outside the recipes until used.
+
+    status: ready (in stock) | used (entered the recipes) | rejected (by the user, never again) | discarded (no
+    complete recipe found for this title, kept so it is not searched again)."""
+
+    __tablename__ = "discoveries"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    original_name: Mapped[str] = mapped_column(String(200), default="")
+    country: Mapped[str] = mapped_column(String(2), default="")
+    status: Mapped[str] = mapped_column(String(10), default="ready", index=True)
+    recipe: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # RecipeOut
+    source_url: Mapped[str] = mapped_column(String(500), default="")
+    photo: Mapped[str] = mapped_column(String(64), default="")
+    rating: Mapped[float | None] = mapped_column(Float, nullable=True)  # of the page, out of 5
+    reviews: Mapped[int] = mapped_column(Integer, default=0)
+    reason: Mapped[str] = mapped_column(Text, default="")  # why a title was discarded
+    idea_id: Mapped[int | None] = mapped_column(ForeignKey("ideas.id", ondelete="SET NULL"), nullable=True)
+    recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class DiscoveryRun(Base):
+    __tablename__ = "discovery_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    status: Mapped[str] = mapped_column(String(10), default="running")  # running | done | failed | cancelled
+    trigger: Mapped[str] = mapped_column(String(8))  # auto | manual
+    requested: Mapped[int] = mapped_column(Integer)
+    added: Mapped[int] = mapped_column(Integer, default=0)
+    tried: Mapped[int] = mapped_column(Integer, default=0)
+    step: Mapped[str] = mapped_column(String(10), default="")  # titles | search | write | check | photo
+    current: Mapped[str] = mapped_column(String(200), default="")  # title being worked on
+    log: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)  # title, result, reason
+    error: Mapped[str] = mapped_column(Text, default="")
+    cancel_requested: Mapped[bool] = mapped_column(default=False)
     started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 

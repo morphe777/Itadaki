@@ -1,7 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronRight, Copy, Globe, Loader2, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  Check,
+  ChevronRight,
+  Copy,
+  Globe,
+  Loader2,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import { EquipmentListEditor } from '@/components/Equipment';
+import { countryName, countryOptions, Flag } from '@/components/Flag';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
@@ -47,6 +59,7 @@ const SECTIONS = [
   'people',
   'constraints',
   'engine',
+  'discovery',
   'ai',
   'search',
   'shopping',
@@ -118,6 +131,7 @@ export function AdminPage() {
         <People draft={draft} set={set} />
         <Constraints draft={draft} set={set} />
         <Engine draft={draft} set={set} />
+        <DiscoverySettings draft={draft} set={set} />
         <AiSection draft={draft} set={set} saved={config.data} saveConfig={() => save.mutateAsync(draft)} />
         <SearchSection
           draft={draft}
@@ -547,6 +561,152 @@ function Engine({ draft, set }: SectionProps) {
           />
         </Field>
       </div>
+    </Section>
+  );
+}
+
+/** One number of the configuration, with its name and its « i ». */
+function NumberField({
+  label,
+  hint,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (n: number) => void;
+}) {
+  return (
+    <Field label={label} hint={hint}>
+      <Input
+        type="number"
+        required
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+    </Field>
+  );
+}
+
+/** R-DISC-01..05: every variable of the discovery engine. */
+function DiscoverySettings({ draft, set }: SectionProps) {
+  const t = useT();
+  const lang = useLang();
+  const countries = draft.discovery_countries;
+  return (
+    <Section id="discovery" title={t('admin.discovery')} help={t('admin.discoveryHelp')}>
+      <label className="flex items-center gap-2 text-sm font-medium">
+        <Checkbox
+          checked={draft.discovery_enabled}
+          onChange={(e) => set({ discovery_enabled: e.target.checked })}
+        />
+        {t('admin.discoveryEnabled')}
+      </label>
+      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+        <NumberField
+          label={t('admin.discoveryStock')}
+          hint={t('hint.discoveryStock')}
+          min={0}
+          max={300}
+          value={draft.discovery_stock}
+          onChange={(discovery_stock) => set({ discovery_stock })}
+        />
+        <NumberField
+          label={t('admin.discoveryPerDay')}
+          hint={t('hint.discoveryPerDay')}
+          min={1}
+          max={30}
+          value={draft.discovery_per_day}
+          onChange={(discovery_per_day) => set({ discovery_per_day })}
+        />
+        <Field label={t('admin.discoveryHour')} hint={t('hint.discoveryHour')}>
+          <Input
+            type="time"
+            required
+            value={draft.discovery_hour}
+            onChange={(e) => set({ discovery_hour: e.target.value })}
+          />
+        </Field>
+        <NumberField
+          label={t('admin.discoveryPages')}
+          hint={t('hint.discoveryPages')}
+          min={1}
+          max={15}
+          value={draft.discovery_pages}
+          onChange={(discovery_pages) => set({ discovery_pages })}
+        />
+        <NumberField
+          label={t('admin.discoveryMinRating')}
+          hint={t('hint.discoveryMinRating')}
+          min={0}
+          max={5}
+          step={0.1}
+          value={draft.discovery_min_rating}
+          onChange={(discovery_min_rating) => set({ discovery_min_rating })}
+        />
+        <NumberField
+          label={t('admin.discoveryMinReviews')}
+          hint={t('hint.discoveryMinReviews')}
+          min={0}
+          max={1000}
+          value={draft.discovery_min_reviews}
+          onChange={(discovery_min_reviews) => set({ discovery_min_reviews })}
+        />
+        <NumberField
+          label={t('admin.discoveryIdeas')}
+          hint={t('hint.discoveryIdeas')}
+          min={0}
+          max={100}
+          value={draft.discovery_ideas_share}
+          onChange={(discovery_ideas_share) => set({ discovery_ideas_share })}
+        />
+      </div>
+      <GroupField label={t('admin.discoveryCountries')} hint={t('hint.discoveryCountries')}>
+        <div className="flex flex-wrap items-center gap-2">
+          {countries.map((c) => (
+            <span
+              key={c}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface-sunken pr-1 pl-2.5 text-sm"
+            >
+              <Flag code={c} />
+              {countryName(c, lang)}
+              <Button
+                size="icon-sm"
+                variant="danger-ghost"
+                aria-label={`${t('common.delete')} ${countryName(c, lang)}`}
+                onClick={() => set({ discovery_countries: countries.filter((x) => x !== c) })}
+              >
+                <X />
+              </Button>
+            </span>
+          ))}
+          <Select
+            className="w-52"
+            aria-label={t('admin.addCountry')}
+            value=""
+            onChange={(e) => e.target.value && set({ discovery_countries: [...countries, e.target.value] })}
+          >
+            <option value="">{t('admin.addCountry')}</option>
+            {countryOptions(lang)
+              .filter((o) => !countries.includes(o.code))
+              .map((o) => (
+                <option key={o.code} value={o.code}>
+                  {o.name}
+                </option>
+              ))}
+          </Select>
+        </div>
+      </GroupField>
     </Section>
   );
 }

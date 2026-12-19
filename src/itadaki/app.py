@@ -25,11 +25,13 @@ from itadaki.api.routes import router
 from itadaki.config import Settings
 from itadaki.db import Database, migrate
 from itadaki.domain.config import AppConfig, Secrets
+from itadaki.engine import discovery
 from itadaki.engine import service as engine
+from itadaki.engine.fake import FakeWeb
 from itadaki.engine.llm import LLM
 from itadaki.mcp_server import build_mcp, mcp_asgi
 from itadaki.security import SetupCode, has_password
-from itadaki.services import get_config, unrated_labels_of_day
+from itadaki.services import get_config, get_secrets, unrated_labels_of_day
 
 log = logging.getLogger("itadaki")
 _STD_ATTRS = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime"}
@@ -96,12 +98,14 @@ def create_app(
     *,
     clock: Callable[[], datetime] | None = None,
     llm_factory: Callable[[AppConfig, Secrets], LLM] | None = None,
+    web_factory: Callable[[AppConfig, Secrets, LLM], Any] | None = None,
 ) -> FastAPI:
     check_data_dir(settings.data_dir)
     db = Database(settings.db_path)
     migrate(db.engine)
     with db.sessions.begin() as s:
         engine.interrupt_stale_runs(s)
+        discovery.interrupt_stale_runs(s)
         push.ensure_keys(s)  # R-PUSH-01: VAPID keys, created once
         needs_setup = not has_password(s)
 
@@ -124,6 +128,16 @@ def create_app(
         threading.Thread(target=job, name=f"engine-run-{run_id}", daemon=True).start()
 
     api.state.run_engine = run_engine_job
+    if web_factory is None:
+        web_factory = (lambda cfg, secrets, llm: FakeWeb()) if settings.fake_llm else discovery.make_web
+    api.state.web_factory = web_factory
+
+    def run_discovery_job(run_id: int, llm: LLM, web: Any) -> None:
+        now = api.state.clock()
+        job = partial(discovery.execute_run, db.sessions, settings.data_dir, run_id, llm, web, now)
+        threading.Thread(target=job, name=f"discovery-run-{run_id}", daemon=True).start()
+
+    api.state.run_discovery = run_discovery_job
 
     mcp = build_mcp(api)
 
@@ -135,12 +149,28 @@ def create_app(
             labels = unrated_labels_of_day(s, push.yesterday(now))
             push.run_reminder(s, now, cfg.rating_reminder, cfg.language, labels)
 
+    def discovery_tick() -> None:
+        """R-DISC-04: the automatic discovery run, when due (checked every minute). Without an AI or a way to search,
+        there is nothing to try: the Discoveries tab says what is missing."""
+        with db.sessions.begin() as s:
+            cfg, secrets = get_config(s), get_secrets(s)
+            if not (settings.fake_llm or cfg.ai_ready(secrets)):
+                return
+            llm = api.state.llm_factory(cfg, secrets)
+            web = api.state.web_factory(cfg, secrets, llm)
+            count = discovery.prepare_auto(s, api.state.clock()) if web is not None else 0
+        if count:
+            api.state.run_discovery(discovery.start_run(db.sessions, count, "auto"), llm, web)
+
+    api.state.discovery_tick = discovery_tick
+
     async def scheduler() -> None:
         while True:
-            try:
-                await asyncio.to_thread(reminder_tick)
-            except Exception:  # a failed tick is logged and tried again at the next minute
-                log.exception("rating_reminder_tick_failed")
+            for tick in (reminder_tick, discovery_tick):
+                try:
+                    await asyncio.to_thread(tick)
+                except Exception:  # a failed tick is logged and tried again at the next minute
+                    log.exception("scheduled_tick_failed", extra={"task": tick.__name__})
             await asyncio.sleep(60)
 
     @contextlib.asynccontextmanager

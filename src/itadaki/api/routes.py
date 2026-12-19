@@ -15,11 +15,23 @@ from sqlalchemy.orm import Session
 from itadaki import __version__, photos, push, search, security, services, webpage
 from itadaki.api.access import enforce
 from itadaki.config import Settings
+from itadaki.domain import foods
 from itadaki.domain.config import AppConfig
 from itadaki.domain.week import slot_guests, today_paris, upcoming_week_start
+from itadaki.engine import discovery
 from itadaki.engine import service as engine
 from itadaki.engine.prompts import DEFAULT_PROMPTS
-from itadaki.models import ApiToken, Component, Idea, Proposal, Recipe, RecipeVersion, ShoppingItem
+from itadaki.models import (
+    ApiToken,
+    Component,
+    Discovery,
+    DiscoveryRun,
+    Idea,
+    Proposal,
+    Recipe,
+    RecipeVersion,
+    ShoppingItem,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -220,6 +232,10 @@ class RecipeIn(BaseModel):
     country: str = Field(default="", pattern=r"^([A-Z]{2})?$")  # R-COUNTRY-01: ISO code, "" = unknown
     prep_minutes: int | None = Field(default=None, ge=0, le=1440)  # R-TIME-01: None = unknown
     cook_minutes: int | None = Field(default=None, ge=0, le=1440)
+    original_name: str | None = Field(default=None, max_length=200)  # None = unchanged
+    # R-FOOD-01: "" = read in the ingredients, "none" = none; None = unchanged.
+    main_starch: Literal["", "none", *foods.STARCHES] | None = None  # type: ignore[valid-type]
+    main_protein: Literal["", "none", *foods.PROTEINS] | None = None  # type: ignore[valid-type]
 
 
 @router.get("/recipes")
@@ -417,6 +433,85 @@ def photo_proxy(url: str, db: Session = DB) -> Response:  # db: access is checke
     """R-PHOTO-02: a picture of the internet, downloaded by the server so the browser can shrink it."""
     data, media = photos.download(url)
     return Response(data, media_type=media, headers={"Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------- discoveries (R-DISC-01..05)
+
+
+def _discovery_run(run: DiscoveryRun | None) -> dict[str, Any] | None:
+    if run is None:
+        return None
+    keys = ("id", "status", "trigger", "requested", "added", "tried", "step", "current", "log", "error")
+    return {k: getattr(run, k) for k in (*keys, "started_at", "finished_at")}
+
+
+def _discovery_ready(request: Request, db: Session) -> str:
+    """Why the discovery engine cannot run: "" | ai | search."""
+    if settings_of(request).fake_llm:
+        return ""
+    cfg, secrets = services.get_config(db), services.get_secrets(db)
+    if not cfg.ai_ready(secrets):
+        return "ai"
+    return "" if engine.make_search(cfg, secrets) or engine.uses_claude_web_search(cfg) else "search"
+
+
+@router.get("/discoveries")
+def list_discoveries(request: Request, db: Session = DB) -> dict[str, Any]:
+    """The stock of discoveries, newest first, with the last run."""
+    rows = db.scalars(select(Discovery).where(Discovery.status == "ready").order_by(Discovery.id.desc())).all()
+    cfg = services.get_config(db)
+    return {
+        "items": [services.discovery_dict(d) for d in rows],
+        "target": cfg.discovery_stock,
+        "enabled": cfg.discovery_enabled,
+        "hour": cfg.discovery_hour,
+        "per_day": cfg.discovery_per_day,
+        "missing": _discovery_ready(request, db),
+        "run": _discovery_run(db.scalar(select(DiscoveryRun).order_by(DiscoveryRun.id.desc()).limit(1))),
+    }
+
+
+class DiscoveryRunIn(BaseModel):
+    count: int = Field(ge=1, le=50)
+
+
+@router.post("/discoveries/run")
+def run_discovery(body: DiscoveryRunIn, request: Request, db: Session = DB) -> dict[str, int]:
+    """Look for N new recipes now, even beyond the stock target. 409 when a run goes on or a setting is missing."""
+    cfg, secrets = services.get_config(db), services.get_secrets(db)
+    llm = request.app.state.llm_factory(cfg, secrets)
+    web = request.app.state.web_factory(cfg, secrets, llm)
+    if web is None:
+        raise HTTPException(409, "no internet search provider: add one in Administration")
+    run_id = discovery.start_run(request.app.state.db.sessions, body.count, "manual")
+    request.app.state.run_discovery(run_id, llm, web)
+    return {"run_id": run_id}
+
+
+@router.post("/discoveries/run/cancel")
+def cancel_discovery(request: Request, db: Session = DB) -> dict[str, bool]:
+    if not discovery.cancel_run(request.app.state.db.sessions):
+        raise HTTPException(409, "no discovery run is going on")
+    return {"cancelling": True}
+
+
+@router.post("/discoveries/{discovery_id}/add")
+def add_discovery(discovery_id: int, db: Session = DB) -> dict[str, Any]:
+    """The discovery enters the recipes, « to test »."""
+    d = services.load_discovery(db, discovery_id)
+    if d.status == "rejected":
+        raise HTTPException(409, "this discovery is no longer in stock")
+    return services.recipe_dict(services.use_discovery(db, d))
+
+
+@router.post("/discoveries/{discovery_id}/reject")
+def reject_discovery(discovery_id: int, request: Request, db: Session = DB) -> dict[str, bool]:
+    d = services.load_discovery(db, discovery_id)
+    services.reject_discovery(d)
+    photo, d.photo = d.photo, ""
+    db.flush()
+    photos.remove(settings_of(request).data_dir, photo)
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- components

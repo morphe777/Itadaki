@@ -487,3 +487,40 @@ test('R-PLATE-01: starter components, a plate composed on a free meal, then chan
   await edit.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.getByTestId('placed')).toContainText('Nuggets de poulet + Purée + Haricots verts');
 });
+
+test('R-DISC-01: search for new recipes now, read one, add it to the recipes, reject another', async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByRole('link', { name: 'Administration' }).click();
+  await page.getByLabel('Stock visé').fill('12');
+  await page.getByTestId('save-config').click();
+  await expect(page.getByText('Enregistré.')).toBeVisible();
+  await page.goto('/recettes?tab=discoveries');
+  const before = await page.getByTestId('discovery').count();
+  await page.getByLabel('Nouvelles recettes').fill('2');
+  await page.getByRole('button', { name: 'Chercher maintenant' }).click();
+  const cards = page.getByTestId('discovery');
+  await expect(cards).toHaveCount(before + 2);
+  await expect(page.getByTestId('discovery-stock')).toHaveText(`Stock : ${before + 2} / 12`);
+  await expect(page.getByText('Dernière recherche : 2 ajoutées sur 2 demandées.')).toBeVisible();
+
+  // The card opens the whole recipe; added, it is in the recipes with its photo and its original title.
+  const name = (await cards.first().locator('.font-semibold').first().textContent()) ?? '';
+  await page.getByRole('button', { name: `Voir ${name}` }).click();
+  const dialog = page.getByRole('dialog', { name });
+  await expect(dialog.getByText('Ingrédients pour 4 personnes')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Ajouter à mes recettes' }).click();
+  await expect(cards).toHaveCount(before + 1);
+  const other = (await cards.first().locator('.font-semibold').first().textContent()) ?? '';
+  await page.getByRole('button', { name: `Rejeter ${other}` }).click();
+  await page
+    .getByRole('dialog', { name: 'Rejeter cette découverte ?' })
+    .getByRole('button', { name: 'Rejeter' })
+    .click();
+  await expect(cards).toHaveCount(before);
+  await page.getByRole('tab', { name: 'Recettes' }).click();
+  const row = page.getByRole('row').filter({ hasText: name });
+  await expect(row).toContainText('テスト丼');
+  await expect(row.locator('img')).toBeVisible();
+});

@@ -29,6 +29,38 @@ class RecipeOut(BaseModel):
     cook_minutes: int | None = Field(default=None, ge=0, le=1440, description="cooking time in minutes")
 
 
+class DiscoveryRecipeOut(RecipeOut):
+    """R-DISC-01: the recipe of a discovery, written from one web page."""
+
+    original_name: str = Field(default="", description="title in the language of the dish, e.g. 親子丼 (Oyakodon)")
+    tips: str = Field(default="", description="useful tips found in the reviews of the page; empty if none")
+
+
+class TitleOut(BaseModel):
+    name: str = Field(description="name of the dish in French")
+    original_name: str = Field(
+        default="", description="its name in its own language, with the reading: 親子丼 (Oyakodon)"
+    )
+    country: str = Field(default="", description="ISO 3166-1 alpha-2 code of the cuisine")
+
+
+class TitlesOut(BaseModel):
+    titles: list[TitleOut]
+
+
+class DuplicatesOut(BaseModel):
+    duplicates: list[str] = Field(description="titles to drop, exactly as given")
+
+
+class PageOut(BaseModel):
+    title: str
+    url: str
+
+
+class PagesOut(BaseModel):
+    pages: list[PageOut]
+
+
 class MenuItemOut(BaseModel):
     kind: Literal["known", "plate", "new"]
     recipe_id: int | None  # kind = known

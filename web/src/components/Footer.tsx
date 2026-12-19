@@ -68,6 +68,13 @@ function stateParts(state: Meta['state'], lang: Lang, t: ReturnType<typeof useT>
     ]);
   else if (reminder?.hour)
     parts.push(['reminder', <span key="reminder">{t('footer.reminder', { hour: reminder.hour })}</span>]);
+  if (state.discovery?.error)
+    parts.push([
+      'discovery',
+      <Link key="discovery" to="/recettes" search={{ tab: 'discoveries' }} className={alert}>
+        {t('footer.discoveryFailed')}
+      </Link>,
+    ]);
   return parts;
 }
 

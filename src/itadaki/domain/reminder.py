@@ -22,12 +22,19 @@ def parse_hour(text: str) -> time | None:
         return None
 
 
-def due(now_paris: datetime, hour: str, last_done: date | None, last_attempt: datetime | None) -> bool:
-    """R-PUSH-01: the reminder of today is due: its hour has passed, it is not done yet, no try in the last 15 min."""
+def due(
+    now_paris: datetime,
+    hour: str,
+    last_done: date | None,
+    last_attempt: datetime | None,
+    retry: timedelta = RETRY,
+) -> bool:
+    """R-PUSH-01: the task of today is due: its hour has passed, it is not done yet, no try in the last 15 min
+    (``retry``)."""
     at = parse_hour(hour)
     if at is None or now_paris.time() < at or last_done == now_paris.date():
         return False
-    return last_attempt is None or now_paris - last_attempt >= RETRY
+    return last_attempt is None or now_paris - last_attempt >= retry
 
 
 def message(labels: list[str], language: str) -> tuple[str, str]:

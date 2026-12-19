@@ -60,6 +60,49 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "nécessaires, pays de la cuisine (country, code ISO à 2 lettres), temps de préparation et de cuisson en "
         "minutes. Garde les quantités de la page, n'invente rien : une donnée absente reste vide. En français."
     ),
+    "discovery_titles": (
+        "Tu cherches des idées de plats pour faire découvrir de nouvelles recettes à une famille. Tu ne donnes que "
+        "des titres : la recette sera cherchée ensuite sur internet.\n"
+        "Donne exactement `count` plats réels et connus, cuisinés à la maison, jamais inventés.\n"
+        "- needs dit ce qui manque : pays (countries, le premier d'abord), légumes de saison, féculents et protéines "
+        "à favoriser, plats rapides.\n"
+        "- Jamais un plat de la liste known, même sous un autre nom. Jamais un plat à base d'un ingrédient exclu "
+        "(excluded) ni qui demande un équipement absent (equipment, liste vide = non renseignée).\n"
+        "- Plats variés entre eux, simples à faire avec des ingrédients trouvables en France.\n"
+        "- name : le nom en français, clair pour quelqu'un qui ne connaît pas ce plat. original_name : le nom dans "
+        "sa langue, avec sa lecture, « 親子丼 (Oyakodon) ». country : code ISO à 2 lettres."
+    ),
+    "discovery_filter": (
+        "titles : des idées de plats. known : les plats déjà connus de la famille. Donne dans duplicates les titres "
+        "qui sont le même plat qu'un plat connu, ou que le titre d'un autre élément de la liste, sous un autre nom "
+        "(« Oyakodon » et « Bol de riz au poulet et à l'œuf »). Un plat proche mais différent n'est pas un doublon. "
+        "Liste vide s'il n'y en a pas."
+    ),
+    "discovery_pages": (
+        "Cherche sur internet des pages de recettes pour la demande (query). Donne au plus `count` pages d'une "
+        "recette précise (pas une liste de recettes, pas une vidéo), de préférence bien notées par beaucoup "
+        "d'utilisateurs, avec leur adresse exacte."
+    ),
+    "discovery_write": (
+        "Tu reçois la page web d'une recette (page) pour le plat dish. Écris cette recette au format de l'app, en "
+        "français, depuis cette seule page.\n"
+        "- name : le nom français de dish. original_name : le nom dans la langue du plat, avec sa lecture.\n"
+        "- base_servings : le nombre de personnes de la page.\n"
+        "- Ingrédients : name = ce qu'on achète (« Carotte »), detail = la découpe (« en julienne »), quantité et "
+        "unité (g, kg, ml, cl, l, pièce, c. à s., c. à c.), converties depuis les unités américaines ou japonaises. "
+        "Chaque ingrédient a sa quantité, sauf sel, poivre, épices et herbes. Un accompagnement cité sans quantité "
+        "(« riz pour servir ») reçoit la quantité usuelle.\n"
+        "- Étapes courtes et claires à l'infinitif, dans l'ordre, avec les durées et les feux.\n"
+        "- tags (ni pays ni équipement), équipements, country (code ISO), prep_minutes et cook_minutes.\n"
+        "- tips : les conseils utiles des avis d'utilisateurs de la page, en une à trois phrases ; vide sinon.\n"
+        "N'invente rien d'autre : une donnée absente de la page reste vide."
+    ),
+    "discovery_review": (
+        "Tu contrôles une recette (recipe) écrite depuis une page web (page) pour le plat dish. ok=false si ce n'est "
+        "pas le bon plat, si un ingrédient ou une étape importante de la page manque, si une quantité est fausse ou "
+        "absurde pour base_servings personnes, ou si un cuisinier de la maison ne pourrait pas la suivre. Remarques "
+        "courtes, en français. ok=true sinon : ne critique pas pour le plaisir."
+    ),
 }
 
 

@@ -66,7 +66,68 @@ export interface Recipe {
   /** R-TIME-01: minutes, null when unknown. */
   prep_minutes: number | null;
   cook_minutes: number | null;
+  /** Title in its own language, empty when unknown. */
+  original_name: string;
+  /** R-FOOD-01: set by hand ("" = automatic, "none" = none), and the value in use. */
+  main_starch: string;
+  main_protein: string;
+  starch: string;
+  protein: string;
   updated_at: string;
+}
+
+export const STARCHES = ['rice', 'pasta', 'noodles', 'potato', 'bread', 'semolina', 'grain', 'pulses'];
+export const PROTEINS = [
+  'beef',
+  'pork',
+  'poultry',
+  'lamb',
+  'fish',
+  'seafood',
+  'egg',
+  'cheese',
+  'tofu',
+  'pulses',
+];
+
+/** R-DISC-01: a complete recipe found by the discovery engine, outside the recipes until it is used. */
+export interface Discovery {
+  id: number;
+  name: string;
+  original_name: string;
+  country: string;
+  photo_url: string;
+  source_url: string;
+  /** Of the source page, out of 5. */
+  rating: number | null;
+  reviews: number;
+  minutes: number | null;
+  base_servings: number;
+  ingredients: Ingredient[];
+  steps: string[];
+  tips: string;
+}
+
+export interface DiscoveryState {
+  items: Discovery[];
+  target: number;
+  enabled: boolean;
+  hour: string;
+  per_day: number;
+  /** What keeps the engine from running. */
+  missing: '' | 'ai' | 'search';
+  run: {
+    id: number;
+    status: 'running' | 'done' | 'failed' | 'cancelled';
+    trigger: 'auto' | 'manual';
+    requested: number;
+    added: number;
+    tried: number;
+    step: string;
+    current: string;
+    log: { title: string; result: string; reason: string }[];
+    error: string;
+  } | null;
 }
 
 /** R-RATE-01: Raté / Bien / À refaire; "" = not rated. */
@@ -246,6 +307,16 @@ export interface AppConfig {
   consumables: ListItem[];
   /** R-PUSH-01: hour of the morning rating reminder (« 09:00 »), "" = none. */
   rating_reminder: string;
+  /** R-DISC-01..05 */
+  discovery_enabled: boolean;
+  discovery_stock: number;
+  discovery_per_day: number;
+  discovery_hour: string;
+  discovery_countries: string[];
+  discovery_pages: number;
+  discovery_min_rating: number;
+  discovery_min_reviews: number;
+  discovery_ideas_share: number;
 }
 
 export interface Meta {
@@ -262,6 +333,8 @@ export interface Meta {
     } | null;
     /** R-PUSH-01: hour of the morning reminder ("" when off or no device), and its failure. */
     reminder?: { hour: string; error: string };
+    /** R-DISC-04: the nightly search, and its failure until it succeeds. */
+    discovery?: { hour: string; error: string };
   };
 }
 

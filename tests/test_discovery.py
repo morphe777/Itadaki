@@ -1,0 +1,336 @@
+"""Discovery engine: complete recipes only, never twice the same dish, stock, night run, manual run (R-DISC-01..05)."""
+
+from __future__ import annotations
+
+import time
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from itadaki.domain import discovery as rules
+from itadaki.engine import discovery
+from itadaki.engine.fake import FakeLLM, FakeWeb
+from itadaki.engine.schemas import CritiqueOut, DuplicatesOut
+from itadaki.models import Discovery, DiscoveryRun
+from itadaki.webpage import Page
+from tests.test_api import configure
+
+GOOD = [("Riz", 300, "g"), ("Poulet", 500, "g"), ("Sel", None, "")]
+STEPS = ["Cuire le riz.", "Servir."]
+
+
+def run(client, count=2):
+    r = client.post("/api/discoveries/run", json={"count": count})
+    assert r.status_code == 200, r.text
+    return wait(client)
+
+
+def wait(client):
+    for _ in range(300):
+        state = client.get("/api/discoveries").json()
+        if state["run"] and state["run"]["status"] != "running":
+            return state
+        time.sleep(0.02)
+    raise AssertionError("discovery still running")
+
+
+# ---------------------------------------------------------------- rules
+
+
+def test_R_DISC_01_a_complete_recipe_has_no_problem():
+    assert rules.problems(GOOD, STEPS, 4, 25) == []
+
+
+@pytest.mark.parametrize(
+    ("items", "steps", "servings", "minutes"),
+    [
+        ([], STEPS, 4, 25),
+        ([("Riz", None, ""), ("Poulet", 500, "g")], STEPS, 4, 25),  # a main ingredient without quantity
+        (GOOD, ["Cuire."], 4, 25),
+        (GOOD, STEPS, 4, None),
+        ([("Riz", 30, "kg"), ("Poulet", 500, "g")], STEPS, 4, 25),  # 7 kg each
+        ([("Riz", 30, "g"), ("Poulet", 50, "g")], STEPS, 4, 25),  # 20 g each
+    ],
+)
+def test_R_DISC_01_incomplete_or_absurd_recipes(items, steps, servings, minutes):
+    assert len(rules.problems(items, steps, servings, minutes)) == 1
+
+
+def test_R_DISC_02_the_same_dish_under_either_name():
+    known = rules.Known([("Bol de riz au poulet et à l'œuf", "親子丼 (Oyakodon)"), ("Curry", "")])
+    assert known.has("Oyakodon") and known.has("Bols de riz à l'oeuf et au poulet")
+    assert known.has("Autre nom", "親子丼")
+    assert not known.has("Curry vert") and not known.has("Bol de riz au porc")
+
+
+def test_R_DISC_03_weighted_rating():
+    def page(value, count, best="5", **kw):
+        rating = {"ratingValue": value, "ratingCount": count, "bestRating": best}
+        return {"recipeIngredient": ["x"], "recipeInstructions": ["y"], "aggregateRating": rating, **kw}
+
+    score = lambda p: rules.page_score(p, 4.0, 5)  # noqa: E731
+    assert rules.rating_of(page("9,2", "300", best="10")) == (4.6, 300)
+    assert rules.rating_of({"aggregateRating": {"ratingValue": "?"}}) == (None, 0)
+    assert score(page("4.7", 900)) > score(page("5", 6))  # 6 perfect reviews do not beat 900 good ones
+    assert score(page("3.1", 200)) is None  # badly rated: refused
+    assert score(page("1", 2)) is not None  # 2 reviews: the rating does not count
+    assert score(None) == 0 < score({"name": "no data"}) < score(page("4.5", 50))
+
+
+def test_R_DISC_04_how_many_recipes_a_night():
+    assert rules.auto_count(30, 10, 3, 0) == 3
+    assert rules.auto_count(30, 29, 3, 0) == 1
+    assert rules.auto_count(30, 10, 3, 2) == 1
+    assert rules.auto_count(30, 40, 3, 0) == 0
+
+
+def test_R_DISC_05_the_least_present_comes_first():
+    stock = [rules.Stocked("JP", "rice", "poultry", 60), rules.Stocked("JP", "noodles", "pork", 45)]
+    needs = rules.needs(stock, ["JP", "KR"], 1)
+    assert needs["countries"] == ["KR", "JP"]
+    assert "rice" not in needs["starches_to_favour"] and "poultry" not in needs["proteins_to_favour"]
+    assert "Poireau" in needs["vegetables_in_season"] and "Tomate" not in needs["vegetables_in_season"]
+    assert needs["quick_dishes_wanted"] is True
+
+
+# ---------------------------------------------------------------- manual run
+
+
+def test_manual_run_fills_the_stock_with_complete_recipes(client):
+    state = run(client, 3)
+    assert (state["run"]["status"], state["run"]["added"], len(state["items"])) == ("done", 3, 3)
+    d = state["items"][0]
+    assert d["ingredients"] and len(d["steps"]) >= 2 and d["base_servings"] == 4 and d["minutes"] == 25
+    assert d["original_name"].startswith("テスト丼") and d["country"] == "JP" and d["source_url"]
+    assert (d["rating"], d["reviews"]) == (4.6, 120)
+    assert client.get(d["photo_url"]).headers["content-type"] == "image/png"
+    assert client.get("/api/recipes").json() == []  # the stock is apart from the recipes
+    # again: other dishes
+    names = {x["name"] for x in run(client, 2)["items"]}
+    assert len(names) == 5
+
+
+def test_a_discovery_added_to_the_recipes_is_a_full_recipe(client):
+    d = run(client, 1)["items"][0]
+    r = client.post(f"/api/discoveries/{d['id']}/add").json()
+    assert (r["name"], r["original_name"], r["status"]) == (d["name"], d["original_name"], "to_test")
+    assert r["photo_url"] == d["photo_url"] and r["source_url"] == d["source_url"]
+    assert "Un peu plus de sauce." in r["notes"] and (r["starch"], r["protein"]) == ("rice", "poultry")
+    assert client.get("/api/discoveries").json()["items"] == []
+    assert client.post(f"/api/discoveries/{d['id']}/add").json()["id"] == r["id"]  # once only
+    assert len(client.get("/api/recipes").json()) == 1
+    # R-COOK-01: quantities follow the guests
+    kitchen = client.get(f"/api/recipes/{r['id']}/kitchen", params={"guests": 2}).json()
+    assert kitchen["sections"][0]["ingredients"][0]["quantity"] == 150
+
+
+def test_R_DISC_02_a_rejected_discovery_never_comes_back(client, box):
+    d = run(client, 1)["items"][0]
+    assert client.post(f"/api/discoveries/{d['id']}/reject").json() == {"ok": True}
+    assert client.get(d["photo_url"]).status_code == 404
+    assert client.post(f"/api/discoveries/{d['id']}/add").status_code == 409
+    box.llm = FakeLLM()  # would number its dishes from 1 again
+    names = [x["name"] for x in run(client, 1)["items"]]
+    assert names and d["name"] not in names
+    asked = next(p for t, p in box.llm.calls if t == "discovery_titles")
+    assert any(d["name"] in k for k in asked["known"])
+
+
+def test_R_DISC_02_the_ai_filter_drops_a_dish_known_under_another_name(client, box):
+    class Filter(FakeLLM):
+        def structured(self, *, task, payload, **kw):
+            if task == "discovery_filter":
+                return DuplicatesOut(duplicates=[payload["titles"][0]["name"]])
+            return super().structured(task=task, payload=payload, **kw)
+
+    box.llm = Filter()
+    assert [x["name"] for x in run(client, 1)["items"]] == ["Donburi test 2"]
+
+
+def test_a_refused_page_gives_way_to_the_next_one(client, box):
+    class TwoPages(FakeWeb):
+        def search(self, query):
+            return [*super().search(query), *super().search(query + "b")]
+
+    class Picky(FakeLLM):
+        refused = 0
+
+        def structured(self, *, task, **kw):
+            if task == "discovery_review" and not self.refused:
+                self.refused = 1
+                return CritiqueOut(ok=False, remarks=["sel oublié"])
+            return super().structured(task=task, **kw)
+
+    box.web, box.llm = TwoPages(), Picky()
+    state = run(client, 1)
+    assert state["run"]["added"] == 1 and state["run"]["tried"] == 1
+    assert [t for t, _ in box.llm.calls].count("discovery_write") == 2
+
+
+def test_R_DISC_01_no_photo_no_discovery(client, box, app):
+    class Blind(FakeWeb):
+        def picture(self, url):
+            raise RuntimeError("404")
+
+    box.web = Blind()
+    state = run(client, 1)
+    assert state["items"] == [] and state["run"]["status"] == "done"
+    assert state["run"]["log"][0] == {
+        "title": "Donburi test 1",
+        "result": "discarded",
+        "reason": "photo introuvable",
+    }
+    assert state["run"]["tried"] == 3  # it does not try forever
+    box.web, box.llm = FakeWeb(), FakeLLM()
+    assert run(client, 1)["items"][0]["name"] not in {e["title"] for e in state["run"]["log"]}
+
+
+def test_R_DISC_01_the_photo_is_searched_when_the_page_has_none(client, box):
+    class NoPicture(FakeWeb):
+        def page(self, url):
+            return Page(**{**super().page(url).__dict__, "image": ""})
+
+        def images(self, query):
+            return ["https://img.example.test/a.png"]
+
+    box.web = NoPicture()
+    assert run(client, 1)["items"][0]["photo_url"]
+
+
+def test_R_DISC_01_an_excluded_ingredient_is_refused(client):
+    configure(client, allergies=["poulet"])
+    state = run(client, 1)
+    assert state["items"] == [] and "poulet" in state["run"]["log"][0]["reason"]
+
+
+def test_part_of_the_titles_comes_from_the_ideas(client):
+    configure(client, discovery_ideas_share=50)
+    idea = client.post("/api/ideas", json={"name": "Tajine de légumes"}).json()
+    items = run(client, 2)["items"]
+    d = next(x for x in items if x["name"] == "Tajine de légumes")
+    r = client.post(f"/api/discoveries/{d['id']}/add").json()
+    assert next(i for i in client.get("/api/ideas").json() if i["id"] == idea["id"])["recipe_id"] == r["id"]
+
+
+def test_a_failure_is_shown_and_keeps_what_was_found(client, box):
+    class Breaks(FakeLLM):
+        def structured(self, *, task, **kw):
+            if task == "discovery_write" and any(t == "discovery_write" for t, _ in self.calls):
+                raise RuntimeError("API down")
+            return super().structured(task=task, **kw)
+
+    box.llm = Breaks()
+    state = run(client, 2)
+    assert state["run"]["status"] == "failed" and "API down" in state["run"]["error"]
+    assert len(state["items"]) == 1
+
+
+def test_one_run_at_a_time_and_stop_at_the_next_step(app, client, box):
+    sessions = app.state.db.sessions
+    assert client.post("/api/discoveries/run/cancel").status_code == 409
+    run_id = discovery.start_run(sessions, 5, "manual")
+    assert client.post("/api/discoveries/run", json={"count": 1}).status_code == 409
+    assert client.post("/api/discoveries/run/cancel").status_code == 200
+    discovery.execute_run(sessions, app.state.settings.data_dir, run_id, box.llm, box.web, datetime.now(UTC))
+    assert client.get("/api/discoveries").json()["run"]["status"] == "cancelled" and box.llm.calls == []
+
+
+def test_without_internet_search_the_run_is_refused_and_the_reason_shown(client, box):
+    assert client.get("/api/discoveries").json()["missing"] == "ai"  # no key in the default configuration
+    client.put("/api/secrets", json={"ai:anthropic": "sk-ant-invented-key-1234"})
+    configure(client, claude_web_search=False)
+    assert client.get("/api/discoveries").json()["missing"] == "search"
+    box.web = None
+    assert client.post("/api/discoveries/run", json={"count": 1}).status_code == 409
+
+
+# ---------------------------------------------------------------- night run (R-DISC-04)
+
+
+@pytest.fixture
+def night(app, client):
+    client.put("/api/secrets", json={"ai:anthropic": "sk-ant-invented-key-1234"})
+
+    def at(now: datetime):
+        """One tick of the scheduler at this time; the started run is waited for."""
+        app.state.clock = lambda: now
+        with app.state.db.sessions() as db:
+            before = db.query(DiscoveryRun).count()
+        app.state.discovery_tick()
+        for _ in range(300):
+            with app.state.db.sessions() as db:
+                runs = db.query(DiscoveryRun).order_by(DiscoveryRun.id).all()
+                if all(r.status != "running" for r in runs):
+                    # dated by the test clock, like the stock
+                    for r in runs[before:]:
+                        r.started_at = now
+                    db.commit()
+                    return len(runs) - before
+            time.sleep(0.02)
+        raise AssertionError("still running")
+
+    return at
+
+
+DAY = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
+NIGHT = datetime(2026, 12, 22, 2, 1, tzinfo=UTC)  # 03:01 in Paris
+
+
+def test_R_DISC_04_first_run_the_night_after_then_once_a_day(client, night):
+    configure(client, discovery_stock=5, discovery_per_day=3)
+    assert night(DAY) == 0  # installed: nothing at once
+    assert night(NIGHT - timedelta(minutes=5)) == 0  # 02:56 in Paris
+    assert night(NIGHT) == 1 and night(NIGHT + timedelta(hours=5)) == 0
+    assert len(client.get("/api/discoveries").json()["items"]) == 3
+    assert night(NIGHT + timedelta(days=1)) == 1
+    assert len(client.get("/api/discoveries").json()["items"]) == 5  # the target, not 6
+    assert night(NIGHT + timedelta(days=2)) == 0  # full
+
+
+def test_R_DISC_04_a_failed_night_is_tried_again_and_shown(client, box, night):
+    class Down(FakeLLM):
+        def structured(self, **kw):
+            raise RuntimeError("API down")
+
+    configure(client, discovery_per_day=1)
+    night(DAY)
+    good, box.llm = box.llm, Down()
+    assert night(NIGHT) == 1
+    assert "API down" in client.get("/api/meta").json()["state"]["discovery"]["error"]
+    assert night(NIGHT + timedelta(minutes=30)) == 0
+    box.llm = good
+    assert night(NIGHT + timedelta(minutes=61)) == 1
+    assert client.get("/api/meta").json()["state"]["discovery"]["error"] == ""
+    assert len(client.get("/api/discoveries").json()["items"]) == 1
+
+
+def test_R_DISC_04_switched_off(client, night):
+    configure(client, discovery_enabled=False)
+    assert night(DAY) == 0 and night(NIGHT) == 0
+
+
+def test_a_run_cut_by_a_restart_is_failed(app):
+    from itadaki.app import create_app
+
+    discovery.start_run(app.state.db.sessions, 1, "manual")
+    again = create_app(app.state.settings)
+    with again.state.db.sessions() as db:
+        r = db.query(DiscoveryRun).one()
+        assert r.status == "failed" and "restart" in r.error
+        assert db.query(Discovery).count() == 0
+
+
+def test_recipe_main_foods_and_original_name_set_by_hand(client):
+    body = {
+        "name": "Riz sauté",
+        "original_name": "炒飯",
+        "ingredients": [{"name": "Riz", "quantity": 300, "unit": "g"}, {"name": "Œuf", "quantity": 4, "unit": ""}],
+    }
+    r = client.post("/api/recipes", json=body).json()
+    assert (r["starch"], r["protein"], r["original_name"]) == ("rice", "egg", "炒飯")
+    r = client.put(f"/api/recipes/{r['id']}", json={**body, "main_protein": "none", "main_starch": "noodles"}).json()
+    assert (r["starch"], r["protein"]) == ("noodles", "")
+    r = client.put(f"/api/recipes/{r['id']}", json={"name": "Riz sauté"}).json()
+    assert r["main_starch"] == "noodles" and r["original_name"] == "炒飯"  # absent = unchanged
+    assert client.put(f"/api/recipes/{r['id']}", json={**body, "main_starch": "plastic"}).status_code == 422
+    assert [x["id"] for x in client.get("/api/recipes", params={"q": "炒飯"}).json()] == [r["id"]]

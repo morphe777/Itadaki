@@ -10,7 +10,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
 from itadaki import photos, starter
-from itadaki.domain import country, equipment, ideas, ingredients, kitchen, plate, rating, shopping, timing, versions
+from itadaki.domain import (
+    country,
+    equipment,
+    foods,
+    ideas,
+    ingredients,
+    kitchen,
+    plate,
+    rating,
+    shopping,
+    timing,
+    versions,
+)
 from itadaki.domain.config import AppConfig, Secrets, secret_hint, slot_key
 from itadaki.domain.week import (
     SlotState,
@@ -24,6 +36,8 @@ from itadaki.engine.schemas import MenuItemOut, MenuOut, RecipeOut
 from itadaki.models import (
     Component,
     ComponentIngredient,
+    Discovery,
+    DiscoveryRun,
     EngineRun,
     Idea,
     IngredientCategory,
@@ -129,8 +143,27 @@ def recipe_dict(r: Recipe) -> dict[str, Any]:
         "prep_minutes": r.prep_minutes,
         "cook_minutes": r.cook_minutes,
         "last_rating": r.last_rating,  # R-RATE-01
+        "original_name": r.original_name,
+        "main_starch": r.main_starch,  # R-FOOD-01: set by hand, "" = automatic
+        "main_protein": r.main_protein,
+        "starch": recipe_starch(r),
+        "protein": recipe_protein(r),
         "updated_at": r.updated_at,
     }
+
+
+def _amounts(r: Recipe) -> list[foods.Amount]:
+    return [(i.name, i.quantity, i.unit) for i in r.ingredients]
+
+
+def recipe_starch(r: Recipe) -> str:
+    """R-FOOD-01"""
+    return foods.starch_of(_amounts(r), r.main_starch or "")
+
+
+def recipe_protein(r: Recipe) -> str:
+    """R-FOOD-01"""
+    return foods.protein_of(_amounts(r), r.main_protein or "")
 
 
 def _name_and_detail(i: dict[str, Any]) -> dict[str, str]:
@@ -142,7 +175,8 @@ def _name_and_detail(i: dict[str, Any]) -> dict[str, str]:
 
 def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
     """catalog: the equipment list of Administration (R-EQUIP-01)."""
-    for key in ("name", "base_servings", "steps", "tags", "status", "notes", "source_url"):
+    plain = ("name", "base_servings", "steps", "tags", "status", "notes", "source_url", "original_name")
+    for key in (*plain, "main_starch", "main_protein"):
         if key in data and data[key] is not None:
             setattr(r, key, data[key])
     wanted_equipment = data["equipment"] if data.get("equipment") is not None else (r.equipment or [])
@@ -229,7 +263,7 @@ def search_recipes(db: Session, query: str = "", status: str = "", tag: str = ""
         if tag and shopping.normalize_name(tag) not in [shopping.normalize_name(t) for t in r.tags]:
             continue
         if q:
-            text = " ".join([r.name, *r.tags, *r.equipment, *(i.name for i in r.ingredients)])
+            text = " ".join([r.name, r.original_name, *r.tags, *r.equipment, *(i.name for i in r.ingredients)])
             if q not in shopping.normalize_name(text):
                 continue
         out.append(r)
@@ -242,6 +276,70 @@ def new_recipe_from_ai(db: Session, out: RecipeOut, note: str) -> Recipe:
     db.add(r)
     db.flush()
     return r
+
+
+# ---------------------------------------------------------------- discoveries (R-DISC-01..05)
+
+
+def discovery_dict(d: Discovery) -> dict[str, Any]:
+    data = d.recipe or {}
+    items = [(str(i["name"]), i.get("quantity"), str(i.get("unit") or "")) for i in data.get("ingredients", [])]
+    return {
+        "id": d.id,
+        "name": d.name,
+        "original_name": d.original_name,
+        "country": d.country,
+        "status": d.status,
+        "photo_url": photos.url_of(d.photo),
+        "source_url": d.source_url,
+        "rating": d.rating,
+        "reviews": d.reviews,
+        "minutes": timing.total_minutes(data.get("prep_minutes"), data.get("cook_minutes")),
+        "base_servings": data.get("base_servings"),
+        "ingredients": data.get("ingredients", []),
+        "steps": data.get("steps", []),
+        "tags": data.get("tags", []),
+        "equipment": data.get("equipment", []),
+        "tips": data.get("tips", ""),
+        "starch": foods.starch_of(items),
+        "protein": foods.protein_of(items),
+        "created_at": d.created_at,
+    }
+
+
+def use_discovery(db: Session, d: Discovery, note: str = "") -> Recipe:
+    """A discovery chosen by the family enters the recipes, « to test », with its photo, its source and its original
+    name; the idea it came from is marked as turned into a recipe. Used once: the same recipe is given back."""
+    known = db.get(Recipe, d.recipe_id) if d.recipe_id else None
+    if known is not None:
+        return known
+    if d.recipe is None:
+        raise HTTPException(409, "this discovery has no recipe")
+    tips = str(d.recipe.get("tips") or "")
+    r = new_recipe_from_ai(db, RecipeOut.model_validate(d.recipe), "\n".join(x for x in (tips, note) if x))
+    r.origin, r.source_url, r.original_name = "discovery", d.source_url, d.original_name
+    r.photo, d.photo = d.photo, ""  # the file now belongs to the recipe
+    r.country = r.country or d.country
+    db.flush()
+    d.status, d.recipe_id = "used", r.id
+    idea = db.get(Idea, d.idea_id) if d.idea_id else None
+    if idea is not None and idea.recipe_id is None:
+        idea.recipe_id = r.id
+    return r
+
+
+def load_discovery(db: Session, discovery_id: int) -> Discovery:
+    d = db.get(Discovery, discovery_id)
+    if d is None:
+        raise not_found("discovery")
+    return d
+
+
+def reject_discovery(d: Discovery) -> None:
+    """R-DISC-02: rejected by the family: never proposed nor searched again."""
+    if d.status != "ready":
+        raise HTTPException(409, "this discovery is no longer in stock")
+    d.status = "rejected"
 
 
 # ---------------------------------------------------------------- components
@@ -1000,10 +1098,25 @@ def footer_state(db: Session, fake_llm: bool) -> dict[str, Any]:
             "week_start": week.start_date if week else None,
         }
     cfg = get_config(db)
+    ready = fake_llm or cfg.ai_ready(get_secrets(db))
+    night = db.get(Setting, "discovery_state")
+    last_auto = db.scalar(
+        select(DiscoveryRun).where(DiscoveryRun.trigger == "auto").order_by(DiscoveryRun.id.desc()).limit(1)
+    )
+    discovery = {  # R-DISC-04: the night run: its hour, its failure until a run succeeds
+        "hour": cfg.discovery_hour if cfg.discovery_enabled and ready else "",
+        "error": str(night.value.get("last_error", "")) if night else "",
+        "last": None if last_auto is None else {"at": last_auto.started_at, "added": last_auto.added},
+    }
     reminder_state = db.get(Setting, "rating_reminder")
     devices = len(db.scalars(select(PushSubscription.id)).all())
     reminder = {  # R-PUSH-01: the scheduled task of the app: its hour, and its failure until a send succeeds
         "hour": cfg.rating_reminder if devices else "",
         "error": str(reminder_state.value.get("last_error", "")) if reminder_state else "",
     }
-    return {"ai_ready": fake_llm or cfg.ai_ready(get_secrets(db)), "last_run": last, "reminder": reminder}
+    return {
+        "ai_ready": ready,
+        "last_run": last,
+        "reminder": reminder,
+        "discovery": discovery,
+    }

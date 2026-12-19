@@ -27,13 +27,14 @@ import { Checkbox, Field, GroupField, Input, Select, Textarea } from '@/componen
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
 import { errorText, useLang, useT } from '@/i18n';
-import { api, type Component, type Idea, type Recipe } from '@/lib/api';
+import { api, type Component, type Idea, PROTEINS, type Recipe, STARCHES } from '@/lib/api';
 import { useConfig } from '@/lib/hooks';
 import { fetchPicture, shrink } from '@/lib/image';
 import { useRowKeys } from '@/lib/rowKeys';
 import { cn, formatDate, formatQty } from '@/lib/utils';
+import { DiscoveryList } from './Discoveries';
 
-type Tab = 'recipes' | 'ideas' | 'components';
+type Tab = 'recipes' | 'discoveries' | 'ideas' | 'components';
 
 const splitList = (s: string) =>
   s
@@ -57,7 +58,7 @@ export function RecipesPage() {
           className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-border bg-surface-sunken p-0.5 pointer-coarse:h-12"
           role="tablist"
         >
-          {(['recipes', 'ideas', 'components'] as const).map((k) => (
+          {(['recipes', 'discoveries', 'ideas', 'components'] as const).map((k) => (
             <button
               key={k}
               type="button"
@@ -75,6 +76,7 @@ export function RecipesPage() {
         </div>
       </div>
       {tab === 'recipes' && <RecipeList openId={search.open} />}
+      {tab === 'discoveries' && <DiscoveryList />}
       {tab === 'ideas' && <IdeaList />}
       {tab === 'components' && <ComponentList openId={search.open} />}
     </div>
@@ -197,6 +199,9 @@ function RecipeList({ openId }: { openId?: number }) {
                 >
                   {r.name}
                 </button>
+                {r.original_name && (
+                  <span className="hidden truncate text-xs text-muted lg:inline">{r.original_name}</span>
+                )}
               </span>
             ),
           },
@@ -378,6 +383,9 @@ function RecipeEditor({
   const [country, setCountry] = useState(recipe?.country ?? '');
   const [prep, setPrep] = useState(minutesText(recipe?.prep_minutes));
   const [cook, setCook] = useState(minutesText(recipe?.cook_minutes));
+  const [originalName, setOriginalName] = useState(recipe?.original_name ?? '');
+  const [starch, setStarch] = useState(recipe?.main_starch ?? '');
+  const [protein, setProtein] = useState(recipe?.main_protein ?? '');
   const [error, setError] = useState('');
   const done = () => {
     qc.invalidateQueries({ queryKey: ['recipes'] });
@@ -402,6 +410,9 @@ function RecipeEditor({
         country,
         prep_minutes: minutesValue(prep),
         cook_minutes: minutesValue(cook),
+        original_name: originalName.trim(),
+        main_starch: starch,
+        main_protein: protein,
       };
       const saved = await (recipe
         ? api.put<Recipe>(`/recipes/${recipe.id}`, body)
@@ -472,6 +483,23 @@ function RecipeEditor({
           <Field label={t('recipes.cookMinutes')} hint={t('hint.minutes')}>
             <Input type="number" min={0} max={1440} value={cook} onChange={(e) => setCook(e.target.value)} />
           </Field>
+          <Field label={t('recipes.originalName')} hint={t('hint.originalName')}>
+            <Input value={originalName} onChange={(e) => setOriginalName(e.target.value)} />
+          </Field>
+          <MainFood
+            label={t('recipes.mainStarch')}
+            options={STARCHES}
+            found={recipe && !recipe.main_starch ? recipe.starch : ''}
+            value={starch}
+            onChange={setStarch}
+          />
+          <MainFood
+            label={t('recipes.mainProtein')}
+            options={PROTEINS}
+            found={recipe && !recipe.main_protein ? recipe.protein : ''}
+            value={protein}
+            onChange={setProtein}
+          />
           <Field label={t('recipes.tagsHelp')} className="sm:col-span-3">
             <Input value={tags} onChange={(e) => setTags(e.target.value)} />
           </Field>
@@ -527,6 +555,36 @@ function RecipeEditor({
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** R-FOOD-01: read in the ingredients, or set by hand. */
+function MainFood({
+  label,
+  options,
+  found,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: string[];
+  found: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const t = useT();
+  return (
+    <Field label={label} hint={t('hint.mainFood')}>
+      <Select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{found ? t('food.autoIs', { food: t(`food.${found}`) }) : t('food.auto')}</option>
+        <option value="none">{t('food.none')}</option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {t(`food.${o}`)}
+          </option>
+        ))}
+      </Select>
+    </Field>
   );
 }
 
@@ -801,10 +859,7 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
             />
           </Field>
           <label className="flex items-center gap-2 text-sm sm:col-span-2">
-            <Checkbox
-              checked={yearRound}
-              onChange={(e) => setYearRound(e.target.checked)}
-            />
+            <Checkbox checked={yearRound} onChange={(e) => setYearRound(e.target.checked)} />
             {t('components.yearRound')}
           </label>
           <GroupField label={t('recipes.equipment')} className="sm:col-span-2">

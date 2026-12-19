@@ -625,6 +625,8 @@ def test_R_PLACE_03_moving_a_dish_onto_a_filled_meal_swaps_them(client):
 def test_R_FOOT_01_footer_state_ai_ready_and_last_engine_run(client):
     state = client.get("/api/meta").json()["state"]
     # nothing chosen yet: the footer sends to Administration; no device, so no reminder shown (R-PUSH-01)
+    # R-DISC-04: no night run without an AI
+    assert state.pop("discovery") == {"hour": "", "error": "", "last": None}
     assert state == {"ai_ready": False, "last_run": None, "reminder": {"hour": "", "error": ""}}
     provider = {"id": "anthropic", "kind": "anthropic", "name": "A"}
     configure(client, ai_providers=[provider], ai_model={"provider_id": "anthropic", "model": "claude-opus-5-5"})

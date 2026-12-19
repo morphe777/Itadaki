@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 - Composed plates can be used: « Compose a plate » on a free meal (one protein, starch, vegetable and sauce at most), « Edit the plate » from its menu. « Add the starter components » in Recipes › Components adds about 40 everyday basics with quantities per person, to adjust. A component has a time and an « all year round » box (frozen, canned); the time of a plate is the one of its longest component.
 
+- Discovery engine (Recipes › Discoveries): it looks for new dishes on the internet in the background, every night at the hour set in Administration until the stock is full, or now for N recipes. It chooses titles (what the stock lacks, part of them from the ideas), drops the dishes already known, rejected or failed, reads several pages for each dish, takes the best rated one (weighted by its number of reviews) and writes the recipe from that page alone. Only complete recipes are stocked: ingredients with quantities, servings, steps, time and a photo. A discovery is added to the recipes or rejected for good. Every variable is in Administration › Discoveries. A failed night is tried again every hour and shown in the footer. The first automatic search runs the day after the update.
+- Original title of a recipe (« 親子丼 »), next to its name. Main starch and main protein of a recipe, read in its ingredients and correctable.
+
 ### Changed
 - Questions before an action (deletions, regenerating the shopping list, loading the typical week, promoting a recipe version) are asked in the app's own dialog, no longer in the browser's.
 

@@ -149,6 +149,25 @@ class AppConfig(BaseModel):
     # R-PUSH-01: hour of the morning rating reminder, Paris time (« 09:00 »); "" = no reminder.
     rating_reminder: str = Field(default="09:00", pattern=r"^(([01]\d|2[0-3]):[0-5]\d)?$")
 
+    # R-DISC-01..05: discovery engine.
+    discovery_enabled: bool = True  # the automatic run of each night
+    discovery_stock: int = Field(default=30, ge=0, le=300)  # recipes wanted in stock
+    discovery_per_day: int = Field(default=3, ge=1, le=30)  # most recipes added by a day's automatic run
+    discovery_hour: str = Field(default="03:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")  # Paris time
+    discovery_countries: list[str] = Field(default_factory=lambda: ["JP", "KR"])  # ISO codes, favoured cuisines
+    discovery_pages: int = Field(default=5, ge=1, le=15)  # pages read for each title
+    discovery_min_rating: float = Field(default=4.0, ge=0, le=5)
+    discovery_min_reviews: int = Field(default=5, ge=0, le=1000)  # under this number a rating does not count
+    discovery_ideas_share: int = Field(default=30, ge=0, le=100)  # % of the titles taken from the ideas
+
+    @field_validator("discovery_countries")
+    @classmethod
+    def _country_codes(cls, v: list[str]) -> list[str]:
+        codes = [c.strip().upper() for c in v if c.strip()]
+        if any(not re.fullmatch(r"[A-Z]{2}", c) for c in codes):
+            raise ValueError("countries are ISO 3166-1 alpha-2 codes")
+        return list(dict.fromkeys(codes))
+
     @model_validator(mode="before")
     @classmethod
     def _from_v0_1(cls, data: Any) -> Any:
