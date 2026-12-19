@@ -4,6 +4,7 @@ import { ListChecks, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState, GroupTitle } from '@/components/ui/card';
+import { deleteAsk, regenerateAsk, useConfirm } from '@/components/ui/confirm';
 import { PageTitle } from '@/components/ui/heading';
 import { Checkbox, compactField, Input, Select } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
@@ -17,6 +18,7 @@ export function ShoppingPage() {
   const t = useT();
   const lang = useLang();
   const toast = useToast();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const onError = (e: Error) => toast(errorText(lang, e), { tone: 'error' });
   const search = useSearch({ strict: false }) as { start?: string };
@@ -80,8 +82,8 @@ export function ShoppingPage() {
     const i = categories.indexOf(c);
     return i === -1 ? categories.length : i;
   };
-  const confirmRegenerate = () => {
-    if (!list.data.generated_at || window.confirm(t('shopping.confirmRegenerate'))) generate.mutate();
+  const confirmRegenerate = async () => {
+    if (!list.data.generated_at || (await confirm(regenerateAsk(t)))) generate.mutate();
   };
 
   return (
@@ -215,9 +217,10 @@ export function ShoppingPage() {
                     variant="danger-ghost"
                     className="opacity-60 group-hover/row:opacity-100 pointer-coarse:opacity-100"
                     aria-label={t('common.delete')}
-                    onClick={() =>
-                      window.confirm(t('shopping.confirmDelete', { item: r.name })) && remove.mutate(r.id)
-                    }
+                    onClick={async () => {
+                      if (await confirm(deleteAsk(t, t('shopping.confirmDelete', { item: r.name }))))
+                        remove.mutate(r.id);
+                    }}
                   >
                     <Trash2 />
                   </Button>

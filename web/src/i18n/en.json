@@ -86,7 +86,7 @@
   "shopping.title": "Shopping list",
   "shopping.generate": "Generate the list",
   "shopping.regenerate": "Regenerate the list",
-  "shopping.confirmRegenerate": "Regenerating replaces the menu, habit and consumable lines (your edits on them are lost). Notepad lines stay. Continue?",
+  "shopping.confirmRegenerate": "Regenerating replaces the menu, habit and consumable lines: your edits on them are lost. Notepad lines stay.",
   "shopping.confirmDelete": "Remove “{item}” from the list?",
   "shopping.category": "Category",
   "shopping.item": "Item",
@@ -187,7 +187,7 @@
   "prompt.red_team": "Red team",
   "prompt.idea_to_recipe": "Idea → recipe",
   "week.loadTypical": "Load the typical week",
-  "week.confirmTypical": "Reload the typical week? Every slot gets the Administration values back (covered, guests, fixed meals), even those changed by hand. Dishes placed on a slot that stays free are kept.",
+  "week.confirmTypical": "Every slot gets the Administration values back (covered, guests, fixed meals), even those changed by hand. Dishes placed on a slot that stays free are kept.",
   "admin.slotCount": "Meals per week",
   "admin.slotCountHelp": "Number of consecutive meals from the first meal (14 at most). An existing week takes the new number with « Load the typical week ».",
   "admin.searxngUrl": "SearXNG address",
@@ -454,7 +454,7 @@
   "versions.added": "added",
   "versions.removed": "removed",
   "versions.promote": "Make it the main recipe",
-  "versions.confirmPromote": "Version {n} becomes the main recipe; the current one is kept as a version. Continue?",
+  "versions.confirmPromote": "Version {n} becomes the main recipe; the current one is kept as a version.",
   "versions.confirmDelete": "Delete version {n}?",
   "versions.comment": "Comment",
   "versions.servings": "Servings",
@@ -502,5 +502,7 @@
   "notif.enabled": "Notifications turned on for this device.",
   "notif.testSent": "Test sent to {n} device(s).",
   "error.notifications refused": "Notifications refused: allow them in the device settings.",
-  "error.push endpoint must be an https address": "Invalid notification address."
+  "error.push endpoint must be an https address": "Invalid notification address.",
+  "shopping.regenerateTitle": "Regenerate the shopping list?",
+  "week.confirmTypicalTitle": "Reload the typical week?"
 }

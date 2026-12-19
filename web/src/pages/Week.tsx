@@ -18,6 +18,7 @@ import { CalendarRange, ChevronLeft, ChevronRight, Loader2, Plus, Printer, Spark
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/card';
+import { regenerateAsk, useConfirm } from '@/components/ui/confirm';
 import { PageTitle } from '@/components/ui/heading';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
@@ -81,6 +82,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
   const navigate = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const a = useWeekActions(w, start);
   const [dragged, setDragged] = useState<Proposal | null>(null);
   const [failedSeen, setFailedSeen] = useState<number | null>(null);
@@ -118,7 +120,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
       let last: Week = w;
       for (const p of rowPending) last = await api.post<Week>(`/weeks/${w.id}/proposals/${p.id}/select`);
       qc.setQueryData(['week', start], last);
-      if (!last.shopping_generated_at || window.confirm(t('shopping.confirmRegenerate'))) {
+      if (!last.shopping_generated_at || (await confirm(regenerateAsk(t)))) {
         const list = await api.post<{ items: unknown[] }>(`/weeks/${w.id}/shopping`);
         qc.setQueryData(['shopping', w.id], list);
       }
@@ -229,7 +231,14 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
               <Button
                 size="icon"
                 aria-label={t('week.loadTypical')}
-                onClick={() => window.confirm(t('week.confirmTypical')) && a.loadTypical.mutate()}
+                onClick={async () => {
+                  const yes = await confirm({
+                    title: t('week.confirmTypicalTitle'),
+                    text: t('week.confirmTypical'),
+                    confirm: t('week.loadTypical'),
+                  });
+                  if (yes) a.loadTypical.mutate();
+                }}
               >
                 <CalendarRange />
               </Button>

@@ -19,6 +19,7 @@ import { type PhotoChange, PhotoPicker, savePhoto, Thumb } from '@/components/Re
 import { RecipeVersions } from '@/components/RecipeVersions';
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState } from '@/components/ui/card';
+import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Dialog } from '@/components/ui/dialog';
 import { PageTitle } from '@/components/ui/heading';
 import { Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
@@ -344,6 +345,7 @@ function RecipeEditor({
 }) {
   const navigate = useNavigate();
   const t = useT();
+  const confirm = useConfirm();
   const lang = useLang();
   const qc = useQueryClient();
   const [name, setName] = useState(recipe?.name ?? '');
@@ -500,9 +502,10 @@ function RecipeEditor({
           {recipe && (
             <Button
               variant="danger"
-              onClick={() =>
-                window.confirm(t('recipes.confirmDelete', { name: recipe.name })) && remove.mutate()
-              }
+              onClick={async () => {
+                if (await confirm(deleteAsk(t, t('recipes.confirmDelete', { name: recipe.name }))))
+                  remove.mutate();
+              }}
             >
               {t('common.delete')}
             </Button>
@@ -527,6 +530,7 @@ function RecipeEditor({
 
 function IdeaList() {
   const t = useT();
+  const confirm = useConfirm();
   const lang = useLang();
   const qc = useQueryClient();
   const ideas = useQuery({ queryKey: ['ideas'], queryFn: () => api.get<Idea[]>('/ideas') });
@@ -606,9 +610,10 @@ function IdeaList() {
                   size="sm"
                   variant="ghost"
                   aria-label={t('common.delete')}
-                  onClick={() =>
-                    window.confirm(t('ideas.confirmDelete', { name: r.name })) && remove.mutate(r.id)
-                  }
+                  onClick={async () => {
+                    if (await confirm(deleteAsk(t, t('ideas.confirmDelete', { name: r.name }))))
+                      remove.mutate(r.id);
+                  }}
                 >
                   <Trash2 />
                 </Button>
@@ -688,6 +693,7 @@ function ComponentList({ openId }: { openId?: number }) {
 
 function ComponentEditor({ component, onClose }: { component: Component | null; onClose: () => void }) {
   const t = useT();
+  const confirm = useConfirm();
   const [name, setName] = useState(component?.name ?? '');
   const [category, setCategory] = useState<Component['category']>(component?.category ?? 'protein');
   const [preparation, setPreparation] = useState(component?.preparation ?? '');
@@ -835,9 +841,10 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
           {component && (
             <Button
               variant="danger"
-              onClick={() =>
-                window.confirm(t('recipes.confirmDelete', { name: component.name })) && remove.mutate()
-              }
+              onClick={async () => {
+                if (await confirm(deleteAsk(t, t('recipes.confirmDelete', { name: component.name }))))
+                  remove.mutate();
+              }}
             >
               {t('common.delete')}
             </Button>

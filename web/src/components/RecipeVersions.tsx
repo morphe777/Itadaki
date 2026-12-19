@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/card';
+import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Field, Input, Select, Textarea } from '@/components/ui/input';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Rating, type Recipe, type RecipeVersion } from '@/lib/api';
@@ -95,6 +96,7 @@ function VersionEditor({
   onGone: (promoted: Recipe | null) => void;
 }) {
   const t = useT();
+  const confirm = useConfirm();
   const lang = useLang();
   const qc = useQueryClient();
   const [rows, setRows] = useState(toRows(version.ingredients));
@@ -180,9 +182,10 @@ function VersionEditor({
         <Button
           size="sm"
           variant="danger-ghost"
-          onClick={() =>
-            window.confirm(t('versions.confirmDelete', { n: version.number })) && remove.mutate()
-          }
+          onClick={async () => {
+            if (await confirm(deleteAsk(t, t('versions.confirmDelete', { n: version.number }))))
+              remove.mutate();
+          }}
         >
           <Trash2 />
           {t('common.delete')}
@@ -190,9 +193,14 @@ function VersionEditor({
         <Button
           size="sm"
           className="ml-auto"
-          onClick={() =>
-            window.confirm(t('versions.confirmPromote', { n: version.number })) && promote.mutate()
-          }
+          onClick={async () => {
+            const yes = await confirm({
+              title: t('versions.promote'),
+              text: t('versions.confirmPromote', { n: version.number }),
+              confirm: t('versions.promote'),
+            });
+            if (yes) promote.mutate();
+          }}
         >
           <Crown />
           {t('versions.promote')}

@@ -3,6 +3,7 @@ import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tan
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Layout } from './components/Layout';
+import { ConfirmProvider } from './components/ui/confirm';
 import { ToastProvider } from './components/ui/toast';
 import { TooltipProvider } from './components/ui/tooltip';
 import { LangContext } from './i18n';
@@ -104,11 +105,13 @@ function App() {
     <LangContext.Provider value={lang}>
       <TooltipProvider delayDuration={300}>
         <ToastProvider>
-          {state.data.logged_in ? (
-            <RouterProvider router={router} />
-          ) : (
-            <AuthPage hasPassword={state.data.has_password} />
-          )}
+          <ConfirmProvider>
+            {state.data.logged_in ? (
+              <RouterProvider router={router} />
+            ) : (
+              <AuthPage hasPassword={state.data.has_password} />
+            )}
+          </ConfirmProvider>
         </ToastProvider>
       </TooltipProvider>
     </LangContext.Provider>

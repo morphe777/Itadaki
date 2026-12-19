@@ -76,8 +76,11 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
 
   // Week: 3 meals to find (Tue, Wed, Thu dinners), 2 guests each.
   await page.getByRole('link', { name: 'Semaine', exact: true }).click();
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Charger la semaine type' }).click();
+  await page
+    .getByRole('dialog', { name: 'Recharger la semaine type ?' })
+    .getByRole('button', { name: 'Charger la semaine type' })
+    .click();
   await expect(page.getByTestId('counter')).toHaveText('0 repas sur 3 · rien en attente');
   // R-WEEK-05: the number of guests follows the people present (Alice and Bob), without typing it.
   await page.getByTestId('slot-0').hover();
@@ -124,6 +127,15 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
   await expect(page.locator('tbody input[value^="Oignon"]')).toHaveCount(1);
   await page.getByTestId('notepad').fill('Piles');
   await page.getByRole('button', { name: 'Ajouter' }).click();
+  await expect(page.locator('tbody input[value="Piles"]')).toBeVisible();
+  // Regenerating asks first, in the app's own dialog: Cancel keeps the list, the notepad line stays after it.
+  await page.getByTestId('generate-list').click();
+  const ask = page.getByRole('dialog', { name: 'Régénérer la liste de courses ?' });
+  await ask.getByRole('button', { name: 'Annuler' }).click();
+  await expect(ask).toBeHidden();
+  await page.getByTestId('generate-list').click();
+  await ask.getByRole('button', { name: 'Régénérer la liste' }).click();
+  await expect(page.getByText(/^Liste générée/)).toBeVisible();
   await expect(page.locator('tbody input[value="Piles"]')).toBeVisible();
   await page.getByRole('link', { name: 'Semaine', exact: true }).click();
   await expect(page.getByTestId('ready-percent')).toHaveText('100 %');
@@ -316,8 +328,11 @@ test('recipe versions: a new version is changed, compared, then made the main re
   await versions.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(versions.getByTestId('version-changes')).toHaveText('1 ≠');
   await expect(versions.getByText('4 pièce → 6 pièce')).toBeVisible();
-  page.once('dialog', (d) => d.accept());
   await versions.getByRole('button', { name: 'En faire la recette principale' }).click();
+  await page
+    .getByRole('dialog', { name: 'En faire la recette principale' })
+    .getByRole('button', { name: 'En faire la recette principale' })
+    .click();
   // The form opens again on the new main recipe; the former one is kept as version 3.
   const reopened = page.getByRole('dialog', { name: 'Omelette test' });
   await expect(reopened.getByLabel('Quantité').first()).toHaveValue('6');
@@ -415,4 +430,29 @@ test('notifications: the app can be added to the Home Screen, the reminder hour 
   await expect
     .poll(async () => (await (await page.request.get('/api/config')).json()).rating_reminder)
     .toBe('07:30');
+});
+
+test('deletion: asked in the app dialog above the recipe, Cancel and Escape keep it', async ({ page }) => {
+  await login(page);
+  await page.getByRole('link', { name: 'Recettes', exact: true }).click();
+  await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Nom').first().fill('Recette à supprimer');
+  await form.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.getByRole('button', { name: 'Recette à supprimer' }).click();
+  const recipe = page.getByRole('dialog', { name: 'Recette à supprimer' });
+  const ask = page.getByRole('dialog', { name: 'Supprimer', exact: true });
+  const remove = recipe.getByRole('button', { name: 'Supprimer', exact: true }).last();
+  await remove.click();
+  await expect(ask).toContainText('Supprimer « Recette à supprimer » ?');
+  await ask.getByRole('button', { name: 'Annuler' }).click();
+  await expect(ask).toBeHidden();
+  await remove.click();
+  await page.keyboard.press('Escape');
+  await expect(ask).toBeHidden();
+  await expect(recipe).toBeVisible(); // Escape closes the question only
+  await remove.click();
+  await ask.getByRole('button', { name: 'Supprimer' }).click();
+  await expect(recipe).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Recette à supprimer' })).toHaveCount(0);
 });

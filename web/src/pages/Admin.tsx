@@ -4,6 +4,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { EquipmentListEditor } from '@/components/Equipment';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState } from '@/components/ui/card';
+import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { PageTitle } from '@/components/ui/heading';
 import { Checkbox, compactField, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
@@ -410,6 +411,7 @@ function TypicalWeek({ draft, set }: SectionProps) {
 
 function People({ draft, set }: SectionProps) {
   const t = useT();
+  const confirm = useConfirm();
   const rows = useRowKeys(draft.people.length);
   const update = (n: number, patch: Partial<Person>) =>
     set({ people: draft.people.map((p, i) => (i === n ? { ...p, ...patch } : p)) });
@@ -431,8 +433,8 @@ function People({ draft, set }: SectionProps) {
               size="icon"
               variant="danger-ghost"
               aria-label={t('common.delete')}
-              onClick={() => {
-                if (!window.confirm(t('admin.confirmDeletePerson', { name: p.name }))) return;
+              onClick={async () => {
+                if (!(await confirm(deleteAsk(t, t('admin.confirmDeletePerson', { name: p.name }))))) return;
                 rows.remove(n);
                 set({ people: draft.people.filter((_, i) => i !== n) });
               }}
@@ -775,6 +777,7 @@ function KeyField({
   saveConfig: () => Promise<unknown>;
 }) {
   const t = useT();
+  const confirm = useConfirm();
   const lang = useLang();
   const toast = useToast();
   const qc = useQueryClient();
@@ -831,7 +834,9 @@ function KeyField({
             variant="danger-ghost"
             aria-label={t('admin.keyDelete')}
             title={t('admin.keyDelete')}
-            onClick={() => window.confirm(t('admin.confirmDeleteKey', { name: label })) && save.mutate('')}
+            onClick={async () => {
+              if (await confirm(deleteAsk(t, t('admin.confirmDeleteKey', { name: label })))) save.mutate('');
+            }}
           >
             <Trash2 />
           </Button>
@@ -864,6 +869,7 @@ function ProviderAvatar({ name }: { name: string }) {
 /** R-AI-01 / R-AI-02: AI providers (each with its key), and the model used by the engine. */
 function AiSection({ draft, set, saved, saveConfig }: ProviderSectionProps) {
   const t = useT();
+  const confirm = useConfirm();
   const lang = useLang();
   const toast = useToast();
   const savedIds = new Set(saved.ai_providers.map((p) => p.id));
@@ -949,10 +955,10 @@ function AiSection({ draft, set, saved, saveConfig }: ProviderSectionProps) {
                 aria-label={t('common.delete')}
                 disabled={p.id === draft.ai_model.provider_id}
                 title={p.id === draft.ai_model.provider_id ? t('admin.providerInUse') : t('common.delete')}
-                onClick={() =>
-                  window.confirm(t('admin.confirmDeleteProvider', { name: p.name })) &&
-                  set({ ai_providers: draft.ai_providers.filter((x) => x.id !== p.id) })
-                }
+                onClick={async () => {
+                  if (await confirm(deleteAsk(t, t('admin.confirmDeleteProvider', { name: p.name }))))
+                    set({ ai_providers: draft.ai_providers.filter((x) => x.id !== p.id) });
+                }}
               >
                 <Trash2 />
               </Button>
@@ -1015,6 +1021,7 @@ function AddMenu<K extends string>({
 /** R-SEARCH-01: internet search providers; every enabled one is queried by the engine. */
 function SearchSection({ draft, set, saved, saveConfig }: ProviderSectionProps) {
   const t = useT();
+  const confirm = useConfirm();
   const savedIds = new Set(saved.search_providers.map((p) => p.id));
   const update = (id: string, patch: Partial<SearchProvider>) =>
     set({ search_providers: draft.search_providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
@@ -1064,10 +1071,10 @@ function SearchSection({ draft, set, saved, saveConfig }: ProviderSectionProps) 
                 size="icon"
                 variant="danger-ghost"
                 aria-label={t('common.delete')}
-                onClick={() =>
-                  window.confirm(t('admin.confirmDeleteProvider', { name: p.name })) &&
-                  set({ search_providers: draft.search_providers.filter((x) => x.id !== p.id) })
-                }
+                onClick={async () => {
+                  if (await confirm(deleteAsk(t, t('admin.confirmDeleteProvider', { name: p.name }))))
+                    set({ search_providers: draft.search_providers.filter((x) => x.id !== p.id) });
+                }}
               >
                 <Trash2 />
               </Button>
@@ -1100,6 +1107,7 @@ function SearchSection({ draft, set, saved, saveConfig }: ProviderSectionProps) 
 
 function Tokens() {
   const t = useT();
+  const confirm = useConfirm();
   const lang = useLang();
   const qc = useQueryClient();
   const tokens = useQuery({ queryKey: ['tokens'], queryFn: () => api.get<ApiToken[]>('/tokens') });
@@ -1169,9 +1177,10 @@ function Tokens() {
                 size="icon-sm"
                 variant="danger-ghost"
                 aria-label={t('common.delete')}
-                onClick={() =>
-                  window.confirm(t('admin.confirmDeleteToken', { name: r.name })) && remove.mutate(r.id)
-                }
+                onClick={async () => {
+                  if (await confirm(deleteAsk(t, t('admin.confirmDeleteToken', { name: r.name }))))
+                    remove.mutate(r.id);
+                }}
               >
                 <Trash2 />
               </Button>

@@ -86,7 +86,7 @@
   "shopping.title": "Liste de courses",
   "shopping.generate": "Générer la liste",
   "shopping.regenerate": "Régénérer la liste",
-  "shopping.confirmRegenerate": "Régénérer remplace les lignes du menu, des habitudes et des consommables (les corrections faites sur ces lignes sont perdues). Les lignes du calepin restent. Continuer ?",
+  "shopping.confirmRegenerate": "Régénérer remplace les lignes du menu, des habitudes et des consommables : les corrections faites sur ces lignes sont perdues. Les lignes du calepin restent.",
   "shopping.confirmDelete": "Supprimer « {item} » de la liste ?",
   "shopping.category": "Catégorie",
   "shopping.item": "Article",
@@ -187,7 +187,7 @@
   "prompt.red_team": "Red team",
   "prompt.idea_to_recipe": "Idée → recette",
   "week.loadTypical": "Charger la semaine type",
-  "week.confirmTypical": "Recharger la semaine type ? Tous les créneaux reprennent les valeurs de l'Administration (couverts, convives, repas fixes), même ceux modifiés à la main. Les plats placés sur un créneau qui reste libre restent en place.",
+  "week.confirmTypical": "Tous les créneaux reprennent les valeurs de l'Administration (couverts, convives, repas fixes), même ceux modifiés à la main. Les plats placés sur un créneau qui reste libre restent en place.",
   "admin.slotCount": "Repas par semaine",
   "admin.slotCountHelp": "Nombre de repas consécutifs à partir du premier repas (14 au plus). Une semaine existante prend le nouveau nombre avec « Charger la semaine type ».",
   "admin.searxngUrl": "Adresse de SearXNG",
@@ -454,7 +454,7 @@
   "versions.added": "ajouté",
   "versions.removed": "retiré",
   "versions.promote": "En faire la recette principale",
-  "versions.confirmPromote": "La version {n} devient la recette principale ; l'actuelle est gardée en version. Continuer ?",
+  "versions.confirmPromote": "La version {n} devient la recette principale ; l'actuelle est gardée en version.",
   "versions.confirmDelete": "Supprimer la version {n} ?",
   "versions.comment": "Commentaire",
   "versions.servings": "Personnes",
@@ -502,5 +502,7 @@
   "notif.enabled": "Notifications activées sur cet appareil.",
   "notif.testSent": "Test envoyé à {n} appareil(s).",
   "error.notifications refused": "Notifications refusées : les autoriser dans les réglages de l'appareil.",
-  "error.push endpoint must be an https address": "Adresse de notification invalide."
+  "error.push endpoint must be an https address": "Adresse de notification invalide.",
+  "shopping.regenerateTitle": "Régénérer la liste de courses ?",
+  "week.confirmTypicalTitle": "Recharger la semaine type ?"
 }

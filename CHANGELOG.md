@@ -10,6 +10,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 - Morning rating reminder by notification (Web Push): Itadaki can be added to the iPhone Home Screen (iOS 16.4 or later), notifications are turned on in Administration › Notifications, with the hour of the reminder (Paris time, 09:00 by default). When a meal of yesterday is not rated, a notification opens « Rate ». A failed send is tried again every 15 minutes and shown in the footer.
 - Kitchen mode (« Kitchen » in the menu, or « Kitchen mode » in a recipe): the meals of the week, then one dish with its quantities for the guests of the meal (+ / −), one step at a time with big buttons, a timer for each duration written in a step, the screen kept on.
 
+### Changed
+- Questions before an action (deletions, regenerating the shopping list, loading the typical week, promoting a recipe version) are asked in the app's own dialog, no longer in the browser's.
+
 ## [0.4.0] - 2026-12-18
 ### Added
 - An ingredient has a detail apart from its name: « Carotte » + « en julienne ». The name is what is bought. A name saved with its cut (« Carotte en julienne », « Oignon émincé ») is split on save, and existing recipes and components are split once; products sold minced or grated (« Boeuf haché », « Gruyère râpé ») keep their name. The AI writes the detail apart for its new recipes.
