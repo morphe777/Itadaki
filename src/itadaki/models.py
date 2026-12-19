@@ -83,7 +83,7 @@ class Recipe(Base):
     prep_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)  # R-TIME-01: None = unknown
     cook_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_rating: Mapped[str] = mapped_column(String(8), default="")  # R-RATE-01: rating of the last meal served
-    original_name: Mapped[str] = mapped_column(String(200), default="")  # title in its own language (« 親子丼 »)
+    original_name: Mapped[str] = mapped_column(String(200), default="")  # R-DISC-06: original title, in our alphabet
     # R-FOOD-01: set by hand; "" = read in the ingredients, "none" = none.
     main_starch: Mapped[str] = mapped_column(String(16), default="")
     main_protein: Mapped[str] = mapped_column(String(16), default="")

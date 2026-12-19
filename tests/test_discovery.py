@@ -101,7 +101,7 @@ def test_manual_run_fills_the_stock_with_complete_recipes(client):
     assert (state["run"]["status"], state["run"]["added"], len(state["items"])) == ("done", 3, 3)
     d = state["items"][0]
     assert d["ingredients"] and len(d["steps"]) >= 2 and d["base_servings"] == 4 and d["minutes"] == 25
-    assert d["original_name"].startswith("テスト丼") and d["country"] == "JP" and d["source_url"]
+    assert d["original_name"].startswith("Tesuto-don") and d["country"] == "JP" and d["source_url"]
     assert (d["rating"], d["reviews"]) == (4.6, 120)
     assert client.get(d["photo_url"]).headers["content-type"] == "image/png"
     assert client.get("/api/recipes").json() == []  # the stock is apart from the recipes
@@ -334,3 +334,87 @@ def test_recipe_main_foods_and_original_name_set_by_hand(client):
     assert r["main_starch"] == "noodles" and r["original_name"] == "炒飯"  # absent = unchanged
     assert client.put(f"/api/recipes/{r['id']}", json={**body, "main_starch": "plastic"}).status_code == 422
     assert [x["id"] for x in client.get("/api/recipes", params={"q": "炒飯"}).json()] == [r["id"]]
+
+
+@pytest.mark.parametrize(
+    ("given", "shown"),
+    [
+        ("親子丼 (Oyakodon)", "Oyakodon"),
+        ("불고기 (Bulgogi)", "Bulgogi"),
+        ("Oyakodon (親子丼)", "Oyakodon"),
+        ("Bò bún", "Bò bún"),
+        ("Pad thaï (poulet)", "Pad thaï (poulet)"),  # nothing to remove
+        ("親子丼", ""),  # no reading known: no title rather than an unreadable one
+        ("", ""),
+    ],
+)
+def test_R_DISC_06_the_original_title_is_in_our_alphabet(given, shown):
+    assert rules.latin_title(given) == shown
+
+
+def test_R_DISC_01_the_photo_comes_from_the_picture_search_like_the_manual_one(client, box):
+    """Bug: the header picture of the page was taken (an empty kitchen), not a picture of the dish."""
+    asked, taken = [], []
+
+    class Pictures(FakeWeb):
+        def images(self, query):
+            asked.append(query)
+            return ["https://img.example.test/broken.png", "https://img.example.test/dish.png"]
+
+        def picture(self, url):
+            if "broken" in url:
+                raise RuntimeError("404")
+            taken.append(url)
+            return super().picture(url)
+
+    box.web = Pictures()
+    d = run(client, 1)["items"][0]
+    assert asked == [f"{d['name']} recette"]  # the words of GET /photo-search
+    assert taken == ["https://img.example.test/dish.png"]
+
+
+def test_R_DISC_01_the_header_picture_of_a_site_is_never_the_photo(client, box):
+    class HeaderOnly(FakeWeb):
+        def page(self, url):
+            page = super().page(url)
+            recipe = {k: v for k, v in page.recipe.items() if k != "image"}
+            return Page(**{**page.__dict__, "recipe": recipe, "image": "https://img.example.test/kitchen.png"})
+
+        def images(self, query):
+            return []
+
+    box.web = HeaderOnly()
+    state = run(client, 1)
+    assert state["items"] == [] and state["run"]["log"][0]["reason"] == "photo introuvable"
+
+
+def test_R_DISC_06_migration_rewrites_the_titles_already_stored(tmp_path):
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    from itadaki.db import MIGRATIONS_DIR, make_engine
+
+    cfg = Config()
+    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with make_engine(tmp_path / "m.db").begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0020")
+        # the smallest row the table takes: every required column gets a neutral value
+        values = {"id": 1, "name": "A", "original_name": "불고기 (Bulgogi)"}
+        for _, name, kind, required, default, _ in conn.execute(text("PRAGMA table_info(recipes)")).all():
+            if required and default is None and name not in values:
+                values[name] = {"JSON": "[]", "INTEGER": 1, "DATETIME": "2026-12-19 00:00:00"}.get(kind, "")
+        marks = ", ".join(f":{k}" for k in values)
+        conn.execute(text(f"INSERT INTO recipes ({', '.join(values)}) VALUES ({marks})"), values)
+        command.upgrade(cfg, "0021")
+        assert conn.execute(text("SELECT original_name FROM recipes")).scalar() == "Bulgogi"
+
+
+def test_R_DISC_07_the_search_details_say_where_each_dish_is_now(client):
+    """Bug: « 2 added » but one dish in the list: the other one had been added to the recipes since."""
+    items = run(client, 3)["items"]
+    client.post(f"/api/discoveries/{items[0]['id']}/add")
+    client.post(f"/api/discoveries/{items[1]['id']}/reject")
+    log = {e["title"]: e["result"] for e in client.get("/api/discoveries").json()["run"]["log"]}
+    assert [log[d["name"]] for d in items] == ["used", "rejected", "ready"]

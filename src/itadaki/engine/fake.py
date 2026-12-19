@@ -75,7 +75,7 @@ class FakeLLM:
         while f"Donburi test {self.new_counter} " in f"{known} ":
             self.new_counter += 1
         n = self.new_counter
-        return TitleOut(name=f"Donburi test {n}", original_name=f"テスト丼 {n}", country="JP")
+        return TitleOut(name=f"Donburi test {n}", original_name=f"テスト丼{n} (Tesuto-don {n})", country="JP")
 
     def _recipe(self, name: str) -> RecipeOut:
         return RecipeOut(
@@ -143,6 +143,7 @@ class FakeWeb:
     def page(self, url: str) -> Page:
         recipe = {
             "@type": "Recipe",
+            "image": f"{url}.png",
             "recipeIngredient": ["300 g de riz"],
             "recipeInstructions": ["Cuire."],
             "aggregateRating": {"ratingValue": "4.6", "ratingCount": "120"},

@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-19
+### Changed
+- The original title of a recipe is written in our alphabet (« Oyakodon », no longer « 親子丼 »), titles already stored included.
+
+### Fixed
+- The details of a discovery search say where each dish is now (in stock, in the recipes, rejected, left out): a dish added to the recipes was still shown as added to the stock.
+- The photo of a discovery comes from the same picture search as « Find a photo », instead of the header picture of the page, which often showed something else than the dish.
+
 ## [0.5.0] - 2026-12-19
 ### Added
 - Import a recipe from a web page (« Import from a web page » in Recipes): the server reads the page (public addresses only), takes its schema.org recipe or else its text, and the AI rewrites it in the app format; it enters « to test » with its address, and the picture of the page is offered as its photo. One import per address.

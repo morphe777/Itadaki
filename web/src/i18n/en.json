@@ -534,14 +534,12 @@
   "disc.step.check": "Checking the recipe",
   "disc.step.photo": "Photo",
   "disc.failed": "The last search failed: {error}",
-  "disc.last": "Last search: {n} added of {total} asked.",
+  "disc.last": "Last search: {n} found of {total} asked.",
   "disc.log": "Search details",
-  "disc.kept": "Added",
-  "disc.discarded": "Discarded",
   "disc.ingredients": "Ingredients for {n} people",
   "disc.tips": "Tips: {tips}",
   "recipes.originalName": "Original title",
-  "hint.originalName": "The name of the dish in its own language (e.g. 親子丼). Optional.",
+  "hint.originalName": "The original name of the dish, in our alphabet (e.g. Oyakodon). Optional.",
   "recipes.mainStarch": "Main starch",
   "recipes.mainProtein": "Main protein",
   "hint.mainFood": "Used to vary the menus. “Automatic” reads it in the ingredients; correct it when wrong.",
@@ -646,5 +644,9 @@
   "wk.instruction": "Instruction (optional)",
   "wk.instructionPlaceholder": "E.g. lighter, with the leeks of the fridge…",
   "wk.redoHelp": "Only this meal changes. The current dish is replaced if the engine finds another one.",
-  "wk.redoGo": "Propose"
+  "wk.redoGo": "Propose",
+  "disc.result.ready": "In stock",
+  "disc.result.used": "In the recipes",
+  "disc.result.rejected": "Rejected",
+  "disc.result.discarded": "Left out"
 }

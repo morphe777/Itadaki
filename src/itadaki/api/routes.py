@@ -461,6 +461,12 @@ def list_discoveries(request: Request, db: Session = DB) -> dict[str, Any]:
     """The stock of discoveries, newest first, with the last run."""
     rows = db.scalars(select(Discovery).where(Discovery.status == "ready").order_by(Discovery.id.desc())).all()
     cfg = services.get_config(db)
+    run = _discovery_run(db.scalar(select(DiscoveryRun).order_by(DiscoveryRun.id.desc()).limit(1)))
+    if run is not None:  # R-DISC-07: where each dish found is now (in stock, in the recipes, rejected)
+        titles = [e["title"] for e in run["log"]]
+        found = select(Discovery.name, Discovery.status).where(Discovery.name.in_(titles)).order_by(Discovery.id)
+        now = {name: status for name, status in db.execute(found)}
+        run["log"] = [{**e, "result": now.get(e["title"], e["result"])} for e in run["log"]]
     return {
         "items": [services.discovery_dict(d) for d in rows],
         "target": cfg.discovery_stock,
@@ -468,7 +474,7 @@ def list_discoveries(request: Request, db: Session = DB) -> dict[str, Any]:
         "hour": cfg.discovery_hour,
         "per_day": cfg.discovery_per_day,
         "missing": _discovery_ready(request, db),
-        "run": _discovery_run(db.scalar(select(DiscoveryRun).order_by(DiscoveryRun.id.desc()).limit(1))),
+        "run": run,
     }
 
 

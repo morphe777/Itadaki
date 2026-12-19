@@ -263,8 +263,11 @@ function RunCard({ state: s, onError }: { state: DiscoveryState; onError: (e: Er
               <li key={l.title} className="flex flex-col gap-1 py-2">
                 <span className="flex items-center gap-2">
                   <span className="font-medium">{l.title}</span>
-                  <Badge tone={l.result === 'ready' ? 'success' : 'neutral'} className="ml-auto">
-                    {t(l.result === 'ready' ? 'disc.kept' : 'disc.discarded')}
+                  <Badge
+                    tone={l.result === 'ready' || l.result === 'used' ? 'success' : 'neutral'}
+                    className="ml-auto"
+                  >
+                    {t(`disc.result.${l.result}`)}
                   </Badge>
                 </span>
                 {l.reason && <span className="text-xs text-muted">{l.reason}</span>}

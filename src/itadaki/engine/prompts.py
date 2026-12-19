@@ -75,8 +75,8 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "- Jamais un plat de la liste known, même sous un autre nom. Jamais un plat à base d'un ingrédient exclu "
         "(excluded) ni qui demande un équipement absent (equipment, liste vide = non renseignée).\n"
         "- Plats variés entre eux, simples à faire avec des ingrédients trouvables en France.\n"
-        "- name : le nom en français, clair pour quelqu'un qui ne connaît pas ce plat. original_name : le nom dans "
-        "sa langue, avec sa lecture, « 親子丼 (Oyakodon) ». country : code ISO à 2 lettres."
+        "- name : le nom en français, clair pour quelqu'un qui ne connaît pas ce plat. original_name : son nom "
+        "d'origine écrit dans notre alphabet, « Oyakodon » et jamais « 親子丼 ». country : code ISO à 2 lettres."
     ),
     "discovery_filter": (
         "titles : des idées de plats. known : les plats déjà connus de la famille. Donne dans duplicates les titres "
@@ -92,7 +92,7 @@ DEFAULT_PROMPTS: dict[str, str] = {
     "discovery_write": (
         "Tu reçois la page web d'une recette (page) pour le plat dish. Écris cette recette au format de l'app, en "
         "français, depuis cette seule page.\n"
-        "- name : le nom français de dish. original_name : le nom dans la langue du plat, avec sa lecture.\n"
+        "- name : le nom français de dish. original_name : son nom d'origine dans notre alphabet (« Oyakodon »).\n"
         "- base_servings : le nombre de personnes de la page.\n"
         "- Ingrédients : name = ce qu'on achète (« Carotte »), detail = la découpe (« en julienne »), quantité et "
         "unité (g, kg, ml, cl, l, pièce, c. à s., c. à c.), converties depuis les unités américaines ou japonaises. "

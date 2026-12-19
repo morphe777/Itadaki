@@ -95,7 +95,8 @@ def _find_recipe(data: Any) -> dict[str, Any] | None:
     return None
 
 
-def _image_of(recipe: dict[str, Any] | None) -> str:
+def recipe_image(recipe: dict[str, Any] | None) -> str:
+    """The picture the page gives for the recipe itself, as written there."""
     image = recipe.get("image") if recipe else None
     if isinstance(image, list):
         image = image[0] if image else None
@@ -116,7 +117,7 @@ def read(url: str, html: str) -> Page:
             continue  # a broken JSON-LD block of the page: the next block or the text is used
         if recipe:
             break
-    image = _image_of(recipe) or reader.og_image
+    image = recipe_image(recipe) or reader.og_image
     text = re.sub(r"\s+", " ", " ".join(reader.text))[:MAX_TEXT]
     return Page(url, " ".join(reader.title.split()), recipe, text, urljoin(url, image) if image else "")
 

@@ -11,11 +11,14 @@
   after the installation.
 - R-DISC-05: what the stock lacks guides the titles: countries, vegetables of the coming weeks, starches, proteins,
   quick dishes.
+- R-DISC-06: the original title is written in our alphabet (« Oyakodon », not « 親子丼 »).
+- R-DISC-07: the details of a search say where each dish is now: in stock, in the recipes, rejected, left out.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -39,6 +42,20 @@ def title_key(name: str) -> frozenset[str]:
     """R-DISC-02: the words that make a title, folded and singular, without small words."""
     words = re.split(r"[^\w]+", ingredients.fold(name))
     return frozenset(ingredients.key(w) for w in words if w and w not in _SMALL_WORDS)
+
+
+def _latin(text: str) -> bool:
+    letters = [c for c in text if c.isalpha()]
+    return bool(letters) and all("LATIN" in unicodedata.name(c, "") for c in letters)
+
+
+def latin_title(title: str) -> str:
+    """R-DISC-06: the part of a title in our alphabet, « 親子丼 (Oyakodon) » → « Oyakodon »; empty when none."""
+    title = title.strip()
+    if _latin(title):
+        return title
+    parts = (p.strip() for p in re.split(r"[()（）/·]", title))
+    return next((p for p in parts if _latin(p)), "")
 
 
 def _title_keys(name: str, original: str) -> set[frozenset[str]]:

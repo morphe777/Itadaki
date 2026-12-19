@@ -534,14 +534,12 @@
   "disc.step.check": "Contrôle de la recette",
   "disc.step.photo": "Photo",
   "disc.failed": "La dernière recherche a échoué : {error}",
-  "disc.last": "Dernière recherche : {n} ajoutées sur {total} demandées.",
+  "disc.last": "Dernière recherche : {n} trouvées sur {total} demandées.",
   "disc.log": "Détail de la recherche",
-  "disc.kept": "Ajoutée",
-  "disc.discarded": "Écartée",
   "disc.ingredients": "Ingrédients pour {n} personnes",
   "disc.tips": "Conseils : {tips}",
   "recipes.originalName": "Titre original",
-  "hint.originalName": "Le nom du plat dans sa langue (ex. : 親子丼). Facultatif.",
+  "hint.originalName": "Le nom d'origine du plat, dans notre alphabet (ex. : Oyakodon). Facultatif.",
   "recipes.mainStarch": "Féculent principal",
   "recipes.mainProtein": "Protéine principale",
   "hint.mainFood": "Sert à varier les menus. « Automatique » le lit dans les ingrédients ; à corriger si c'est faux.",
@@ -646,5 +644,9 @@
   "wk.instruction": "Consigne (facultatif)",
   "wk.instructionPlaceholder": "Ex. : plus léger, avec les poireaux du frigo…",
   "wk.redoHelp": "Seul ce repas change. Le plat actuel est remplacé si le moteur en trouve un autre.",
-  "wk.redoGo": "Proposer"
+  "wk.redoGo": "Proposer",
+  "disc.result.ready": "En stock",
+  "disc.result.used": "Dans les recettes",
+  "disc.result.rejected": "Rejetée",
+  "disc.result.discarded": "Écartée"
 }

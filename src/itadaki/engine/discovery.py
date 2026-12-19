@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -38,7 +39,7 @@ STATE_KEY = "discovery_state"
 RETRY = timedelta(hours=1)  # R-DISC-04: after a failed automatic run
 ROUNDS = 3  # batches of titles asked at most in a run
 TRIES = 3  # titles tried at most, per recipe wanted
-MAX_PHOTOS = 4  # pictures tried when the page has none
+MAX_PHOTOS = 12  # pictures tried, as many as the manual search shows
 
 Sessions = Callable[[], Any]
 
@@ -184,6 +185,7 @@ class _Run:
         for title in asked.titles:
             if title.name.strip() and not known.has(title.name, title.original_name):
                 known.add(title.name, title.original_name)
+                title.original_name = rules.latin_title(title.original_name)  # R-DISC-06
                 fresh.append(title)
         if fresh:
             same = self.llm.structured(
@@ -234,7 +236,7 @@ class _Run:
             schema=DiscoveryRecipeOut,
         )
         out.name = title.name
-        out.original_name = title.original_name or out.original_name
+        out.original_name = title.original_name or rules.latin_title(out.original_name)
         out.country = (title.country or out.country).strip().upper()[:2]
         self.step("check", title.name)
         items = [(i.name, i.quantity, i.unit) for i in out.ingredients]
@@ -256,26 +258,26 @@ class _Run:
         return out
 
     def photo(self, title: TitleOut, page: webpage.Page) -> str:
-        """R-DISC-01: the picture of the page, else one found for the dish. File name in the photos folder."""
+        """R-DISC-01: a picture of the dish found like the manual search does (R-PHOTO-03: same providers, same words),
+        else the one the page gives for the recipe. Never the header picture of a site: it often shows something else.
+        File name in the photos folder."""
         self.step("photo", title.name)
-        urls = [page.image] if page.image else []
-        searched = False
-        while True:
-            for url in urls:
-                try:
-                    data, media = self.web.picture(url)
-                    if media in photos.EXTENSIONS and len(data) <= photos.MAX_UPLOAD:
-                        return photos.save(self.data_dir, 0, data)
-                except Exception as exc:  # this picture cannot be read: the next one
-                    log.info("discovery_photo_failed", extra={"url": url, "error": str(exc)})
-            if searched:
-                raise NoPage("photo introuvable")
-            searched = True
+        word = "recipe" if self.cfg.language == "en" else "recette"
+        try:
+            urls = self.web.images(f"{title.name.strip()} {word}")[:MAX_PHOTOS]
+        except Exception as exc:
+            log.warning("discovery_image_search_failed", extra={"error": str(exc)})
+            urls = []
+        if own := webpage.recipe_image(page.recipe):
+            urls.append(urljoin(page.url, own))
+        for url in urls:
             try:
-                urls = self.web.images(f"{title.original_name or title.name} recette")[:MAX_PHOTOS]
-            except Exception as exc:
-                log.warning("discovery_image_search_failed", extra={"error": str(exc)})
-                urls = []
+                data, media = self.web.picture(url)
+                if media in photos.EXTENSIONS and len(data) <= photos.MAX_UPLOAD:
+                    return photos.save(self.data_dir, 0, data)
+            except Exception as exc:  # this picture cannot be read: the next one
+                log.info("discovery_photo_failed", extra={"url": url, "error": str(exc)})
+        raise NoPage("photo introuvable")
 
     def dish(self, title: TitleOut) -> _Found:
         reason = "aucune page de recette trouvée"

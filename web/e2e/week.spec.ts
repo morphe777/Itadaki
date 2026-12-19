@@ -533,7 +533,7 @@ test('R-DISC-01: search for new recipes now, read one, add it to the recipes, re
   const cards = page.getByTestId('discovery');
   await expect(cards).toHaveCount(before + 2);
   await expect(page.getByTestId('discovery-stock')).toHaveText(`Stock : ${before + 2} / 40`);
-  await expect(page.getByText('Dernière recherche : 2 ajoutées sur 2 demandées.')).toBeVisible();
+  await expect(page.getByText('Dernière recherche : 2 trouvées sur 2 demandées.')).toBeVisible();
 
   // The card opens the whole recipe; added, it is in the recipes with its photo and its original title.
   const name = (await cards.first().locator('.font-semibold').first().textContent()) ?? '';
@@ -549,8 +549,14 @@ test('R-DISC-01: search for new recipes now, read one, add it to the recipes, re
     .getByRole('button', { name: 'Rejeter' })
     .click();
   await expect(cards).toHaveCount(before);
+  // R-DISC-07: the details say where each dish went.
+  await page.getByRole('button', { name: 'Détail de la recherche' }).click();
+  const details = page.getByRole('dialog', { name: 'Détail de la recherche' });
+  await expect(details.getByRole('listitem').filter({ hasText: name })).toContainText('Dans les recettes');
+  await expect(details.getByRole('listitem').filter({ hasText: other })).toContainText('Rejetée');
+  await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Recettes' }).click();
   const row = page.getByRole('row').filter({ hasText: name });
-  await expect(row).toContainText('テスト丼');
+  await expect(row).toContainText('Tesuto-don');
   await expect(row.locator('img')).toBeVisible();
 });
