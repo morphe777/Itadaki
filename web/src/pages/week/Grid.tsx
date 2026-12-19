@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Trash2,
   Users,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -45,6 +46,8 @@ export interface GridProps {
   onOther: (p: Proposal) => void;
   onReject: (p: Proposal) => void;
   hasOther: (slot: Slot) => boolean;
+  /** R-PLATE-01 */
+  onEditPlate: (p: Proposal) => void;
   renderChooser: (slot: Slot, close: () => void) => ReactNode;
 }
 
@@ -102,6 +105,7 @@ function SlotCell({
   onOther,
   onReject,
   hasOther,
+  onEditPlate,
   renderChooser,
 }: GridProps & { slot: Slot }) {
   const t = useT();
@@ -197,6 +201,7 @@ function SlotCell({
                 hasDish={!!placed}
                 onPatch={(data) => onPatch(slot, data)}
                 onEdit={setEditing}
+                onEditPlate={placed?.kind === 'plate' ? () => onEditPlate(placed) : undefined}
               />
             </span>
           </PopoverAnchor>
@@ -381,9 +386,12 @@ function SlotMenu({
   hasDish,
   onPatch,
   onEdit,
+  onEditPlate,
 }: {
   slot: Slot;
   hasDish: boolean;
+  /** Only for a composed plate. */
+  onEditPlate?: () => void;
   onPatch: (data: SlotPatch) => void;
   onEdit: (what: 'guests' | 'note') => void;
 }) {
@@ -416,6 +424,12 @@ function SlotMenu({
               <DropdownMenuItem onSelect={() => onEdit('note')}>
                 <NotebookPen />
                 {slot.off_track ? t('wk.offTrack').replace('…', '') : t('wk.offTrack')}
+              </DropdownMenuItem>
+            )}
+            {onEditPlate && (
+              <DropdownMenuItem onSelect={onEditPlate}>
+                <UtensilsCrossed />
+                {t('plate.edit')}
               </DropdownMenuItem>
             )}
             {(hasDish || slot.off_track) && (

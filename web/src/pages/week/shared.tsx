@@ -99,6 +99,13 @@ export function useWeekActions(week: Week, start: string) {
   const addRecipe = useWeekMutation(start, ({ recipeId }: { recipeId: number; slotId?: number }) =>
     api.post<Week>(`${base}/proposals`, { recipe_id: recipeId }),
   );
+  // R-PLATE-01: the components of a plate, changed where it is placed.
+  const changePlate = useWeekMutation(start, ({ id, ids }: { id: number; ids: number[] }) =>
+    api.put<Week>(`${base}/proposals/${id}/components`, { component_ids: ids }),
+  );
+  const addPlate = useWeekMutation(start, (ids: number[]) =>
+    api.post<Week>(`${base}/proposals`, { component_ids: ids }),
+  );
   const run = useMutation({
     mutationFn: () => api.post(`${base}/engine`, {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['week', start] }),
@@ -119,6 +126,8 @@ export function useWeekActions(week: Week, start: string) {
     loadTypical,
     patchWeek,
     addRecipe,
+    addPlate,
+    changePlate,
     run,
     cancel,
   };

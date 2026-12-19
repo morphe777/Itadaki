@@ -100,6 +100,10 @@ export interface Component {
   preparation: string;
   tags: string[];
   equipment: string[];
+  /** R-TIME-02: preparation + cooking, null when unknown. */
+  minutes: number | null;
+  /** R-SEASON-01: frozen, canned…: no season. */
+  year_round: boolean;
   ingredients: ComponentIngredient[];
 }
 

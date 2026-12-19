@@ -456,3 +456,34 @@ test('deletion: asked in the app dialog above the recipe, Cancel and Escape keep
   await expect(recipe).toBeHidden();
   await expect(page.getByRole('button', { name: 'Recette à supprimer' })).toHaveCount(0);
 });
+
+test('R-PLATE-01: starter components, a plate composed on a free meal, then changed', async ({ page }) => {
+  await login(page);
+  await page.goto('/recettes?tab=components');
+  await page.getByRole('button', { name: 'Ajouter les composants de départ' }).click();
+  await expect(page.getByText(/composants ajoutés/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Haricots verts' })).toBeVisible();
+
+  // A week nobody else uses in these tests.
+  await page.goto('/?start=2027-06-01');
+  const free = page.getByRole('button', { name: 'Choisir ou glisser un plat' }).first();
+  await free.click();
+  await page.getByRole('button', { name: 'Composer une assiette' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Composer une assiette' });
+  await dialog.getByLabel('Protéine').selectOption({ label: 'Nuggets de poulet' });
+  await dialog.getByLabel('Féculent').selectOption({ label: 'Riz' });
+  await dialog.getByLabel('Légume').selectOption({ label: 'Haricots verts' });
+  await expect(dialog.getByText('Temps : 15 min')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Placer sur le repas' }).click();
+  const placed = page.getByTestId('placed').filter({ hasText: 'Nuggets de poulet + Riz + Haricots verts' });
+  await expect(placed).toBeVisible();
+
+  const cell = page.locator('[data-drop]').filter({ has: placed });
+  await cell.hover();
+  await cell.getByTestId('slot-menu').click();
+  await page.getByRole('menuitem', { name: "Modifier l'assiette" }).click();
+  const edit = page.getByRole('dialog', { name: "Modifier l'assiette" });
+  await edit.getByLabel('Féculent').selectOption({ label: 'Purée' });
+  await edit.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.getByTestId('placed')).toContainText('Nuggets de poulet + Purée + Haricots verts');
+});

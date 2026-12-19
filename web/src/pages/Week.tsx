@@ -14,7 +14,16 @@ import {
 } from '@dnd-kit/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { CalendarRange, ChevronLeft, ChevronRight, Loader2, Plus, Printer, Sparkles } from 'lucide-react';
+import {
+  CalendarRange,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Plus,
+  Printer,
+  Sparkles,
+  UtensilsCrossed,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/card';
@@ -28,6 +37,7 @@ import { type AppConfig, api, type Proposal, type Recipe, type Slot, type Week }
 import { addDays, cn, parseIsoDate } from '@/lib/utils';
 import { ProposalsSection } from './week/Carousel';
 import { DragPreview, WeekGrid } from './week/Grid';
+import { PlateDialog } from './week/Plate';
 import { Discoveries, EngineCard, EngineSays, FailedCard, ReadyCard, WorldTour } from './week/Side';
 import { dayMeal, mealLabel, shortDate, useWeekActions } from './week/shared';
 import { rowProposal } from './week/stats';
@@ -85,6 +95,19 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
   const confirm = useConfirm();
   const a = useWeekActions(w, start);
   const [dragged, setDragged] = useState<Proposal | null>(null);
+  // R-PLATE-01: the plate being composed for a free meal, or changed where it is placed.
+  const [plate, setPlate] = useState<{ slot: Slot } | { proposal: Proposal } | null>(null);
+  const savePlate = async (ids: number[]) => {
+    if (!plate) return;
+    if ('proposal' in plate) {
+      await a.changePlate.mutateAsync({ id: plate.proposal.id, ids });
+    } else {
+      const wk = await a.addPlate.mutateAsync(ids);
+      const added = [...wk.proposals].sort((x, y) => y.id - x.id)[0];
+      if (added) await a.patchSlot.mutateAsync({ id: plate.slot.id, data: { proposal_id: added.id } });
+    }
+    setPlate(null);
+  };
   const [failedSeen, setFailedSeen] = useState<number | null>(null);
 
   const byId = new Map(w.proposals.map((p) => [p.id, p]));
@@ -270,6 +293,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
             onOther={(p) => a.other.mutate(p)}
             onReject={(p) => a.setStatus.mutate({ id: p.id, status: 'rejected' })}
             hasOther={hasOther}
+            onEditPlate={(proposal) => setPlate({ proposal })}
             renderChooser={(slot, close) => (
               <Chooser
                 week={w}
@@ -279,6 +303,10 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
                   const wk = await a.addRecipe.mutateAsync({ recipeId: recipe.id });
                   const added = [...wk.proposals].sort((x, y) => y.id - x.id)[0];
                   if (added) a.patchSlot.mutate({ id: slot.id, data: { proposal_id: added.id } });
+                }}
+                onPlate={() => {
+                  close();
+                  setPlate({ slot });
                 }}
                 onOffTrack={(off_track) => {
                   close();
@@ -306,6 +334,14 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
       </div>
       <DragOverlay dropAnimation={null}>{dragged ? <DragPreview proposal={dragged} /> : null}</DragOverlay>
       <PrintMenu week={w} byId={byId} />
+      {plate && (
+        <PlateDialog
+          current={'proposal' in plate ? plate.proposal.component_ids : []}
+          busy={a.addPlate.isPending || a.changePlate.isPending || a.patchSlot.isPending}
+          onSave={savePlate}
+          onClose={() => setPlate(null)}
+        />
+      )}
     </DndContext>
   );
 }
@@ -315,11 +351,13 @@ function Chooser({
   week,
   slot,
   onChosen,
+  onPlate,
   onOffTrack,
 }: {
   week: Week;
   slot: Slot;
   onChosen: (r: Recipe) => void;
+  onPlate: () => void;
   onOffTrack: (text: string) => void;
 }) {
   const t = useT();
@@ -330,6 +368,10 @@ function Chooser({
         existing={new Set(week.proposals.filter((p) => p.status !== 'rejected').map((p) => p.recipe_id))}
         onChoose={onChosen}
       />
+      <Button onClick={onPlate}>
+        <UtensilsCrossed />
+        {t('plate.compose')}
+      </Button>
       <div className="flex items-center gap-2 text-2xs text-subtle uppercase">
         <span className="h-px flex-1 bg-border" />
         {t('wk.or')}

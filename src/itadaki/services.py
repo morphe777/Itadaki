@@ -7,10 +7,10 @@ from typing import Any
 
 from fastapi import HTTPException
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
-from itadaki import photos
-from itadaki.domain import country, equipment, ideas, ingredients, kitchen, rating, shopping, timing, versions
+from itadaki import photos, starter
+from itadaki.domain import country, equipment, ideas, ingredients, kitchen, plate, rating, shopping, timing, versions
 from itadaki.domain.config import AppConfig, Secrets, secret_hint, slot_key
 from itadaki.domain.week import (
     SlotState,
@@ -39,7 +39,7 @@ from itadaki.models import (
 )
 
 CONFIG_KEY = "app_config"
-COMPONENT_CATEGORIES = ("protein", "starch", "vegetable", "sauce")
+COMPONENT_CATEGORIES = plate.CATEGORIES
 RECIPE_STATUSES = ("validated", "to_test", "failed")
 
 
@@ -255,6 +255,8 @@ def component_dict(c: Component) -> dict[str, Any]:
         "preparation": c.preparation,
         "tags": c.tags,
         "equipment": c.equipment,
+        "minutes": c.minutes,
+        "year_round": c.year_round,
         "ingredients": [
             {"name": i.name, "quantity_per_person": i.quantity_per_person, "unit": i.unit, "detail": i.detail}
             for i in c.ingredients
@@ -264,11 +266,13 @@ def component_dict(c: Component) -> dict[str, Any]:
 
 def apply_component(c: Component, data: dict[str, Any], catalog: list[str]) -> Component:
     """catalog: the equipment list of Administration (R-EQUIP-01)."""
-    for key in ("name", "category", "preparation", "tags"):
+    for key in ("name", "category", "preparation", "tags", "year_round"):
         if key in data and data[key] is not None:
             setattr(c, key, data[key])
     wanted_equipment = data["equipment"] if data.get("equipment") is not None else (c.equipment or [])
     c.equipment, c.tags = equipment.split_tags(wanted_equipment, c.tags or [], catalog)  # R-EQUIP-01/03
+    if "minutes" in data:  # R-TIME-02: None clears (unknown)
+        c.minutes = data["minutes"]
     if c.category not in COMPONENT_CATEGORIES:
         raise HTTPException(422, "unknown component category")
     if "ingredients" in data and data["ingredients"] is not None:
@@ -282,6 +286,25 @@ def apply_component(c: Component, data: dict[str, Any], catalog: list[str]) -> C
             for n, i in enumerate(data["ingredients"])
         ]
     return c
+
+
+def add_starter_components(db: Session, cfg: AppConfig) -> int:
+    """R-PLATE-02: add the starter components whose name is not in the base yet. Returns how many were added."""
+    names = {shopping.normalize_name(n) for n in db.scalars(select(Component.name))}
+    added = [c for c in starter.STARTER if shopping.normalize_name(c["name"]) not in names]
+    db.add_all(apply_component(Component(), c, cfg.equipment) for c in added)
+    db.flush()
+    return len(added)
+
+
+def plate_components(db: Session, ids: list[int]) -> list[Component]:
+    """R-PLATE-01: the components of a plate composed by hand, checked."""
+    comps = [c for c in (db.get(Component, i) for i in ids) if c is not None]
+    if not ids or len(comps) != len(ids):
+        raise not_found("component")
+    if not plate.valid_by_hand([c.category for c in comps]):
+        raise HTTPException(422, "a plate takes at most one component per category")
+    return comps
 
 
 # ---------------------------------------------------------------- weeks
@@ -334,7 +357,11 @@ def proposal_country(p: Proposal) -> str:
 
 
 def proposal_minutes(p: Proposal) -> int | None:
-    """R-TIME-01: time of the dish (recipe or discovery draft); unknown for a composed plate."""
+    """R-TIME-01: time of the dish (recipe or discovery draft); R-TIME-02 for a composed plate."""
+    if p.kind == "plate":
+        db = object_session(p)
+        comps = [db.get(Component, i) for i in p.component_ids] if db is not None else []
+        return plate.minutes([c.minutes for c in comps if c is not None])
     if p.recipe:
         return timing.total_minutes(p.recipe.prep_minutes, p.recipe.cook_minutes)
     draft = p.draft if p.kind == "recipe" and isinstance(p.draft, dict) else {}
@@ -653,12 +680,20 @@ def add_manual_proposal(db: Session, week: Week, recipe_id: int | None, componen
             raise not_found("recipe")
         p = Proposal(kind="recipe", recipe_id=recipe_id, source="manual", status="kept")
     else:
-        if not component_ids or any(db.get(Component, i) is None for i in component_ids):
-            raise not_found("component")
+        plate_components(db, component_ids)
         p = Proposal(kind="plate", component_ids=component_ids, source="manual", status="kept")
     week.proposals.append(p)
     db.flush()
     return p
+
+
+def change_plate(db: Session, week: Week, proposal_id: int, component_ids: list[int]) -> None:
+    """R-PLATE-01: change the components of a plate; it stays where it is placed."""
+    p = next((x for x in week.proposals if x.id == proposal_id), None)
+    if p is None or p.kind != "plate":
+        raise not_found("plate")
+    plate_components(db, component_ids)
+    p.component_ids = component_ids
 
 
 def store_menu(db: Session, week: Week, menu: MenuOut, remarks: list[str], replace_id: int | None) -> None:

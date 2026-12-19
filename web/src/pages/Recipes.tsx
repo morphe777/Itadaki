@@ -9,6 +9,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Sprout,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -22,8 +23,9 @@ import { Badge, EmptyState } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Dialog } from '@/components/ui/dialog';
 import { PageTitle } from '@/components/ui/heading';
-import { Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
+import { Checkbox, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
+import { useToast } from '@/components/ui/toast';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Component, type Idea, type Recipe } from '@/lib/api';
 import { useConfig } from '@/lib/hooks';
@@ -639,11 +641,26 @@ function ComponentList({ openId }: { openId?: number }) {
   const comps = useQuery({ queryKey: ['components'], queryFn: () => api.get<Component[]>('/components') });
   const [editing, setEditing] = useState<Component | 'new' | null>(null);
   useOpenFromSearch(openId, loadComponent, setEditing);
+  const lang = useLang();
+  const toast = useToast();
+  // R-PLATE-02: everyday basics, only the missing ones.
+  const starter = useMutation({
+    mutationFn: () => api.post<{ added: number }>('/components/starter'),
+    onSuccess: ({ added }) => {
+      toast(added ? t('components.starterAdded', { n: added }) : t('components.starterNone'));
+      qc.invalidateQueries({ queryKey: ['components'] });
+    },
+    onError: (e: Error) => toast(errorText(lang, e), { tone: 'error' }),
+  });
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex">
-        <p className="text-sm text-muted">{t('components.help')}</p>
-        <Button variant="primary" className="ml-auto" onClick={() => setEditing('new')}>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="mr-auto text-sm text-muted">{t('components.help')}</p>
+        <Button disabled={starter.isPending} onClick={() => starter.mutate()}>
+          <Sprout />
+          {t('components.starter')}
+        </Button>
+        <Button variant="primary" onClick={() => setEditing('new')}>
           <Plus />
           {t('components.new')}
         </Button>
@@ -674,6 +691,13 @@ function ComponentList({ openId }: { openId?: number }) {
               </button>
             ),
           },
+          {
+            key: 'minutes',
+            label: t('components.minutes'),
+            value: (r) => r.minutes,
+            className: 'w-32',
+            render: (r) => r.minutes ?? '',
+          },
           { key: 'tags', label: t('recipes.tags'), value: (r) => r.tags.join(', ') },
           { key: 'equipment', label: t('recipes.equipment'), value: (r) => r.equipment.join(', ') },
         ]}
@@ -699,6 +723,8 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
   const [preparation, setPreparation] = useState(component?.preparation ?? '');
   const [tags, setTags] = useState(component?.tags.join(', ') ?? '');
   const [equipment, setEquipment] = useState(component?.equipment ?? []);
+  const [minutes, setMinutes] = useState(minutesText(component?.minutes));
+  const [yearRound, setYearRound] = useState(component?.year_round ?? false);
   const catalog = useConfig().data?.equipment ?? [];
   const [ingredients, setIngredients] = useState(
     (component?.ingredients ?? []).map((i) => ({ ...i, q: formatQty(i.quantity_per_person) })),
@@ -712,6 +738,8 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
         preparation,
         tags: splitList(tags),
         equipment,
+        minutes: minutesValue(minutes),
+        year_round: yearRound,
         ingredients: ingredients
           .filter((i) => i.name.trim())
           .map((i) => ({
@@ -763,6 +791,22 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
           <Field label={t('recipes.tagsHelp')}>
             <Input value={tags} onChange={(e) => setTags(e.target.value)} />
           </Field>
+          <Field label={t('components.minutes')} hint={t('hint.minutes')}>
+            <Input
+              type="number"
+              min={0}
+              max={1440}
+              value={minutes}
+              onChange={(e) => setMinutes(e.target.value)}
+            />
+          </Field>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <Checkbox
+              checked={yearRound}
+              onChange={(e) => setYearRound(e.target.checked)}
+            />
+            {t('components.yearRound')}
+          </label>
           <GroupField label={t('recipes.equipment')} className="sm:col-span-2">
             <EquipmentPicker catalog={catalog} value={equipment} onChange={setEquipment} />
           </GroupField>

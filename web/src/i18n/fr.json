@@ -504,5 +504,16 @@
   "error.notifications refused": "Notifications refusées : les autoriser dans les réglages de l'appareil.",
   "error.push endpoint must be an https address": "Adresse de notification invalide.",
   "shopping.regenerateTitle": "Régénérer la liste de courses ?",
-  "week.confirmTypicalTitle": "Recharger la semaine type ?"
+  "week.confirmTypicalTitle": "Recharger la semaine type ?",
+  "components.minutes": "Temps (min)",
+  "components.yearRound": "Toute l'année (surgelé, conserve)",
+  "components.starter": "Ajouter les composants de départ",
+  "components.starterAdded": "{n} composants ajoutés : quantités par personne à vérifier",
+  "components.starterNone": "Les composants de départ sont déjà tous là",
+  "plate.compose": "Composer une assiette",
+  "plate.edit": "Modifier l'assiette",
+  "plate.help": "Un élément par ligne, au plus. Les quantités suivent le nombre de convives.",
+  "plate.none": "Aucun composant : à créer dans Recettes, onglet Composants.",
+  "plate.place": "Placer sur le repas",
+  "plate.minutes": "Temps : {n} min"
 }

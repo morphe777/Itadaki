@@ -436,6 +436,8 @@ class ComponentIn(BaseModel):
     tags: list[str] = []
     equipment: list[str] = []
     ingredients: list[ComponentIngredientIn] = []
+    minutes: int | None = Field(default=None, ge=0, le=1440)  # R-TIME-02: None = unknown
+    year_round: bool = False  # R-SEASON-01: frozen, canned…
 
 
 @router.get("/components")
@@ -450,6 +452,12 @@ def create_component(body: ComponentIn, db: Session = DB) -> dict[str, Any]:
     db.add(c)
     db.flush()
     return services.component_dict(c)
+
+
+@router.post("/components/starter")
+def add_starter_components(db: Session = DB) -> dict[str, int]:
+    """R-PLATE-02: add the missing starter components (everyday basics, quantities to adjust)."""
+    return {"added": services.add_starter_components(db, services.get_config(db))}
 
 
 @router.put("/components/{component_id}")
@@ -698,6 +706,19 @@ class ProposalIn(BaseModel):
 def add_proposal(week_id: int, body: ProposalIn, db: Session = DB) -> dict[str, Any]:
     week = services.load_week(db, week_id)
     services.add_manual_proposal(db, week, body.recipe_id, body.component_ids)
+    return services.week_dict(db, week)
+
+
+class PlateIn(BaseModel):
+    component_ids: list[int]
+
+
+@router.put("/weeks/{week_id}/proposals/{proposal_id}/components")
+def change_plate(week_id: int, proposal_id: int, body: PlateIn, db: Session = DB) -> dict[str, Any]:
+    """R-PLATE-01: change the components of a composed plate."""
+    week = services.load_week(db, week_id)
+    services.change_plate(db, week, proposal_id, body.component_ids)
+    db.flush()
     return services.week_dict(db, week)
 
 

@@ -504,5 +504,16 @@
   "error.notifications refused": "Notifications refused: allow them in the device settings.",
   "error.push endpoint must be an https address": "Invalid notification address.",
   "shopping.regenerateTitle": "Regenerate the shopping list?",
-  "week.confirmTypicalTitle": "Reload the typical week?"
+  "week.confirmTypicalTitle": "Reload the typical week?",
+  "components.minutes": "Time (min)",
+  "components.yearRound": "All year round (frozen, canned)",
+  "components.starter": "Add the starter components",
+  "components.starterAdded": "{n} components added: check the quantities per person",
+  "components.starterNone": "The starter components are all there already",
+  "plate.compose": "Compose a plate",
+  "plate.edit": "Edit the plate",
+  "plate.help": "One item per line at most. Quantities follow the number of guests.",
+  "plate.none": "No component yet: create some in Recipes, Components tab.",
+  "plate.place": "Place on the meal",
+  "plate.minutes": "Time: {n} min"
 }

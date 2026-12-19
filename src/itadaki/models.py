@@ -128,6 +128,8 @@ class Component(Base):
     preparation: Mapped[str] = mapped_column(Text, default="")
     tags: Mapped[list[str]] = mapped_column(JSON, default=list)
     equipment: Mapped[list[str]] = mapped_column(JSON, default=list)
+    minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)  # R-TIME-02: preparation + cooking
+    year_round: Mapped[bool] = mapped_column(default=False)  # R-SEASON-01: frozen, canned…: no season
     ingredients: Mapped[list[ComponentIngredient]] = relationship(
         back_populates="component", cascade="all, delete-orphan", order_by="ComponentIngredient.position"
     )

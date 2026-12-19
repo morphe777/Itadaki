@@ -1,0 +1,190 @@
+"""Starter components of the composed plates (R-PLATE-02): everyday French basics, added on request.
+
+Quantities per person are a starting point, to adjust in the Components tab. Minutes: preparation + cooking.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def _c(
+    category: str,
+    name: str,
+    ingredients: list[tuple[str, float | None, str]],
+    minutes: int,
+    preparation: str,
+    *,
+    equipment: str = "",
+    year_round: bool = False,
+) -> dict[str, Any]:
+    return {
+        "category": category,
+        "name": name,
+        "ingredients": [{"name": n, "quantity_per_person": q, "unit": u} for n, q, u in ingredients],
+        "minutes": minutes,
+        "preparation": preparation,
+        "equipment": [equipment] if equipment else [],
+        "year_round": year_round,
+    }
+
+
+STARTER: list[dict[str, Any]] = [
+    _c("protein", "Nuggets de poulet", [("Nuggets de poulet", 5, "pièce")], 15, "Cuire au four 15 min à 200 °C."),
+    _c("protein", "Steak haché", [("Steak haché", 1, "pièce")], 8, "Cuire à la poêle 3 à 4 min par face."),
+    _c(
+        "protein",
+        "Escalope de poulet",
+        [("Escalope de poulet", 130, "g"), ("Huile d'olive", None, "")],
+        12,
+        "Cuire à la poêle 5 min par face.",
+    ),
+    _c(
+        "protein",
+        "Escalope de dinde",
+        [("Escalope de dinde", 130, "g"), ("Huile d'olive", None, "")],
+        10,
+        "Cuire à la poêle 4 min par face.",
+    ),
+    _c("protein", "Saucisses", [("Saucisse", 1, "pièce")], 15, "Cuire à la poêle 15 min à feu moyen."),
+    _c("protein", "Jambon blanc", [("Jambon blanc", 1, "tranche")], 2, "Servir."),
+    _c("protein", "Poisson pané", [("Poisson pané", 2, "pièce")], 12, "Cuire à la poêle 12 min à feu moyen."),
+    _c("protein", "Pavé de saumon", [("Pavé de saumon", 130, "g")], 15, "Cuire au four 12 min à 200 °C."),
+    _c(
+        "protein",
+        "Dos de cabillaud",
+        [("Dos de cabillaud", 140, "g"), ("Citron", 0.25, "pièce")],
+        15,
+        "Cuire au four 12 min à 200 °C.\nArroser de citron.",
+    ),
+    _c("protein", "Œufs au plat", [("Œuf", 2, "pièce")], 6, "Cuire à la poêle 4 min."),
+    _c(
+        "protein",
+        "Omelette",
+        [("Œuf", 2, "pièce"), ("Beurre", 5, "g")],
+        8,
+        "Battre les œufs.\nCuire à la poêle 4 min.",
+    ),
+    _c("protein", "Falafels", [("Falafels", 5, "pièce")], 12, "Cuire au four 12 min à 200 °C."),
+    _c("starch", "Riz", [("Riz", 70, "g")], 15, "Cuire à l'eau salée 12 min."),
+    _c("starch", "Pâtes", [("Pâtes", 90, "g")], 12, "Cuire à l'eau salée 10 min."),
+    _c("starch", "Semoule", [("Semoule", 70, "g")], 8, "Verser le même volume d'eau bouillante.\nCouvrir 5 min."),
+    _c("starch", "Boulgour", [("Boulgour", 70, "g")], 15, "Cuire à l'eau salée 12 min."),
+    _c("starch", "Quinoa", [("Quinoa", 60, "g")], 18, "Rincer.\nCuire à l'eau salée 15 min."),
+    _c(
+        "starch",
+        "Purée",
+        [("Pomme de terre", 250, "g"), ("Lait", 5, "cl"), ("Beurre", 10, "g")],
+        35,
+        "Cuire les pommes de terre à l'eau 25 min.\nÉcraser avec le lait et le beurre.",
+    ),
+    _c(
+        "starch",
+        "Pommes de terre sautées",
+        [("Pomme de terre", 250, "g"), ("Huile d'olive", None, "")],
+        30,
+        "Couper en dés.\nCuire à la poêle 25 min.",
+    ),
+    _c("starch", "Frites", [("Frites surgelées", 180, "g")], 25, "Cuire au four 20 min à 220 °C."),
+    _c("starch", "Lentilles", [("Lentilles vertes", 70, "g"), ("Carotte", 0.5, "pièce")], 30, "Cuire à l'eau 25 min."),
+    _c(
+        "vegetable",
+        "Haricots verts",
+        [("Haricots verts surgelés", 150, "g")],
+        12,
+        "Cuire à l'eau salée 10 min.",
+        year_round=True,
+    ),
+    _c("vegetable", "Petits pois", [("Petits pois surgelés", 130, "g")], 10, "Cuire à l'eau 8 min.", year_round=True),
+    _c(
+        "vegetable",
+        "Brocolis",
+        [("Brocolis surgelés", 150, "g")],
+        12,
+        "Cuire à la vapeur ou à l'eau 10 min.",
+        year_round=True,
+    ),
+    _c("vegetable", "Épinards", [("Épinards surgelés", 180, "g")], 12, "Cuire à la casserole 10 min.", year_round=True),
+    _c(
+        "vegetable",
+        "Ratatouille",
+        [("Ratatouille surgelée", 180, "g")],
+        15,
+        "Réchauffer à la casserole 12 min.",
+        year_round=True,
+    ),
+    _c("vegetable", "Maïs", [("Maïs en boîte", 80, "g")], 3, "Égoutter.", year_round=True),
+    _c(
+        "vegetable",
+        "Carottes râpées",
+        [("Carotte", 120, "g"), ("Citron", 0.25, "pièce"), ("Huile d'olive", None, "")],
+        10,
+        "Râper les carottes.\nAssaisonner.",
+    ),
+    _c(
+        "vegetable",
+        "Carottes rôties",
+        [("Carotte", 180, "g"), ("Huile d'olive", None, "")],
+        35,
+        "Couper en bâtonnets.\nCuire au four 30 min à 200 °C.",
+    ),
+    _c(
+        "vegetable",
+        "Fondue de poireaux",
+        [("Poireau", 180, "g"), ("Crème", 3, "cl")],
+        25,
+        "Émincer.\nCuire à la poêle 20 min.\nAjouter la crème.",
+    ),
+    _c(
+        "vegetable",
+        "Chou-fleur vapeur",
+        [("Chou-fleur", 180, "g")],
+        20,
+        "Couper en bouquets.\nCuire à la vapeur 15 min.",
+    ),
+    _c(
+        "vegetable",
+        "Courge rôtie",
+        [("Courge", 200, "g"), ("Huile d'olive", None, "")],
+        40,
+        "Couper en cubes.\nCuire au four 30 min à 200 °C.",
+    ),
+    _c(
+        "vegetable",
+        "Courgettes poêlées",
+        [("Courgette", 180, "g"), ("Huile d'olive", None, "")],
+        15,
+        "Couper en rondelles.\nCuire à la poêle 12 min.",
+    ),
+    _c(
+        "vegetable",
+        "Salade de tomates",
+        [("Tomate", 150, "g"), ("Huile d'olive", None, "")],
+        5,
+        "Couper.\nAssaisonner.",
+    ),
+    _c("vegetable", "Salade verte", [("Laitue", 60, "g"), ("Vinaigrette", None, "")], 5, "Laver.\nAssaisonner."),
+    _c("sauce", "Sauce tomate", [("Sauce tomate", 80, "g")], 5, "Réchauffer 5 min."),
+    _c(
+        "sauce",
+        "Sauce au yaourt",
+        [("Yaourt nature", 60, "g"), ("Citron", 0.25, "pièce"), ("Ciboulette", None, "")],
+        5,
+        "Mélanger.",
+    ),
+    _c(
+        "sauce",
+        "Crème citronnée",
+        [("Crème", 5, "cl"), ("Citron", 0.25, "pièce")],
+        5,
+        "Réchauffer la crème 3 min.\nAjouter le citron.",
+    ),
+    _c(
+        "sauce",
+        "Sauce moutarde",
+        [("Crème", 5, "cl"), ("Moutarde", 5, "g")],
+        5,
+        "Réchauffer la crème 3 min.\nAjouter la moutarde.",
+    ),
+    _c("sauce", "Sauce soja", [("Sauce soja", 1.5, "cl")], 1, "Servir à part."),
+]
