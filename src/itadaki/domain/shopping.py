@@ -67,9 +67,11 @@ def scale(quantity: float | None, guests: int, base_servings: int) -> float | No
     return quantity * guests / max(base_servings, 1)
 
 
-def per_person(quantity: float | None, guests: int) -> float | None:
-    """R-SHOP-01: a component quantity is given per person."""
-    return None if quantity is None else quantity * guests
+def per_person(quantity: float | None, guests: int, portion: float = 1) -> float | None:
+    """R-SHOP-01: a component quantity is given per person. portion: the part of it in the plate (R-PLATE-03)."""
+    if quantity is None:
+        return None
+    return quantity * guests if portion == 1 else round(quantity * guests * portion, 2)
 
 
 def _fmt(quantity: float) -> str:

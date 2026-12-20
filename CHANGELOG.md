@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-20
+### Changed
+- The vegetables of a composed plate share one portion, in the shopping list and in kitchen mode: with three vegetables, a third of the portion of each.
+
 ## [0.6.1] - 2026-12-20
 ### Added
 - Week: an « i » button explains how a week works and what each button of a proposal does (what « Reject » changes, how to undo it).

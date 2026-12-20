@@ -948,9 +948,11 @@ def _needs_of_slot(db: Session, week: Week, slot: Slot, cfg: AppConfig) -> tuple
         if p is not None and p.kind == "plate":
             comps = [c for c in (db.get(Component, i) for i in p.component_ids) if c is not None]
             label = " + ".join(c.name for c in comps)
+            categories = [c.category for c in comps]
             return label, [
-                shopping.Need(i.name, shopping.per_person(i.quantity_per_person, guests), i.unit, label)
+                shopping.Need(i.name, shopping.per_person(i.quantity_per_person, guests, portion), i.unit, label)
                 for c in comps
+                for portion in [plate.portion(c.category, categories)]
                 for i in c.ingredients
             ]
         recipe = p.recipe if p is not None else None
@@ -1058,7 +1060,7 @@ def _steps(texts: list[str]) -> list[dict[str, Any]]:
 
 
 def kitchen_dict(recipe: Recipe | None, comps: list[Component], guests: int) -> dict[str, Any]:
-    """R-COOK-01: quantities for the guests (recipe: × guests / servings; component: per person), units kept."""
+    """R-COOK-01: quantities (recipe: × guests / servings; component: R-SHOP-01, R-PLATE-03), units kept."""
     if recipe is not None:
         sections = [
             {
@@ -1077,6 +1079,7 @@ def kitchen_dict(recipe: Recipe | None, comps: list[Component], guests: int) -> 
         ]
         title, photo, base = recipe.name, photos.url_of(recipe.photo), recipe.base_servings
     else:
+        categories = [c.category for c in comps]
         sections = [
             {
                 "title": c.name,
@@ -1084,7 +1087,9 @@ def kitchen_dict(recipe: Recipe | None, comps: list[Component], guests: int) -> 
                     {
                         "name": i.name,
                         "detail": i.detail,
-                        "quantity": shopping.per_person(i.quantity_per_person, guests),
+                        "quantity": shopping.per_person(
+                            i.quantity_per_person, guests, plate.portion(c.category, categories)
+                        ),
                         "unit": i.unit,
                     }
                     for i in c.ingredients

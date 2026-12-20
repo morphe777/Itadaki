@@ -505,7 +505,7 @@
   "components.starterNone": "The starter components are all there already",
   "plate.compose": "Compose a plate",
   "plate.edit": "Edit the plate",
-  "plate.help": "Up to 4 vegetables. The quantities follow the number of guests.",
+  "plate.help": "Up to 4 vegetables, which share one portion. The quantities follow the number of guests.",
   "plate.none": "No component yet: create some in Recipes, Components tab.",
   "plate.place": "Place on the meal",
   "plate.minutes": "Time: {n} min",

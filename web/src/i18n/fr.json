@@ -505,7 +505,7 @@
   "components.starterNone": "Les composants de départ sont déjà tous là",
   "plate.compose": "Composer une assiette",
   "plate.edit": "Modifier l'assiette",
-  "plate.help": "Jusqu'à 4 légumes. Les quantités suivent le nombre de convives.",
+  "plate.help": "Jusqu'à 4 légumes, qui se partagent une portion. Les quantités suivent le nombre de convives.",
   "plate.none": "Aucun composant : à créer dans Recettes, onglet Composants.",
   "plate.place": "Placer sur le repas",
   "plate.minutes": "Temps : {n} min",

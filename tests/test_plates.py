@@ -92,3 +92,26 @@ def test_R_PLATE_01_several_vegetables_by_hand(client):
     assert client.put(change, json={"component_ids": [steak, *veg[:4]]}).status_code == 200
     assert client.put(change, json={"component_ids": [steak, *veg]}).status_code == 422  # five
     assert client.put(change, json={"component_ids": [steak, veg[0], veg[0]]}).status_code == 422  # twice the same
+
+
+def test_R_PLATE_03_vegetables_share_one_portion(client):
+    assert plate.portion("vegetable", ["protein", "vegetable", "vegetable"]) == 0.5
+    assert plate.portion("protein", ["protein", "vegetable", "vegetable"]) == 1
+    assert plate.portion("vegetable", ["vegetable"]) == 1
+    configure(client, people=[{"name": "A"}, {"name": "B"}])
+    ids = [component(client, "Steak", "protein", 10)]
+    ids += [component(client, n, "vegetable", 20) for n in ("Courgettes", "Navets", "Choux", "Pois")]
+    w = open_week(client)
+    w = client.post(f"/api/weeks/{w['id']}/proposals", json={"component_ids": ids}).json()
+    p, slot = w["proposals"][0], w["slots"][0]
+    client.patch(f"/api/weeks/{w['id']}/slots/{slot['id']}", json={"proposal_id": p["id"]})
+
+    def bought():
+        return {i["name"]: i["quantity"] for i in client.post(f"/api/weeks/{w['id']}/shopping").json()["items"]}
+
+    # 100 g a person: one portion of vegetables in all, whatever their number; the meat stays whole
+    assert bought() == {"Steak": 200, "Courgettes": 50, "Navets": 50, "Choux": 50, "Pois": 50}
+    client.put(f"/api/weeks/{w['id']}/proposals/{p['id']}/components", json={"component_ids": ids[:3]})
+    assert bought() == {"Steak": 200, "Courgettes": 100, "Navets": 100}
+    kitchen = client.get(f"/api/weeks/{w['id']}/slots/{slot['id']}/kitchen").json()
+    assert [s["ingredients"][0]["quantity"] for s in kitchen["sections"]] == [200, 100, 100]
