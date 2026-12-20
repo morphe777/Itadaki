@@ -13,6 +13,14 @@
   quick dishes.
 - R-DISC-06: the original title is written in our alphabet (« Oyakodon », not « 親子丼 »).
 - R-DISC-07: the details of a search say where each dish is now: in stock, in the recipes, rejected, left out.
+- R-DISC-08: keywords give a direction: those of Administration are favoured, those of a search by hand are in every
+  combination. They never close the search: the AI completes them.
+- R-DISC-09: an excluded word never enters the stock: Administration's always apply, those of a search are added. Whole
+  words, singular or plural, in the title, the ingredients and the tags; a country by its name (« mexicain »).
+- R-DISC-10: before the titles, the AI prepares combinations of keywords; one already tried is never used again (the
+  last 200), so that the engine does not go round in circles.
+- R-DISC-11: the spelling of a keyword is corrected by the AI when it is added (« airfrayer » → « airfryer »), never its
+  meaning; without an AI the word stays as typed.
 """
 
 from __future__ import annotations
@@ -21,8 +29,10 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Any
 
+from itadaki.domain import country as countries_of
 from itadaki.domain import foods, ingredients, season, shopping
 
 Amount = foods.Amount
@@ -77,6 +87,54 @@ class Known:
 
     def has(self, name: str, original: str = "") -> bool:
         return not self.keys.isdisjoint(_title_keys(name, original))
+
+
+# ---------------------------------------------------------------- keywords (R-DISC-08..10)
+
+COMBO_WORDS = 4  # words in a combination, at most
+COMBO_MEMORY = 200  # combinations remembered
+
+
+_SAME_WORD = 0.6  # under this likeness, a « correction » is another word
+
+
+def corrected(typed: str, proposed: str) -> str:
+    """R-DISC-11: the spelling proposed by the AI, only when it is still the same word; else what was typed."""
+    proposed = " ".join(proposed.split())
+    likeness = SequenceMatcher(None, ingredients.fold(typed), ingredients.fold(proposed), autojunk=False).ratio()
+    return proposed if 0 < len(proposed) <= 60 and likeness >= _SAME_WORD else typed
+
+
+def excluded_by(terms: list[str], texts: list[str], country: str = "") -> str | None:
+    """R-DISC-09: the excluded term found in one of these texts, or naming this country; None when there is none."""
+    keys = [title_key(t) for t in texts]
+    for term in terms:
+        words = title_key(term)
+        if words and (any(words <= k for k in keys) or (country and countries_of.code_of_tag(term) == country)):
+            return term
+    return None
+
+
+def new_combos(
+    proposed: list[list[str]], asked: list[str], excluded: list[str], used: list[list[str]], count: int
+) -> list[list[str]]:
+    """R-DISC-10: the combinations to search: never tried, nothing excluded, with a word asked for when there are some.
+
+    When nothing is left of what the AI proposed, the words asked for are searched as they are: a search by hand always
+    follows them."""
+    seen = {title_key(" ".join(words)) for words in used}
+    wanted = [k for k in map(title_key, asked) if k]
+    out: list[list[str]] = []
+    for combo in proposed:
+        words = [w.strip() for w in combo if w.strip()][:COMBO_WORDS]
+        key = title_key(" ".join(words))
+        if not key or key in seen or excluded_by(excluded, [" ".join(words)]):
+            continue
+        if wanted and not any(w <= key for w in wanted):
+            continue
+        seen.add(key)
+        out.append(words)
+    return out[:count] or [[w] for w in asked][:count]
 
 
 # ---------------------------------------------------------------- pages (R-DISC-03)

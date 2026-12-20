@@ -133,12 +133,17 @@ export interface DiscoveryState {
     id: number;
     status: 'running' | 'done' | 'failed' | 'cancelled';
     trigger: 'auto' | 'manual';
+    started_at: string;
     requested: number;
     added: number;
     tried: number;
     step: string;
     current: string;
+    /** R-DISC-12: the combination of keywords the current dish comes from. */
+    current_words: string[];
     log: { title: string; result: string; reason: string }[];
+    /** R-DISC-10: the combinations of keywords tried, and what they gave. */
+    combos: { words: string[]; tried: number; found: number }[];
     error: string;
   } | null;
 }
@@ -156,7 +161,26 @@ export interface RecipeVersion {
   steps: string[];
   rating: Rating;
   comment: string;
-  changes: { name: string; change: 'added' | 'removed' | 'changed'; main: string; version: string }[];
+  changes: { name: string; change: Exclude<Change, ''>; main: string; version: string }[];
+  step_changes: { number: number; change: Exclude<Change, ''> }[];
+}
+
+export type Change = '' | 'added' | 'removed' | 'changed';
+
+/** R-VERSION-02: a version being typed, against the main recipe: one line per ingredient and per step sent. */
+export interface VersionCompare {
+  base_servings: number;
+  ingredients: { name: string; change: Change; main: string; version: string }[];
+  ingredients_removed: Ingredient[];
+  steps: { change: Change; parts: { text: string; change: Change }[] }[];
+  steps_removed: { position: number; text: string }[];
+}
+
+/** R-EQUIP-05: an appliance absent from the kitchen, and the dishes left out because of it. */
+export interface MissingEquipment {
+  name: string;
+  count: number;
+  dishes: string[];
 }
 
 export interface ComponentIngredient {
@@ -350,6 +374,9 @@ export interface AppConfig {
   discovery_min_rating: number;
   discovery_min_reviews: number;
   discovery_ideas_share: number;
+  /** R-DISC-08, R-DISC-09 */
+  discovery_keywords: string[];
+  discovery_excluded: string[];
 }
 
 export interface Meta {

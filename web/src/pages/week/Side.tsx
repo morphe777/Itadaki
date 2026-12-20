@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Loader2, RotateCcw, ShoppingBasket, X } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { countryName, Flag } from '@/components/Flag';
+import { StepBar } from '@/components/StepBar';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { SectionTitle } from '@/components/ui/heading';
@@ -112,17 +113,7 @@ export function EngineCard({
           </span>
         )}
       </div>
-      <ol className="flex gap-1" aria-hidden="true">
-        {STEPS.map((s, i) => (
-          <li
-            key={s}
-            className={cn(
-              'h-1.5 flex-1 rounded-full',
-              i < index ? 'bg-[#e9772e]' : i === index ? 'bg-[#ffb37a]' : 'bg-white/15',
-            )}
-          />
-        ))}
-      </ol>
+      <StepBar index={index} steps={STEPS.map((key) => ({ key, label: t(`engine.short.${key}`) }))} />
       <div className="flex flex-col gap-0.5">
         <span className="text-sm font-semibold">{t(`engine.step.${run.step || 'prepare'}`)}</span>
         <span className="text-xs opacity-80 tabular">

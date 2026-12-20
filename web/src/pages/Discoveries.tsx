@@ -1,26 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import {
-  AlertTriangle,
-  BookPlus,
-  Clock,
-  Compass,
-  ExternalLink,
-  Loader2,
-  Star,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { AlertTriangle, BookPlus, Clock, Compass, ExternalLink, Star, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { DiscoveryProgress } from '@/components/DiscoveryProgress';
 import { countryName, Flag } from '@/components/Flag';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState } from '@/components/ui/card';
 import { useConfirm } from '@/components/ui/confirm';
 import { Dialog } from '@/components/ui/dialog';
-import { Field, Input } from '@/components/ui/input';
+import { Field, GroupField, Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
+import { equipmentKey, WordListEditor } from '@/components/WordListEditor';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type DiscoveryState, type Discovery as Found, type Recipe } from '@/lib/api';
+import { correctSpelling } from '@/lib/spelling';
 import { formatQty } from '@/lib/utils';
 
 const KEY = ['discoveries'];
@@ -163,9 +156,31 @@ function RunCard({ state: s, onError }: { state: DiscoveryState; onError: (e: Er
   const qc = useQueryClient();
   const [count, setCount] = useState(5);
   const [log, setLog] = useState(false);
+  // R-DISC-08/09: words of this search only; a word typed but not added yet counts too.
+  const [words, setWords] = useState({ keywords: [] as string[], excluded: [] as string[] });
+  const [typed, setTyped] = useState({ keywords: '', excluded: '' });
+  const [cleared, setCleared] = useState(0);
+  const [preparing, setPreparing] = useState(false);
+  const launch = async () => {
+    stop.reset();
+    setPreparing(true);
+    const full = (k: 'keywords' | 'excluded') => [...new Set([...words[k], typed[k].trim()].filter(Boolean))];
+    // R-DISC-11: words still being checked, or never added, are corrected before the search.
+    const right = async (list: string[]) => {
+      const done = await Promise.all(list.map(correctSpelling));
+      return done.filter((w, i) => done.findIndex((x) => equipmentKey(x) === equipmentKey(w)) === i);
+    };
+    const all = { keywords: await right(full('keywords')), excluded: await right(full('excluded')) };
+    setPreparing(false);
+    setWords(all);
+    setTyped({ keywords: '', excluded: '' });
+    setCleared((n) => n + 1);
+    start.mutate(all);
+  };
   const refresh = () => qc.invalidateQueries({ queryKey: KEY });
   const start = useMutation({
-    mutationFn: () => api.post('/discoveries/run', { count }),
+    mutationFn: (w: { keywords: string[]; excluded: string[] }) =>
+      api.post('/discoveries/run', { count, ...w }),
     onSuccess: refresh,
     onError,
   });
@@ -192,10 +207,10 @@ function RunCard({ state: s, onError }: { state: DiscoveryState; onError: (e: Er
         </div>
         {!running && (
           <form
-            className="flex items-end gap-2"
+            className="flex flex-wrap items-end gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              start.mutate();
+              launch();
             }}
           >
             <Field label={t('disc.count')} className="w-44">
@@ -208,13 +223,33 @@ function RunCard({ state: s, onError }: { state: DiscoveryState; onError: (e: Er
                 onChange={(e) => setCount(Number(e.target.value))}
               />
             </Field>
-            <Button type="submit" variant="primary" disabled={start.isPending || s.missing !== ''}>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={preparing || start.isPending || s.missing !== ''}
+            >
               <Compass />
               {t('disc.run')}
             </Button>
           </form>
         )}
       </div>
+      {!running && (
+        <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+          {(['keywords', 'excluded'] as const).map((k) => (
+            <GroupField key={k} label={t(`disc.${k}`)} hint={t(`disc.${k}Hint`)}>
+              <WordListEditor
+                key={cleared}
+                spelling
+                label={t(k === 'keywords' ? 'disc.keywordNew' : 'disc.excludedNew')}
+                items={words[k]}
+                onChange={(items) => setWords((w) => ({ ...w, [k]: items }))}
+                onPending={(text) => setTyped((x) => ({ ...x, [k]: text }))}
+              />
+            </GroupField>
+          ))}
+        </div>
+      )}
       {s.missing && (
         <p className="flex items-center gap-2 text-sm text-danger">
           <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
@@ -222,25 +257,11 @@ function RunCard({ state: s, onError }: { state: DiscoveryState; onError: (e: Er
         </p>
       )}
       {running && run && (
-        <div className="flex flex-wrap items-center gap-3" role="status" aria-live="polite">
-          <Loader2 className="size-4 text-primary motion-safe:animate-spin" aria-hidden="true" />
-          <span className="text-sm font-medium tabular">
-            {t('disc.progress', { n: run.added, total: run.requested })}
-          </span>
-          <span className="min-w-0 truncate text-sm text-muted">
-            {t(`disc.step.${run.step || 'titles'}`)}
-            {run.current && ` · ${run.current}`}
-          </span>
-          <Button
-            size="sm"
-            className="ml-auto"
-            disabled={stop.isPending || stop.isSuccess}
-            onClick={() => stop.mutate()}
-          >
-            <X />
-            {stop.isSuccess ? t('wk.cancelling') : t('wk.cancel')}
-          </Button>
-        </div>
+        <DiscoveryProgress
+          run={run}
+          cancelling={stop.isPending || stop.isSuccess}
+          onCancel={() => stop.mutate()}
+        />
       )}
       {run && !running && (
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
@@ -249,7 +270,7 @@ function RunCard({ state: s, onError }: { state: DiscoveryState; onError: (e: Er
           ) : (
             <span>{t('disc.last', { n: run.added, total: run.requested })}</span>
           )}
-          {run.log.length > 0 && (
+          {run.log.length + run.combos.length > 0 && (
             <button type="button" className="text-primary underline" onClick={() => setLog(true)}>
               {t('disc.log')}
             </button>
@@ -258,6 +279,26 @@ function RunCard({ state: s, onError }: { state: DiscoveryState; onError: (e: Er
       )}
       {log && run && (
         <Dialog open onClose={() => setLog(false)} title={t('disc.log')}>
+          {run.combos.length > 0 && (
+            <section className="mb-4 flex flex-col gap-2 text-sm">
+              <h3 className="font-semibold">{t('disc.combos')}</h3>
+              <ul className="flex flex-col gap-1.5" aria-label={t('disc.combos')}>
+                {run.combos.map((c) => (
+                  <li key={c.words.join(' ')} className="flex flex-wrap items-center gap-1.5">
+                    {c.words.map((w) => (
+                      <Badge key={w}>{w}</Badge>
+                    ))}
+                    {c.tried > 0 && (
+                      <span className="ml-auto text-xs text-muted tabular">
+                        {t('disc.comboResult', { found: c.found, tried: c.tried })}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <h3 className="mt-2 font-semibold">{t('disc.dishes')}</h3>
+            </section>
+          )}
           <ul className="flex flex-col divide-y divide-border text-sm">
             {run.log.map((l) => (
               <li key={l.title} className="flex flex-col gap-1 py-2">

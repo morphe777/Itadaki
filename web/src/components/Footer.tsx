@@ -30,7 +30,7 @@ function stateParts(state: Meta['state'], lang: Lang, t: ReturnType<typeof useT>
   if (!state.ai_ready)
     parts.push([
       'ai',
-      <Link key="ai" to="/administration" className={alert}>
+      <Link key="ai" to="/administration" hash="ai" className={alert}>
         {t('footer.aiMissing')}
       </Link>,
     ]);

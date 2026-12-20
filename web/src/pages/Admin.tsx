@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import {
   Check,
   ChevronRight,
@@ -14,13 +15,14 @@ import {
 import { Fragment, useEffect, useState } from 'react';
 import { EquipmentListEditor } from '@/components/Equipment';
 import { countryName, countryOptions, Flag } from '@/components/Flag';
+import { PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
-import { PageTitle } from '@/components/ui/heading';
 import { Checkbox, compactField, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
+import { WordListEditor } from '@/components/WordListEditor';
 import { errorText, useLang, useT } from '@/i18n';
 import {
   type AiKind,
@@ -32,6 +34,7 @@ import {
   type ListItem,
   MEALS,
   type MealProfile,
+  type MissingEquipment,
   type Person,
   PROFILES,
   SEASONS,
@@ -56,20 +59,12 @@ const lines = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-const SECTIONS = [
-  'general',
-  'typicalWeek',
-  'people',
-  'constraints',
-  'engine',
-  'discovery',
-  'ai',
-  'search',
-  'shopping',
-  'prompts',
-  'notifications',
-  'tokens',
-] as const;
+/** Two kinds of settings: the life of the house, and what makes the app run. */
+const TABS = {
+  home: ['general', 'typicalWeek', 'people', 'constraints', 'engine', 'discovery', 'shopping'],
+  technical: ['ai', 'search', 'prompts', 'notifications', 'tokens'],
+} as const;
+type AdminTab = keyof typeof TABS;
 
 /** « Administration »: the whole configuration, saved with one button; keys and tokens are saved at once. */
 export function AdminPage() {
@@ -80,6 +75,15 @@ export function AdminPage() {
   const save = useSaveConfig();
   const [draft, setDraft] = useState<AppConfig | null>(null);
   const [resetKey, setResetKey] = useState(0);
+  // The address says the tab (#technical) or the section (#tokens), which opens its own tab.
+  const navigate = useNavigate();
+  const hash = useLocation({ select: (l) => l.hash });
+  const tab: AdminTab =
+    hash === 'technical' || (TABS.technical as readonly string[]).includes(hash) ? 'technical' : 'home';
+  const ready = !!draft;
+  useEffect(() => {
+    if (ready && hash) document.getElementById(hash)?.scrollIntoView();
+  }, [ready, hash]);
   useEffect(() => {
     if (config.data) setDraft(structuredClone(config.data));
   }, [config.data]);
@@ -99,83 +103,102 @@ export function AdminPage() {
     });
 
   return (
-    <div className="grid gap-8 xl:grid-cols-[180px_minmax(0,1fr)]">
-      <nav aria-label={t('nav.admin')} className="hidden xl:block">
-        <ul className="sticky top-20 flex flex-col gap-0.5">
-          {SECTIONS.map((k) => (
-            <li key={k}>
-              <a
-                href={`#${k}`}
-                className="flex h-8 items-center rounded-md px-3 text-sm text-muted hover:bg-primary-soft/50 hover:text-foreground"
-              >
-                {t(`admin.${k}`)}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <form
-        key={resetKey}
-        className="mx-auto flex w-full max-w-[1000px] min-w-0 flex-col"
-        onKeyDown={(e) => {
-          if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title={t('nav.admin')}
+        tabs={(['home', 'technical'] as const).map((key) => ({ key, label: t(`admin.tab.${key}`) }))}
+        value={tab}
+        onChange={(key) => navigate({ to: '/administration', hash: key })}
+      />
+      <div className="grid gap-8 xl:grid-cols-[180px_minmax(0,1fr)]">
+        <nav aria-label={t('nav.admin')} className="hidden xl:block">
+          <ul className="sticky top-20 flex flex-col gap-0.5">
+            {TABS[tab].map((k) => (
+              <li key={k}>
+                <a
+                  href={`#${k}`}
+                  className="flex h-8 items-center rounded-md px-3 text-sm text-muted hover:bg-primary-soft/50 hover:text-foreground"
+                >
+                  {t(`admin.${k}`)}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <form
+          key={resetKey}
+          className="mx-auto flex w-full max-w-[1000px] min-w-0 flex-col"
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+              e.preventDefault();
+              if (dirty) submit();
+            }
+          }}
+          onSubmit={(e) => {
             e.preventDefault();
-            if (dirty) submit();
-          }
-        }}
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <PageTitle className="mb-2 self-start">{t('nav.admin')}</PageTitle>
-        <General draft={draft} set={set} />
-        <TypicalWeek draft={draft} set={set} />
-        <People draft={draft} set={set} />
-        <Constraints draft={draft} set={set} />
-        <Engine draft={draft} set={set} />
-        <DiscoverySettings draft={draft} set={set} />
-        <AiSection draft={draft} set={set} saved={config.data} saveConfig={() => save.mutateAsync(draft)} />
-        <SearchSection
-          draft={draft}
-          set={set}
-          saved={config.data}
-          saveConfig={() => save.mutateAsync(draft)}
-        />
-        <ShoppingSettings draft={draft} set={set} />
-        <Prompts draft={draft} set={set} />
-        <Notifications draft={draft} set={set} />
-        <Tokens />
-        <div
-          className={cn(
-            'sticky bottom-4 z-30 mt-6 flex items-center gap-2 self-center rounded-lg border border-border bg-surface-raised px-4 py-2.5 shadow-lg transition-all duration-200',
-            dirty ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-4 opacity-0',
-          )}
+            submit();
+          }}
         >
-          <span className="mr-4 flex items-center gap-2 text-sm text-muted">
-            <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
-            {t('admin.unsaved')}
-          </span>
-          <Button
-            variant="ghost"
-            disabled={!dirty}
-            onClick={() => {
-              setDraft(structuredClone(config.data));
-              setResetKey((k) => k + 1);
-            }}
+          {tab === 'home' ? (
+            <>
+              <General draft={draft} set={set} />
+              <TypicalWeek draft={draft} set={set} />
+              <People draft={draft} set={set} />
+              <Constraints draft={draft} set={set} />
+              <Engine draft={draft} set={set} />
+              <DiscoverySettings draft={draft} set={set} />
+              <ShoppingSettings draft={draft} set={set} />
+            </>
+          ) : (
+            <>
+              <AiSection
+                draft={draft}
+                set={set}
+                saved={config.data}
+                saveConfig={() => save.mutateAsync(draft)}
+              />
+              <SearchSection
+                draft={draft}
+                set={set}
+                saved={config.data}
+                saveConfig={() => save.mutateAsync(draft)}
+              />
+              <Prompts draft={draft} set={set} />
+              <Notifications draft={draft} set={set} />
+              <Tokens />
+            </>
+          )}
+          <div
+            className={cn(
+              'sticky bottom-4 z-30 mt-6 flex items-center gap-2 self-center rounded-lg border border-border bg-surface-raised px-4 py-2.5 shadow-lg transition-all duration-200',
+              dirty ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-4 opacity-0',
+            )}
           >
-            {t('common.cancel')}
-          </Button>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={!dirty || save.isPending}
-            data-testid="save-config"
-          >
-            {t('common.save')}
-          </Button>
-        </div>
-      </form>
+            <span className="mr-4 flex items-center gap-2 text-sm text-muted">
+              <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+              {t('admin.unsaved')}
+            </span>
+            <Button
+              variant="ghost"
+              disabled={!dirty}
+              onClick={() => {
+                setDraft(structuredClone(config.data));
+                setResetKey((k) => k + 1);
+              }}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!dirty || save.isPending}
+              data-testid="save-config"
+            >
+              {t('common.save')}
+            </Button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
@@ -522,6 +545,44 @@ function People({ draft, set }: SectionProps) {
   );
 }
 
+/** R-EQUIP-05: what the discovery engine had to leave out, to help decide what to buy. */
+function MissingAppliances() {
+  const t = useT();
+  const { data } = useQuery({
+    queryKey: ['equipment-missing'],
+    queryFn: () => api.get<MissingEquipment[]>('/equipment/missing'),
+  });
+  if (!data) return null;
+  return (
+    <GroupField label={t('equipment.missingTitle')} hint={t('equipment.missingHint')}>
+      {data.length === 0 ? (
+        <p className="text-sm text-muted">{t('equipment.missingNone')}</p>
+      ) : (
+        <SortableTable<MissingEquipment>
+          rows={data}
+          rowKey={(r) => r.name}
+          initialSort="count"
+          initialDir={-1}
+          columns={[
+            { key: 'name', label: t('equipment.name'), value: (r) => r.name, className: 'w-44' },
+            { key: 'count', label: t('equipment.count'), value: (r) => r.count, className: 'w-48 tabular' },
+            {
+              key: 'dishes',
+              label: t('disc.dishes'),
+              value: (r) => r.dishes.join(', '),
+              render: (r) => (
+                <span className="block truncate text-muted" title={r.dishes.join(', ')}>
+                  {r.dishes.join(', ')}
+                </span>
+              ),
+            },
+          ]}
+        />
+      )}
+    </GroupField>
+  );
+}
+
 function Constraints({ draft, set }: SectionProps) {
   const t = useT();
   const num = (v: string) => (v.trim() === '' ? null : Number(v));
@@ -530,6 +591,7 @@ function Constraints({ draft, set }: SectionProps) {
       <GroupField label={t('admin.equipment')} hint={t('hint.equipment')}>
         <EquipmentListEditor items={draft.equipment} onChange={(equipment) => set({ equipment })} />
       </GroupField>
+      <MissingAppliances />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t('admin.allergies')} hint={t('hint.allergies')}>
           <Input
@@ -769,6 +831,24 @@ function DiscoverySettings({ draft, set }: SectionProps) {
           value={draft.discovery_ideas_share}
           onChange={(discovery_ideas_share) => set({ discovery_ideas_share })}
         />
+      </div>
+      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+        <GroupField label={t('admin.discoveryKeywords')} hint={t('hint.discoveryKeywords')}>
+          <WordListEditor
+            spelling
+            label={t('disc.keywordNew')}
+            items={draft.discovery_keywords}
+            onChange={(discovery_keywords) => set({ discovery_keywords })}
+          />
+        </GroupField>
+        <GroupField label={t('admin.discoveryExcluded')} hint={t('hint.discoveryExcluded')}>
+          <WordListEditor
+            spelling
+            label={t('disc.excludedNew')}
+            items={draft.discovery_excluded}
+            onChange={(discovery_excluded) => set({ discovery_excluded })}
+          />
+        </GroupField>
       </div>
       <GroupField label={t('admin.discoveryCountries')} hint={t('hint.discoveryCountries')}>
         <div className="flex flex-wrap items-center gap-2">

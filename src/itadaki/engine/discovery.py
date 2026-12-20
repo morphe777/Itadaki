@@ -1,8 +1,9 @@
 """Discovery engine: fills a stock of complete recipes in the background (rules: domain/discovery.py).
 
-titles (AI and ideas) → filter (code, then AI) → pages read and ranked (code) → recipe written from one page (AI) →
-checks (code, then AI) → photo → stock. A page that fails gives way to the next one; a title without any good page is
-kept as « discarded », so it is not searched again. One transaction per step, the AI and the web outside of them.
+keywords (AI) → titles (AI and ideas) → filter (code, then AI) → pages read and ranked (code) → recipe written from one
+page (AI) → checks (code, then AI) → photo → stock. A page that fails gives way to the next one; a title without any
+good page is kept as « discarded », so it is not searched again. One transaction per step, the AI and the web outside
+of them.
 """
 
 from __future__ import annotations
@@ -21,14 +22,24 @@ from sqlalchemy.orm import Session
 
 from itadaki import photos, webpage
 from itadaki.domain import discovery as rules
-from itadaki.domain import reminder, timing
-from itadaki.domain.checker import CheckContext, Dish, check
+from itadaki.domain import equipment, reminder, timing
+from itadaki.domain.checker import CheckContext, Dish, check, forbidden
 from itadaki.domain.config import AppConfig, Secrets
+from itadaki.domain.shopping import normalize_name
 from itadaki.domain.week import PARIS
 from itadaki.engine import websearch
 from itadaki.engine.llm import LLM
 from itadaki.engine.prompts import prompt
-from itadaki.engine.schemas import CritiqueOut, DiscoveryRecipeOut, DuplicatesOut, PagesOut, TitleOut, TitlesOut
+from itadaki.engine.schemas import (
+    CombosOut,
+    CritiqueOut,
+    DiscoveryRecipeOut,
+    DuplicatesOut,
+    PagesOut,
+    TitleOut,
+    TitlesOut,
+    WordOut,
+)
 from itadaki.engine.service import make_image_search, make_search, uses_claude_web_search
 from itadaki.models import Discovery, DiscoveryRun, Idea, Recipe, Setting
 from itadaki.services import get_config, main_foods
@@ -83,12 +94,18 @@ def make_web(cfg: AppConfig, secrets: Secrets, llm: LLM) -> Web | None:
 # ---------------------------------------------------------------- runs
 
 
-def start_run(sessions: Sessions, requested: int, trigger: str) -> int:
+def start_run(
+    sessions: Sessions,
+    requested: int,
+    trigger: str,
+    keywords: list[str] | None = None,
+    excluded: list[str] | None = None,
+) -> int:
     """One run at a time, recorded in its own transaction before the background job starts."""
     with sessions() as db, db.begin():
         if db.scalar(select(DiscoveryRun).where(DiscoveryRun.status == "running")) is not None:
             raise HTTPException(409, "a discovery run is already going on")
-        run = DiscoveryRun(requested=requested, trigger=trigger)
+        run = DiscoveryRun(requested=requested, trigger=trigger, keywords=keywords or [], excluded=excluded or [])
         db.add(run)
         db.flush()
         run_id: int = run.id
@@ -114,7 +131,11 @@ class Cancelled(Exception):
 
 
 class NoPage(Exception):
-    """No page gives a complete recipe for this title."""
+    """No page gives a complete recipe for this title; missing = the appliances it lacked (R-EQUIP-05)."""
+
+    def __init__(self, reason: str, missing: list[str] | None = None) -> None:
+        super().__init__(reason)
+        self.missing = missing or []
 
 
 @dataclass
@@ -132,8 +153,12 @@ class _Run:
         self.llm, self.web, self.now = llm, web, now
         with sessions() as db, db.begin():
             self.cfg = get_config(db)
-            self.requested: int = db.get(DiscoveryRun, run_id).requested
+            run = db.get(DiscoveryRun, run_id)
+            self.requested: int = run.requested
+            self.asked: list[str] = list(run.keywords)  # R-DISC-08
+            self.banned = equipment.unique([*self.cfg.discovery_excluded, *run.excluded])  # R-DISC-09
         self.added = self.tried = 0
+        self.combo = 0  # number of the combination of the current dish, 0 = none
         self.month = (now.astimezone(PARIS) + timedelta(days=14)).month  # a discovery is cooked in the coming weeks
 
     def step(self, name: str, current: str = "") -> None:
@@ -142,16 +167,49 @@ class _Run:
             if run.cancel_requested:
                 raise Cancelled
             run.step, run.current = name, current[:200]
+            run.current_words = run.combos[self.combo - 1]["words"] if current and self.combo else []
         log.info("discovery_step", extra={"run_id": self.run_id, "step": name, "dish": current})
 
-    # -------------------------------------------------------- titles
+    # -------------------------------------------------------- keywords, then titles
+
+    def combos(self, needs: dict[str, Any]) -> list[dict[str, Any]]:
+        """R-DISC-10: the keywords of the next titles, kept in the run with their results. [{id, words}], the id is the
+        place in run.combos plus 1."""
+        self.step("keywords")
+        with self.sessions() as db, db.begin():
+            runs = db.scalars(select(DiscoveryRun).order_by(DiscoveryRun.id.desc()).limit(rules.COMBO_MEMORY)).all()
+            past = [c for r in runs for c in r.combos][: rules.COMBO_MEMORY]
+        count = min(max(self.requested - self.added, 3), 12)
+        asked = self.llm.structured(
+            task="discovery_keywords",
+            system=prompt(self.cfg.prompts, "discovery_keywords"),
+            payload={
+                "count": count + 2,  # some will be refused
+                "focus": self.asked,
+                "favourites": self.cfg.discovery_keywords,
+                "excluded": [*self.cfg.excluded_terms(), *self.banned],
+                "needs": needs,
+                "equipment": self.cfg.equipment,
+                "tried": [{"words": c["words"], "found": c["found"]} for c in past],
+            },
+            schema=CombosOut,
+        )
+        new = rules.new_combos(
+            [c.words for c in asked.combos], self.asked, self.banned, [c["words"] for c in past], count
+        )
+        with self.sessions() as db, db.begin():
+            run = db.get(DiscoveryRun, self.run_id)
+            first = len(run.combos) + 1
+            run.combos = [*run.combos, *({"words": w, "tried": 0, "found": 0} for w in new)]
+        log.info("discovery_keywords", extra={"run_id": self.run_id, "combos": new})
+        return [{"id": first + n, "words": words} for n, words in enumerate(new)]
 
     def titles(self, with_ideas: bool) -> list[tuple[TitleOut, int | None]]:
         """R-DISC-02/05: new titles (with the idea they come from), none of a dish already known."""
-        self.step("titles")
         missing = self.requested - self.added
         with self.sessions() as db, db.begin():
-            known_names = known_dishes(db)
+            known_names = known_dishes(db, self.cfg.equipment)
+            lacked = [e["name"] for e in missing_equipment(db, self.cfg.equipment)]
             known = rules.Known(known_names)
             stock = [
                 rules.Stocked(d.country, *main_foods(d.recipe or {}), minutes_of(d.recipe or {}))
@@ -159,6 +217,7 @@ class _Run:
             ]
             waiting = db.scalars(select(Idea).where(Idea.recipe_id.is_(None)).order_by(Idea.id)).all()
             ideas = [(i.id, i.name) for i in waiting if not known.has(i.name)] if with_ideas else []
+            ideas = [x for x in ideas if not rules.excluded_by(self.banned, [x[1]])]
         out: list[tuple[TitleOut, int | None]] = []
         from_ideas = min(round(missing * self.cfg.discovery_ideas_share / 100), len(ideas))
         for idea_id, name in ideas[:from_ideas]:
@@ -167,22 +226,30 @@ class _Run:
         wanted = missing - from_ideas
         if wanted <= 0:
             return out
+        needs = rules.needs(stock, self.cfg.discovery_countries, self.month)
+        combos = self.combos(needs)
+        self.step("titles")
         names = sorted({" / ".join(x for x in pair if x) for pair in known_names})
         asked = self.llm.structured(
             task="discovery_titles",
             system=prompt(self.cfg.prompts, "discovery_titles"),
             payload={
                 "count": wanted * 2,  # some will be refused
-                "needs": rules.needs(stock, self.cfg.discovery_countries, self.month),
+                "combos": combos,
+                "needs": needs,
                 "known": names,
-                "excluded": self.cfg.excluded_terms(),
-                "equipment": self.cfg.equipment,
+                "excluded": [*self.cfg.excluded_terms(), *self.banned],
+                "appliance_names": [*self.cfg.equipment, *lacked],  # spelling only
                 "diet": self.cfg.diet,
             },
             schema=TitlesOut,
         )
         fresh = []
+        ids = {c["id"] for c in combos}
         for title in asked.titles:
+            title.combo = title.combo if title.combo in ids else 0
+            if rules.excluded_by(self.banned, [title.name, title.original_name], title.country.strip().upper()):
+                continue  # R-DISC-09
             if title.name.strip() and not known.has(title.name, title.original_name):
                 known.add(title.name, title.original_name)
                 title.original_name = rules.latin_title(title.original_name)  # R-DISC-06
@@ -191,12 +258,22 @@ class _Run:
             same = self.llm.structured(
                 task="discovery_filter",
                 system=prompt(self.cfg.prompts, "discovery_filter"),
-                payload={"titles": [t.model_dump() for t in fresh], "known": names},
+                payload={"titles": [dish_of(t) for t in fresh], "known": names, "excluded": self.banned},
                 schema=DuplicatesOut,
             )
-            dropped = set(same.duplicates)
+            dropped = {*same.duplicates, *(same.excluded if self.banned else [])}
             fresh = [t for t in fresh if t.name not in dropped]
-        return out + [(t, None) for t in fresh]
+        possible = []
+        for title in fresh:
+            if absent := equipment.missing(title.equipment, self.cfg.equipment):  # R-EQUIP-05: refused before reading
+                self.save(title, None, None, self.lacks(title, absent), absent)
+            else:
+                possible.append(title)
+        return out + [(t, None) for t in possible]
+
+    def lacks(self, title: TitleOut, absent: list[str]) -> str:
+        ctx = CheckContext([], self.cfg.equipment)
+        return " ; ".join(forbidden(Dish(title.name, [], absent), ctx, self.cfg.language))
 
     # -------------------------------------------------------- one dish
 
@@ -232,7 +309,7 @@ class _Run:
         out = self.llm.structured(
             task="discovery_write",
             system=prompt(self.cfg.prompts, "discovery_write"),
-            payload={"dish": title.model_dump(), "page": source, "equipment": self.cfg.equipment},
+            payload={"dish": dish_of(title), "page": source, "appliance_names": self.cfg.equipment},
             schema=DiscoveryRecipeOut,
         )
         out.name = title.name
@@ -244,13 +321,23 @@ class _Run:
         wrong = rules.problems(items, out.steps, out.base_servings, minutes)
         ctx = CheckContext(self.cfg.excluded_terms(), self.cfg.equipment, expected_count=1)
         names = [f"{i.name} {i.detail}" for i in out.ingredients]
+        # R-EQUIP-04: what every kitchen has is not written down, unless it is in the list.
+        owned = {normalize_name(e) for e in self.cfg.equipment}
+        out.equipment = [
+            e
+            for e in equipment.spell(out.equipment, self.cfg.equipment)
+            if equipment.blocking(e) or normalize_name(e) in owned
+        ]
+        term = rules.excluded_by(self.banned, [out.name, out.original_name, *names, *out.tags], out.country)
+        if term:
+            wrong.append(f"contient « {term} », à ne pas proposer")
         wrong += check([Dish(out.name, names, out.equipment)], ctx, self.cfg.language)
         if wrong:
-            raise NoPage(" ; ".join(wrong))
+            raise NoPage(" ; ".join(wrong), equipment.missing(out.equipment, self.cfg.equipment))
         review = self.llm.structured(
             task="discovery_review",
             system=prompt(self.cfg.prompts, "discovery_review"),
-            payload={"dish": title.model_dump(), "page": source, "recipe": out.model_dump()},
+            payload={"dish": dish_of(title), "page": source, "recipe": out.model_dump()},
             schema=CritiqueOut,
         )
         if not review.ok:
@@ -280,16 +367,24 @@ class _Run:
         raise NoPage("photo introuvable")
 
     def dish(self, title: TitleOut) -> _Found:
-        reason = "aucune page de recette trouvée"
+        reason, absent = "aucune page de recette trouvée", []
         for page, rating, count in self.pages(title):
             try:
                 recipe = self.write(title, page)
                 return _Found(recipe, page.url, self.photo(title, page), rating, count)
             except NoPage as exc:
                 reason = str(exc)
-        raise NoPage(reason)
+                absent += exc.missing
+        raise NoPage(reason, equipment.unique(absent))
 
-    def save(self, title: TitleOut, idea_id: int | None, found: _Found | None, reason: str) -> None:
+    def save(
+        self,
+        title: TitleOut,
+        idea_id: int | None,
+        found: _Found | None,
+        reason: str,
+        absent: list[str] | None = None,
+    ) -> None:
         with self.sessions() as db, db.begin():
             d = Discovery(
                 name=title.name[:200],
@@ -298,6 +393,7 @@ class _Run:
                 idea_id=idea_id,
                 reason=reason,
                 status="discarded",
+                missing_equipment=absent or [],
                 created_at=self.now,
             )
             if found is not None:
@@ -310,20 +406,23 @@ class _Run:
             run.added, run.tried = self.added, self.tried
             entry = {"title": title.name, "result": d.status, "reason": reason}
             run.log = [*run.log, entry]
+            run.combos = [  # R-DISC-10: what each combination gave
+                {**c, "tried": c["tried"] + 1, "found": c["found"] + (found is not None)} if n == title.combo else c
+                for n, c in enumerate(run.combos, 1)
+            ]
 
     def go(self) -> None:
         for turn in range(ROUNDS):
-            titles = self.titles(with_ideas=turn == 0)
-            if not titles and turn:
-                return
+            titles = self.titles(with_ideas=turn == 0 and not self.asked)  # R-DISC-08
             for title, idea_id in titles:
                 if self.added >= self.requested or self.tried >= self.requested * TRIES:
                     return
                 self.tried += 1
+                self.combo = title.combo
                 try:
                     found = self.dish(title)
                 except NoPage as exc:
-                    self.save(title, idea_id, None, str(exc))
+                    self.save(title, idea_id, None, str(exc), exc.missing)
                     continue
                 self.added += 1
                 self.save(title, idea_id, found, "")
@@ -343,7 +442,7 @@ def execute_run(sessions: Sessions, data_dir: Path, run_id: int, llm: LLM, web: 
         status, error = "failed", str(exc.detail if isinstance(exc, HTTPException) else exc)[:2000]
     with sessions() as db, db.begin():
         run = db.get(DiscoveryRun, run_id)
-        run.status, run.error, run.step, run.current = status, error, "", ""
+        run.status, run.error, run.step, run.current, run.current_words = status, error, "", "", []
         run.finished_at = datetime.now(UTC)
         if run.trigger == "auto":  # R-DISC-04: done for the day only when it did not fail
             st = state(db)
@@ -397,10 +496,37 @@ def prepare_auto(db: Session, now: datetime) -> int:
 # ---------------------------------------------------------------- helpers
 
 
-def known_dishes(db: Session) -> list[tuple[str, str]]:
-    """R-DISC-02: (French name, original name) of the recipes and of every discovery, whatever its status."""
+def correct_word(cfg: AppConfig, llm: LLM, word: str) -> str:
+    """R-DISC-11."""
+    out = llm.structured(
+        task="keyword_spelling",
+        system=prompt(cfg.prompts, "keyword_spelling"),
+        payload={"word": word},
+        schema=WordOut,
+    )
+    return rules.corrected(word, out.word)
+
+
+def dish_of(title: TitleOut) -> dict[str, Any]:
+    """What the AI needs to know of a title."""
+    return title.model_dump(include={"name", "original_name", "country"})
+
+
+def known_dishes(db: Session, owned: list[str]) -> list[tuple[str, str]]:
+    """R-DISC-02: (French name, original name) of the recipes and of every discovery, whatever its status. R-EQUIP-05: a
+    dish left out for an appliance bought since may come back."""
     rows = [(r.name, r.original_name) for r in db.scalars(select(Recipe))]
-    return rows + [(d.name, d.original_name) for d in db.scalars(select(Discovery))]
+    return rows + [
+        (d.name, d.original_name)
+        for d in db.scalars(select(Discovery))
+        if not d.missing_equipment or equipment.missing(d.missing_equipment, owned)
+    ]
+
+
+def missing_equipment(db: Session, owned: list[str]) -> list[dict[str, Any]]:
+    """R-EQUIP-05: the appliances absent from the kitchen, with the dishes left out because of them."""
+    rows = db.scalars(select(Discovery).where(Discovery.status == "discarded").order_by(Discovery.id.desc()))
+    return equipment.count_missing([(d.name, d.missing_equipment) for d in rows], owned)
 
 
 def minutes_of(recipe: dict[str, Any]) -> int | None:

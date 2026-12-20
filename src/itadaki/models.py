@@ -292,6 +292,7 @@ class Discovery(Base):
     rating: Mapped[float | None] = mapped_column(Float, nullable=True)  # of the page, out of 5
     reviews: Mapped[int] = mapped_column(Integer, default=0)
     reason: Mapped[str] = mapped_column(Text, default="")  # why a title was discarded
+    missing_equipment: Mapped[list[str]] = mapped_column(JSON, default=list)  # R-EQUIP-05: what it lacked
     idea_id: Mapped[int | None] = mapped_column(ForeignKey("ideas.id", ondelete="SET NULL"), nullable=True)
     recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
@@ -305,9 +306,13 @@ class DiscoveryRun(Base):
     requested: Mapped[int] = mapped_column(Integer)
     added: Mapped[int] = mapped_column(Integer, default=0)
     tried: Mapped[int] = mapped_column(Integer, default=0)
-    step: Mapped[str] = mapped_column(String(10), default="")  # titles | search | write | check | photo
+    step: Mapped[str] = mapped_column(String(10), default="")  # keywords | titles | search | write | check | photo
     current: Mapped[str] = mapped_column(String(200), default="")  # title being worked on
+    current_words: Mapped[list[str]] = mapped_column(JSON, default=list)  # R-DISC-12: the combination it comes from
     log: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)  # title, result, reason
+    keywords: Mapped[list[str]] = mapped_column(JSON, default=list)  # R-DISC-08: asked for this search only
+    excluded: Mapped[list[str]] = mapped_column(JSON, default=list)  # R-DISC-09: for this search only
+    combos: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)  # R-DISC-10: words, tried, found
     error: Mapped[str] = mapped_column(Text, default="")
     cancel_requested: Mapped[bool] = mapped_column(default=False)
     started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

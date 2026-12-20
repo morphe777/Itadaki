@@ -33,7 +33,6 @@ from itadaki.services import (
     main_foods,
     new_recipe_from_ai,
     proposal_label,
-    proposal_minutes,
     rated_plates,
     recent_limit,
     recipe_dish,
@@ -182,21 +181,13 @@ def _locked(db: Session, position: int, name: str, recipe: Recipe | None, p: Pro
 def _meals(
     db: Session, week: Week, cfg: AppConfig, only: int | None, replace_id: int | None
 ) -> tuple[list[Slot], list[menu.Locked], list[Proposal]]:
-    """R-MENU-01: the meals to fill, the dishes locked on the others, the selected dishes that fit on no meal."""
+    """R-MENU-01: the meals to fill, the dishes locked on the others, the selected dishes waiting to be placed."""
     by_id = {p.id: p for p in week.proposals}
     on_slot = {s.position: s.proposal_id for s in week.slots if s.proposal_id}
-    # Selected dishes not placed yet keep a meal, like « Place » would give them.
+    # R-MENU-08: a selected dish waiting to be placed (taken off a meal, or fitting nowhere) keeps no meal: a meal seen
+    # free is to fill. It is only not proposed a second time.
     waiting = [p for p in week.proposals if p.status == "kept" and p.id not in on_slot.values()]
     free = [s for s in sorted(week.slots, key=lambda s: s.position) if is_free(s)]
-    homeless = []
-    for p in sorted(waiting, key=lambda p: -(proposal_minutes(p) or 0)):
-        fitting = [s for s in free if timing.fits(proposal_minutes(p), slot_max_minutes(cfg, s))]
-        target = next((s for s in fitting if s.position == p.planned_position), fitting[0] if fitting else None)
-        if target is None:
-            homeless.append(p)
-        else:
-            free.remove(target)
-            on_slot[target.position] = p.id
     if only is not None:  # one meal: the proposals of the others stay, so they count
         for p in week.proposals:
             if p.status == "proposed" and not p.bonus and p.planned_position is not None:
@@ -214,7 +205,7 @@ def _meals(
             locked.append(_locked(db, s.position, s.fixed, recipe, None))
         elif (there := by_id.get(on_slot.get(s.position) or 0)) is not None and there.id != replace_id:
             locked.append(_locked(db, s.position, proposal_label(db, there), there.recipe, there))
-    return targets, locked, homeless
+    return targets, locked, waiting
 
 
 def target_of(week: Week, replace_id: int | None, slot_id: int | None) -> tuple[int | None, int | None]:
@@ -245,7 +236,7 @@ def build_input(
     db: Session, week: Week, cfg: AppConfig, only: int | None, replace_id: int | None, instruction: str
 ) -> EngineInput:
     """Step « prepare »: everything the AI chooses from, without any forbidden dish."""
-    slots, locked, homeless = _meals(db, week, cfg, only, replace_id)
+    slots, locked, waiting = _meals(db, week, cfg, only, replace_id)
     if not slots:
         raise HTTPException(409, "no meal to find")
     meals = [menu.Meal(s.position, s.day, meal_label(cfg, s), slot_max_minutes(cfg, s)) for s in slots]
@@ -254,7 +245,7 @@ def build_input(
     rejected = [p for p in week.proposals if p.status == "rejected" or p.id == replace_id]
     kept = [p for p in week.proposals if p.status == "kept" and p.id != replace_id]
     gone = {normalize_name(proposal_label(db, p)) for p in rejected}
-    used = {normalize_name(x.name) for x in locked} | {normalize_name(proposal_label(db, p)) for p in homeless}
+    used = {normalize_name(x.name) for x in locked} | {normalize_name(proposal_label(db, p)) for p in waiting}
     dropped: list[dict[str, str]] = []
     options: list[menu.Option] = []
     details: dict[str, dict[str, Any]] = {}
@@ -340,7 +331,7 @@ def build_input(
         new_wanted=new_wanted,
         plates_wanted=plates_wanted,
         check=ctx,
-        used_names=[proposal_label(db, p) for p in homeless],
+        used_names=[proposal_label(db, p) for p in waiting],
         language=cfg.language,
     )
     labels = {s.position: meal_label(cfg, s) for s in week.slots}

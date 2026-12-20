@@ -30,9 +30,20 @@ export function PlateDialog({
   const chosen = CATEGORIES.map((c) => all.find((x) => String(x.id) === value(c))).filter(
     (x): x is Component => !!x,
   );
+  // R-DIALOG-01: the components differ from those of the plate.
+  const changed = chosen.length !== current.length || chosen.some((c) => !current.includes(c.id));
   const times = chosen.map((c) => c.minutes).filter((m): m is number => m !== null);
   return (
-    <Dialog open onClose={onClose} title={t(current.length ? 'plate.edit' : 'plate.compose')}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t(current.length ? 'plate.edit' : 'plate.compose')}
+      onOutside={() => {
+        if (busy) return;
+        if (changed && chosen.length) onSave(chosen.map((c) => c.id));
+        else onClose();
+      }}
+    >
       <form
         className="flex flex-col gap-4"
         data-testid="plate-dialog"

@@ -418,3 +418,193 @@ def test_R_DISC_07_the_search_details_say_where_each_dish_is_now(client):
     client.post(f"/api/discoveries/{items[1]['id']}/reject")
     log = {e["title"]: e["result"] for e in client.get("/api/discoveries").json()["run"]["log"]}
     assert [log[d["name"]] for d in items] == ["used", "rejected", "ready"]
+
+
+# ---------------------------------------------------------------- keywords (R-DISC-08..10), appliances (R-EQUIP-05)
+
+
+def search(client, **body):
+    r = client.post("/api/discoveries/run", json={"count": 1, **body})
+    assert r.status_code == 200, r.text
+    return wait(client)
+
+
+def payloads(box, task):
+    return [p for t, p in box.llm.calls if t == task]
+
+
+def test_R_DISC_09_whole_words_singular_or_plural_and_countries():
+    assert rules.excluded_by(["riz"], ["Chorizo grillé"]) is None
+    assert rules.excluded_by(["champignon"], ["Poêlée de champignons"]) == "champignon"
+    assert rules.excluded_by(["beurre de cacahuète"], ["Beurre", "Cacahuète"]) is None  # each text apart
+    assert rules.excluded_by(["mexicain"], ["Tacos"], "MX") == "mexicain"
+    assert rules.excluded_by(["mexicain"], ["Tacos"], "US") is None
+    assert rules.excluded_by([], ["Tacos"], "MX") is None
+
+
+def test_R_DISC_10_a_combination_is_used_once_and_follows_the_words_asked_for():
+    used = [["poulet", "airfryer"]]
+    proposed = [["Airfryer", "Poulets"], ["poulet", "miso"], ["boeuf", "miso"], ["poulet", "tacos"], ["", " "]]
+    assert rules.new_combos(proposed, ["Poulet"], ["tacos"], used, 5) == [["poulet", "miso"]]
+    assert rules.new_combos(proposed, [], [], used, 2) == [["poulet", "miso"], ["boeuf", "miso"]]
+    # nothing left: the words asked for, as they are; without any, the titles do without keywords
+    assert rules.new_combos([], ["Poulet", "Airfryer"], [], used, 5) == [["Poulet"], ["Airfryer"]]
+    assert rules.new_combos([], [], [], used, 5) == []
+
+
+def test_R_DISC_08_the_keywords_of_a_search_guide_it_and_leave_the_ideas_aside(client, box):
+    configure(client, discovery_ideas_share=100, discovery_keywords=["street food"])
+    client.post("/api/ideas", json={"name": "Tajine de légumes"})
+    state = search(client, keywords=["poulet", "Poulet", "airfryer"])
+    assert "Tajine" not in state["items"][0]["name"]
+    asked = payloads(box, "discovery_keywords")[0]
+    assert asked["focus"] == ["poulet", "airfryer"] and asked["favourites"] == ["street food"]
+    combos = state["run"]["combos"]
+    assert payloads(box, "discovery_titles")[0]["combos"] == [
+        {"id": n, "words": c["words"]} for n, c in enumerate(combos, 1)
+    ]
+    assert all({"poulet", "airfryer"} & set(c["words"]) for c in combos)
+    assert (sum(c["tried"] for c in combos), sum(c["found"] for c in combos)) == (1, 1)
+
+
+def test_R_DISC_10_the_next_search_knows_what_was_tried(client, box):
+    first = {tuple(c["words"]) for c in search(client, keywords=["poulet"])["run"]["combos"]}
+    second = {tuple(c["words"]) for c in search(client, keywords=["poulet"])["run"]["combos"]}
+    assert first and second and not first & second
+    tried = payloads(box, "discovery_keywords")[1]["tried"]
+    assert {tuple(c["words"]) for c in tried} == first and sum(c["found"] for c in tried) == 1
+
+
+def test_R_DISC_09_excluded_words_of_administration_and_of_the_search(client, box):
+    configure(client, discovery_excluded=["mexicain"])
+
+    class Titles(FakeLLM):
+        def structured(self, *, task, payload, **kw):
+            out = super().structured(task=task, payload=payload, **kw)
+            if task == "discovery_titles":
+                out.titles[0].country = "MX"
+                out.titles[1].name = "Riz aux champignons"
+                out.titles.append(self._title(payload))
+                out.titles[2].name = "Quesadillas"
+                out.titles.append(self._title(payload))
+            if task == "discovery_filter":
+                out.excluded = ["Quesadillas"]  # the meaning is the AI's work
+            return out
+
+    box.llm = Titles()
+    state = search(client, excluded=["champignon"])
+    assert [x["name"] for x in state["items"]] == ["Donburi test 4"]
+    assert payloads(box, "discovery_filter")[0]["excluded"] == ["mexicain", "champignon"]
+    assert client.get("/api/config").json()["discovery_excluded"] == ["mexicain"]  # that search only
+
+
+def test_R_DISC_09_an_excluded_ingredient_found_in_the_page_is_refused(client):
+    state = search(client, excluded=["poulet"])  # every fake recipe has some
+    assert state["items"] == [] and "poulet" in state["run"]["log"][0]["reason"]
+
+
+def test_R_DISC_08_a_word_cannot_be_wanted_and_excluded(client):
+    configure(client, discovery_excluded=["Poulet"])
+    body = {"count": 1, "keywords": ["poulets"]}
+    assert client.post("/api/discoveries/run", json=body).status_code == 422
+
+
+class NeedsJuicer(FakeLLM):
+    """The first dish needs an appliance."""
+
+    def structured(self, *, task, payload, **kw):
+        out = super().structured(task=task, payload=payload, **kw)
+        if task == "discovery_titles":
+            for title in out.titles:
+                if title.name == "Donburi test 1":
+                    title.equipment = ["centrifugeuse", "Louche"]
+        return out
+
+
+def test_R_EQUIP_05_a_dish_left_out_for_an_appliance_is_counted_and_costs_nothing(client, box):
+    configure(client, equipment=["Four"])
+    box.llm = NeedsJuicer()
+    state = search(client)
+    assert [x["name"] for x in state["items"]] == ["Donburi test 2"] and state["run"]["tried"] == 1
+    assert len(payloads(box, "discovery_write")) == 1  # no page read for the refused one
+    assert client.get("/api/equipment/missing").json() == [
+        {"name": "Centrifugeuse", "count": 1, "dishes": ["Donburi test 1"]}
+    ]
+    # bought: no longer missing, and the dish may come back
+    configure(client, equipment=["Four", "centrifugeuse"])
+    assert client.get("/api/equipment/missing").json() == []
+    box.llm = NeedsJuicer()
+    assert "Donburi test 1" in [x["name"] for x in search(client)["items"]]
+
+
+def test_R_EQUIP_04_the_recipe_found_keeps_its_appliances_only(client, box):
+    class Wrote(FakeLLM):
+        def structured(self, *, task, payload, **kw):
+            out = super().structured(task=task, payload=payload, **kw)
+            if task == "discovery_write":
+                out.equipment = ["louche", "four", "Wok"]
+            return out
+
+    configure(client, equipment=["Four", "wok"])
+    box.llm = Wrote()
+    assert search(client)["items"][0]["equipment"] == ["Four", "Wok"]
+    configure(client, equipment=["Four"])  # the page needs a wok: refused, counted
+    state = search(client)
+    assert len(state["items"]) == 1
+    assert client.get("/api/equipment/missing").json()[0]["name"] == "Wok"
+
+
+# ---------------------------------------------------------------- spelling of a keyword (R-DISC-11)
+
+
+@pytest.mark.parametrize(
+    ("typed", "proposed", "kept"),
+    [
+        ("airfrayer", "airfryer", "airfryer"),
+        ("RFryer", "airfryer", "airfryer"),
+        ("coréne", " coréen ", "coréen"),
+        ("poulet", "volaille", "poulet"),  # another word: refused
+        ("porc", "", "porc"),
+        ("riz", "riz " * 30, "riz"),
+    ],
+)
+def test_R_DISC_11_only_the_spelling_changes(typed, proposed, kept):
+    assert rules.corrected(typed, proposed) == kept
+
+
+def test_R_DISC_11_without_an_ai_the_word_stays_as_typed(client, box):
+    spell = lambda w: client.post("/api/discoveries/spelling", json={"word": w}).json()  # noqa: E731
+    assert spell("airfrayer") == {"word": "airfrayer", "checked": False} and box.llm.calls == []  # no key
+    client.put("/api/secrets", json={"ai:anthropic": "sk-ant-invented-key-1234"})
+    assert spell("  airfrayer ") == {"word": "airfryer", "checked": True}
+
+    class Down(FakeLLM):
+        def structured(self, **kw):
+            raise RuntimeError("API down")
+
+    box.llm = Down()
+    assert spell("airfrayer") == {"word": "airfrayer", "checked": False}
+
+
+def test_R_DISC_12_the_progress_of_a_search_is_given_by_the_api(app, client):
+    discovery.start_run(app.state.db.sessions, 5, "manual")
+    run = client.get("/api/discoveries").json()["run"]
+    assert run["status"] == "running" and run["started_at"]
+    assert (run["requested"], run["added"], run["tried"], run["log"], run["current"]) == (5, 0, 0, [], "")
+
+
+def test_R_DISC_12_the_keywords_of_the_current_dish_are_given(client, box):
+    seen = []
+
+    class Watched(FakeLLM):
+        def structured(self, **kw):
+            if kw["task"] == "discovery_write":
+                seen.append(client.get("/api/discoveries").json()["run"])
+            return super().structured(**kw)
+
+    box.llm = Watched()
+    client.post("/api/discoveries/run", json={"count": 1, "keywords": ["poulet"]})
+    state = wait(client)
+    assert seen and seen[0]["current"] and "poulet" in seen[0]["current_words"]
+    assert seen[0]["current_words"] in [c["words"] for c in seen[0]["combos"]]
+    assert state["run"]["current_words"] == []  # over

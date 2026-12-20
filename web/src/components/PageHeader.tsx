@@ -1,0 +1,41 @@
+import { PageTitle } from '@/components/ui/heading';
+import { cn } from '@/lib/utils';
+
+/** Title of a page and its tabs, on one line: the tabs at the far right, at the same place on every page. */
+export function PageHeader<K extends string>({
+  title,
+  tabs,
+  value,
+  onChange,
+}: {
+  title: string;
+  tabs: { key: K; label: string }[];
+  value: K;
+  onChange: (key: K) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <PageTitle>{title}</PageTitle>
+      <div
+        className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-border bg-surface-sunken p-0.5 pointer-coarse:h-12"
+        role="tablist"
+      >
+        {tabs.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={value === tab.key}
+            className={cn(
+              'h-full rounded-md px-3 text-sm font-medium transition-colors pointer-coarse:px-4',
+              value === tab.key ? 'bg-surface text-foreground shadow-sm' : 'text-muted hover:text-foreground',
+            )}
+            onClick={() => onChange(tab.key)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

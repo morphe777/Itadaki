@@ -16,7 +16,7 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { countryName, Flag } from '@/components/Flag';
 import { Button } from '@/components/ui/button';
 import {
@@ -60,7 +60,7 @@ export interface GridProps {
   renderChooser: (slot: Slot, close: () => void) => ReactNode;
 }
 
-/** The meals table: one row per day, MIDI and SOIR columns (1 : 1.5). */
+/** The meals table: one row per day, MIDI and SOIR columns of the same width. */
 export function WeekGrid(props: GridProps) {
   const t = useT();
   const lang = useLang();
@@ -72,7 +72,7 @@ export function WeekGrid(props: GridProps) {
       className="min-w-0 overflow-hidden rounded-[20px] border border-border bg-surface"
       data-testid="week-grid"
     >
-      <div className="grid grid-cols-[72px_minmax(0,1fr)_minmax(0,1.5fr)] bg-band text-2xs font-semibold tracking-[0.08em] text-muted uppercase sm:grid-cols-[96px_minmax(0,1fr)_minmax(0,1.5fr)]">
+      <div className="grid grid-cols-[72px_minmax(0,1fr)_minmax(0,1fr)] bg-band text-2xs font-semibold tracking-[0.08em] text-muted uppercase sm:grid-cols-[96px_minmax(0,1fr)_minmax(0,1fr)]">
         <div />
         <div className="px-3 py-2">{t('meal.lunch')}</div>
         <div className="px-3 py-2">{t('meal.dinner')}</div>
@@ -83,7 +83,7 @@ export function WeekGrid(props: GridProps) {
         return (
           <div
             key={d}
-            className="grid min-h-[60px] grid-cols-[72px_minmax(0,1fr)_minmax(0,1.5fr)] border-t border-border sm:grid-cols-[96px_minmax(0,1fr)_minmax(0,1.5fr)]"
+            className="grid min-h-[60px] grid-cols-[72px_minmax(0,1fr)_minmax(0,1fr)] border-t border-border sm:grid-cols-[96px_minmax(0,1fr)_minmax(0,1fr)]"
           >
             <div className={cn('flex flex-col justify-center px-3 py-2', weekend && 'text-primary')}>
               <span
@@ -95,7 +95,18 @@ export function WeekGrid(props: GridProps) {
             </div>
             {(['lunch', 'dinner'] as const).map((meal) => {
               const slot = week.slots.find((s) => s.day === d && s.meal === meal);
-              return slot ? <SlotCell key={slot.id} slot={slot} {...props} /> : <div key={meal} />;
+              return slot ? (
+                <SlotCell key={slot.id} slot={slot} {...props} />
+              ) : (
+                // Before the first meal of the week or after the last one: a cell like the others, hardly seen.
+                <div
+                  key={meal}
+                  className="flex items-center border-l border-border px-3 py-2 text-xs text-subtle opacity-60"
+                  data-testid="out-of-week"
+                >
+                  {t('wk.outOfWeek')}
+                </div>
+              );
             })}
           </div>
         );
@@ -122,6 +133,8 @@ function SlotCell({
   const t = useT();
   const [choosing, setChoosing] = useState(false);
   const [editing, setEditing] = useState<null | 'guests' | 'note'>(null);
+  const noteForm = useRef<HTMLFormElement>(null);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null); // right click
   const { isOver, setNodeRef } = useDroppable({
     id: `s-${slot.id}`,
     disabled: !slot.covered || !!slot.fixed,
@@ -192,11 +205,19 @@ function SlotCell({
   }
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: a shortcut; the keyboard has the three dots, same menu
     <div
       ref={setNodeRef}
       data-testid={`slot-${slot.position}`}
       data-drop={`s-${slot.id}`}
       data-free={isFree || undefined}
+      onContextMenu={(e) => {
+        // Not from a window opened by the cell, nor from a long press, which drags the dish.
+        const touch = (e.nativeEvent as PointerEvent).pointerType === 'touch';
+        if (touch || !e.currentTarget.contains(e.target as Node)) return;
+        e.preventDefault();
+        setMenuAt({ x: e.clientX, y: e.clientY });
+      }}
       className={cn(
         'group relative flex min-w-0 flex-col justify-center gap-1 border-l border-border px-3 py-2 transition-[outline-color]',
         isOver && 'z-10 rounded-xl outline-2 outline-offset-[-3px] outline-primary',
@@ -208,6 +229,8 @@ function SlotCell({
           <PopoverAnchor asChild>
             <span className="self-start">
               <SlotMenu
+                at={menuAt}
+                onAtClose={() => setMenuAt(null)}
                 slot={slot}
                 hasDish={!!placed}
                 onPatch={(data) => onPatch(slot, data)}
@@ -218,12 +241,19 @@ function SlotCell({
               />
             </span>
           </PopoverAnchor>
-          <PopoverContent align="end" className="w-72">
+          {/* R-DIALOG-01: a click outside saves the note too */}
+          <PopoverContent
+            align="end"
+            className="w-72"
+            onPointerDownOutside={() => noteForm.current?.requestSubmit()}
+            onFocusOutside={(e) => e.preventDefault()} // the menu that opened it gives the focus back: not a click
+          >
             {editing === 'guests' && (
               <GuestsEditor slot={slot} onChange={(guests) => onPatch(slot, { guests })} />
             )}
             {editing === 'note' && (
               <NoteEditor
+                form={noteForm}
                 slot={slot}
                 onSave={(data) => onPatch(slot, data)}
                 onDone={() => setEditing(null)}
@@ -401,6 +431,8 @@ function PendingRow({
 
 /** ⋯ menu of a meal: at home or not, guests, meal outside tracking and event, remove the dish. */
 function SlotMenu({
+  at,
+  onAtClose,
   slot,
   hasDish,
   onPatch,
@@ -414,94 +446,127 @@ function SlotMenu({
   onRedo?: () => void;
   redoLabel: string;
   /** Only for a composed plate. */
+  /** Where the right click was, null = none. */
+  at: { x: number; y: number } | null;
+  onAtClose: () => void;
   onEditPlate?: () => void;
   onPatch: (data: SlotPatch) => void;
   onEdit: (what: 'guests' | 'note') => void;
 }) {
   const t = useT();
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={t('wk.menu')}
-          data-testid="slot-menu"
-          className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
-        >
-          <MoreHorizontal />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={() => onPatch({ covered: !slot.covered })}>
-          {slot.covered ? <X /> : <Check />}
-          {slot.covered ? t('wk.setNotHome') : t('wk.setHome')}
-        </DropdownMenuItem>
-        {slot.covered && (
-          <>
-            <DropdownMenuItem onSelect={() => onEdit('guests')}>
-              <Users />
-              {t('wk.guests', { n: slot.guests })}
+  const editing = useRef(false); // a small window opens: the focus goes to it, not back to the menu button
+  const edit = (what: 'guests' | 'note') => {
+    editing.current = true;
+    onEdit(what);
+  };
+  const items = (align: 'start' | 'end') => (
+    <DropdownMenuContent
+      align={align}
+      onCloseAutoFocus={(e) => {
+        if (editing.current) e.preventDefault();
+        editing.current = false;
+      }}
+    >
+      <DropdownMenuItem onSelect={() => onPatch({ covered: !slot.covered })}>
+        {slot.covered ? <X /> : <Check />}
+        {slot.covered ? t('wk.setNotHome') : t('wk.setHome')}
+      </DropdownMenuItem>
+      {slot.covered && (
+        <>
+          <DropdownMenuItem onSelect={() => edit('guests')}>
+            <Users />
+            {t('wk.guests', { n: slot.guests })}
+          </DropdownMenuItem>
+          {!slot.fixed && (
+            <DropdownMenuItem onSelect={() => edit('note')}>
+              <NotebookPen />
+              {slot.off_track ? t('wk.offTrack').replace('…', '') : t('wk.offTrack')}
             </DropdownMenuItem>
-            {!slot.fixed && (
-              <DropdownMenuItem onSelect={() => onEdit('note')}>
-                <NotebookPen />
-                {slot.off_track ? t('wk.offTrack').replace('…', '') : t('wk.offTrack')}
+          )}
+          {!slot.fixed && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <Dumbbell />
+                {t('wk.profile', { name: t(`profile.${slot.profile || 'none'}`) })}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {PROFILES.map((p) => (
+                  <DropdownMenuItem key={p} onSelect={() => onPatch({ profile: p })}>
+                    {p === slot.profile ? <Check /> : <span className="size-4" />}
+                    {t(`profile.${p || 'none'}`)}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
+          {onRedo && (
+            <DropdownMenuItem onSelect={onRedo}>
+              <Sparkles />
+              {redoLabel}
+            </DropdownMenuItem>
+          )}
+          {onEditPlate && (
+            <DropdownMenuItem onSelect={onEditPlate}>
+              <UtensilsCrossed />
+              {t('plate.edit')}
+            </DropdownMenuItem>
+          )}
+          {(hasDish || slot.off_track) && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="text-danger"
+                onSelect={() => onPatch(hasDish ? { proposal_id: null } : { off_track: '' })}
+              >
+                <Trash2 />
+                {hasDish ? t('wk.remove') : t('wk.clearOffTrack')}
               </DropdownMenuItem>
-            )}
-            {!slot.fixed && (
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <Dumbbell />
-                  {t('wk.profile', { name: t(`profile.${slot.profile || 'none'}`) })}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  {PROFILES.map((p) => (
-                    <DropdownMenuItem key={p} onSelect={() => onPatch({ profile: p })}>
-                      {p === slot.profile ? <Check /> : <span className="size-4" />}
-                      {t(`profile.${p || 'none'}`)}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            )}
-            {onRedo && (
-              <DropdownMenuItem onSelect={onRedo}>
-                <Sparkles />
-                {redoLabel}
-              </DropdownMenuItem>
-            )}
-            {onEditPlate && (
-              <DropdownMenuItem onSelect={onEditPlate}>
-                <UtensilsCrossed />
-                {t('plate.edit')}
-              </DropdownMenuItem>
-            )}
-            {(hasDish || slot.off_track) && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="text-danger"
-                  onSelect={() => onPatch(hasDish ? { proposal_id: null } : { off_track: '' })}
-                >
-                  <Trash2 />
-                  {hasDish ? t('wk.remove') : t('wk.clearOffTrack')}
-                </DropdownMenuItem>
-              </>
-            )}
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+            </>
+          )}
+        </>
+      )}
+    </DropdownMenuContent>
+  );
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t('wk.menu')}
+            data-testid="slot-menu"
+            className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+          >
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        {items('end')}
+      </DropdownMenu>
+      {/* The same menu by a right click anywhere in the cell, at the pointer. Not modal: a right click on another meal
+        goes straight to its menu. */}
+      <DropdownMenu modal={false} open={at !== null} onOpenChange={(o) => !o && onAtClose()}>
+        <DropdownMenuTrigger asChild>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none fixed size-0"
+            style={{ left: at?.x, top: at?.y }}
+          />
+        </DropdownMenuTrigger>
+        {items('start')}
+      </DropdownMenu>
+    </>
   );
 }
 
 /** Meal outside tracking and event: two free texts, saved together. */
 function NoteEditor({
+  form,
   slot,
   onSave,
   onDone,
 }: {
+  form: React.RefObject<HTMLFormElement | null>;
   slot: Slot;
   onSave: (data: SlotPatch) => void;
   onDone: () => void;
@@ -515,10 +580,11 @@ function NoteEditor({
   }, [slot.off_track, slot.event]);
   return (
     <form
+      ref={form}
       className="flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({ off_track: offTrack, event });
+        if (offTrack !== slot.off_track || event !== slot.event) onSave({ off_track: offTrack, event });
         onDone();
       }}
     >

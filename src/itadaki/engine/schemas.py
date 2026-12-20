@@ -38,6 +38,24 @@ class TitleOut(BaseModel):
     name: str = Field(description="name of the dish in French")
     original_name: str = Field(default="", description="its original name in the Latin alphabet: Oyakodon")
     country: str = Field(default="", description="ISO 3166-1 alpha-2 code of the cuisine")
+    equipment: list[str] = Field(
+        default_factory=list, description="appliances without which the dish is impossible; no pan nor utensil"
+    )
+    combo: int = Field(default=0, description="combos[].id this dish comes from; 0 if none")
+
+
+class WordOut(BaseModel):
+    word: str = Field(description="the keyword with its spelling corrected")
+
+
+class ComboOut(BaseModel):
+    words: list[str] = Field(description="2 to 4 short keywords")
+
+
+class CombosOut(BaseModel):
+    """R-DISC-10: the keywords of the next search."""
+
+    combos: list[ComboOut]
 
 
 class TitlesOut(BaseModel):
@@ -46,6 +64,9 @@ class TitlesOut(BaseModel):
 
 class DuplicatesOut(BaseModel):
     duplicates: list[str] = Field(description="titles to drop, exactly as given")
+    excluded: list[str] = Field(
+        default_factory=list, description="titles that belong to something excluded, exactly as given"
+    )
 
 
 class PageOut(BaseModel):

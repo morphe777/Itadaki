@@ -1,6 +1,15 @@
 import { ChevronDown, ChevronsUpDown, ChevronUp } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { useT } from '@/i18n';
 import { cn } from '@/lib/utils';
+import { Checkbox } from './input';
+
+/** A column of checkboxes, « all » in the header. */
+export interface Selection<T> {
+  ticked: ReadonlySet<string | number>;
+  onChange: (ticked: ReadonlySet<string | number>) => void;
+  label: (row: T) => string;
+}
 
 export interface Column<T> {
   key: string;
@@ -17,19 +26,25 @@ export function SortableTable<T>({
   columns,
   rowKey,
   initialSort,
+  initialDir = 1,
   onRowClick,
   empty,
+  selection,
 }: {
   rows: T[];
   columns: Column<T>[];
   rowKey: (row: T) => string | number;
   initialSort?: string;
+  initialDir?: 1 | -1;
   onRowClick?: (row: T) => void;
   empty?: React.ReactNode;
+  selection?: Selection<T>;
 }) {
+  const t = useT();
+  const all = !!selection && rows.length > 0 && rows.every((r) => selection.ticked.has(rowKey(r)));
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({
     key: initialSort ?? columns[0].key,
-    dir: 1,
+    dir: initialDir,
   });
   const sorted = useMemo(() => {
     const col = columns.find((c) => c.key === sort.key) ?? columns[0];
@@ -50,6 +65,19 @@ export function SortableTable<T>({
       <table className="w-full table-fixed border-collapse text-sm">
         <thead>
           <tr className="bg-band">
+            {selection && (
+              <th className="h-9 w-11 border-b border-border px-3 text-left">
+                <Checkbox
+                  aria-label={t('common.selectAll')}
+                  className="block"
+                  checked={all}
+                  ref={(box) => {
+                    if (box) box.indeterminate = selection.ticked.size > 0 && !all;
+                  }}
+                  onChange={() => selection.onChange(new Set(all ? [] : rows.map(rowKey)))}
+                />
+              </th>
+            )}
             {columns.map((c) => {
               const active = sort.key === c.key;
               const Icon = active ? (sort.dir === 1 ? ChevronUp : ChevronDown) : ChevronsUpDown;
@@ -85,7 +113,7 @@ export function SortableTable<T>({
         <tbody>
           {sorted.length === 0 && empty && (
             <tr>
-              <td colSpan={columns.length}>{empty}</td>
+              <td colSpan={columns.length + (selection ? 1 : 0)}>{empty}</td>
             </tr>
           )}
           {sorted.map((row) => (
@@ -97,6 +125,20 @@ export function SortableTable<T>({
               )}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
             >
+              {selection && (
+                <td className="h-11 px-3 align-middle pointer-coarse:h-13">
+                  <Checkbox
+                    aria-label={t('common.select', { name: selection.label(row) })}
+                    className="block"
+                    checked={selection.ticked.has(rowKey(row))}
+                    onChange={() => {
+                      const next = new Set(selection.ticked);
+                      if (!next.delete(rowKey(row))) next.add(rowKey(row));
+                      selection.onChange(next);
+                    }}
+                  />
+                </td>
+              )}
               {columns.map((c) => (
                 <td key={c.key} className={cn('h-11 px-3 align-middle pointer-coarse:h-13', c.className)}>
                   {c.render ? c.render(row) : c.value(row)}

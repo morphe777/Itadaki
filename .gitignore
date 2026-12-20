@@ -32,6 +32,6 @@ docs/
 .ruff_cache/
 .pytest_cache/
 .coverage*
-web/test-results/
+web/test-results*/
 web/playwright-report/
 src/itadaki/static/

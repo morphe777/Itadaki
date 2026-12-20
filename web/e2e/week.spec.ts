@@ -1,29 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { expect, type Locator, type Page, test } from '@playwright/test';
-
-const PASSWORD = 'e2e-password-1234';
-
-function setupCode(): string {
-  const log = readFileSync(new URL('../../data/e2e/server.log', import.meta.url), 'utf8');
-  const codes = [...log.matchAll(/setup_code: ([A-F0-9]+)/g)];
-  return codes[codes.length - 1][1];
-}
-
-async function login(page: Page) {
-  await page.goto('/');
-  await page.getByRole('heading', { level: 1 }).waitFor();
-  const create = page.getByRole('heading', { name: 'Créer le mot de passe' });
-  if (await create.isVisible()) {
-    await page.getByLabel('Code à usage unique').fill(setupCode());
-    await page.getByLabel('Mot de passe', { exact: true }).fill(PASSWORD);
-    await page.getByLabel('Confirmer le mot de passe').fill(PASSWORD);
-    await page.getByRole('button', { name: 'Créer le mot de passe' }).click();
-  } else {
-    await page.getByLabel('Mot de passe', { exact: true }).fill(PASSWORD);
-    await page.getByRole('button', { name: 'Se connecter' }).click();
-  }
-  await expect(page.getByRole('link', { name: 'Administration' })).toBeVisible();
-}
+import { login } from './helpers';
 
 /** Drag with the mouse, in small steps (dnd-kit starts a drag after 6 px), like a person would. */
 async function dragTo(page: Page, from: Locator, to: Locator) {
@@ -68,6 +44,7 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
 
   // API key: saved apart from the form, never shown back (only its last 4 characters).
   // R-AI-01: the default provider is Anthropic; its key is entered next to it.
+  await page.getByRole('tab', { name: 'Technique' }).click();
   const key = page.getByLabel("Clé d'API Anthropic");
   await key.fill('sk-ant-invented-e2e-key-9876');
   await key.locator('xpath=..').getByRole('button', { name: 'Enregistrer' }).click();
@@ -219,6 +196,7 @@ test('admin: the key of a provider just added can be pasted at once', async ({ p
   // Bug: the key field of a new provider only appeared after saving the configuration.
   await login(page);
   await page.getByRole('link', { name: 'Administration' }).click();
+  await page.getByRole('tab', { name: 'Technique' }).click();
   await page.getByRole('button', { name: 'Brave' }).click();
   const key = page.getByLabel(/^Clé d'API Brave/).last();
   await key.fill('brave-invented-key-9876');
@@ -352,11 +330,22 @@ test('recipe versions: a new version is changed, compared, then made the main re
   const versions = dialog.getByRole('region', { name: 'Versions' });
   await versions.getByRole('button', { name: 'Nouvelle version' }).click();
   await expect(versions.getByTestId('version-changes')).toHaveText('Identique à la recette principale');
+  // R-VERSION-02: a copy of the main recipe; what is typed is coloured at once, before saving.
   await versions.getByLabel('Quantité').first().fill('6');
+  await expect(versions.locator('[data-change=changed]').getByText('4 pièce → 6 pièce')).toBeVisible();
+  await versions.getByRole('button', { name: 'Ajouter une étape' }).click();
+  const steps = versions.getByRole('textbox', { name: /^Étape/ });
+  await steps.last().fill('Parsemer de ciboulette.');
+  await expect(versions.locator('[data-change=added]')).toContainText('+ ajouté');
+  // A step deleted is shown struck through, and comes back with one click.
+  await versions.getByRole('button', { name: "Supprimer l'étape 1", exact: true }).click();
+  await expect(versions.locator('[data-change=removed]')).toHaveCount(1);
+  await versions.getByRole('button', { name: 'Remettre' }).click();
+  await expect(versions.locator('[data-change=removed]')).toHaveCount(0);
   await versions.getByLabel('Note').selectOption({ label: 'À refaire' });
   await versions.getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(versions.getByTestId('version-changes')).toHaveText('1 ≠');
-  await expect(versions.getByText('4 pièce → 6 pièce')).toBeVisible();
+  await expect(versions.getByTestId('version-changes')).toContainText('4 pièce → 6 pièce');
+  await expect(versions.getByTestId('version-changes')).toContainText('+ étape');
   await versions.getByRole('button', { name: 'En faire la recette principale' }).click();
   await page
     .getByRole('dialog', { name: 'En faire la recette principale' })
@@ -450,6 +439,7 @@ test('notifications: the app can be added to the Home Screen, the reminder hour 
     )
     .toEqual([['/', true]]);
   await page.getByRole('link', { name: 'Administration' }).click();
+  await page.getByRole('tab', { name: 'Technique' }).click();
   const section = page.locator('section#notifications');
   await expect(section.getByText('Appareils qui reçoivent les notifications : 0')).toBeVisible();
   await expect(section.getByRole('button', { name: 'Envoyer un test' })).toBeDisabled();

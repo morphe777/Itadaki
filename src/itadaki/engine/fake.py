@@ -11,6 +11,8 @@ from pydantic import BaseModel
 from itadaki.engine.schemas import (
     ChefOut,
     ChoiceOut,
+    ComboOut,
+    CombosOut,
     CritiqueOut,
     DiscoveryRecipeOut,
     DuplicatesOut,
@@ -20,6 +22,7 @@ from itadaki.engine.schemas import (
     SlotRemarkOut,
     TitleOut,
     TitlesOut,
+    WordOut,
 )
 from itadaki.engine.websearch import WebResult
 from itadaki.webpage import Page
@@ -54,6 +57,13 @@ class FakeLLM:
             page = payload["page"]
             name = (page.get("recipe") or {}).get("name") or page.get("title") or "Recette importée"
             return self._recipe(str(name))  # type: ignore[return-value]
+        if task == "keyword_spelling":
+            return WordOut(word=payload["word"].replace("frayer", "fryer"))  # type: ignore[return-value]
+        if task == "discovery_keywords":
+            words = payload["focus"] or payload["favourites"] or ["japonais"]
+            n = len(payload["tried"])
+            combos = [ComboOut(words=[words[i % len(words)], f"style {n + i + 1}"]) for i in range(payload["count"])]
+            return CombosOut(combos=combos)  # type: ignore[return-value]
         if task == "discovery_titles":
             return TitlesOut(titles=[self._title(payload) for _ in range(payload["count"])])  # type: ignore[return-value]
         if task == "discovery_filter":
@@ -75,7 +85,10 @@ class FakeLLM:
         while f"Donburi test {self.new_counter} " in f"{known} ":
             self.new_counter += 1
         n = self.new_counter
-        return TitleOut(name=f"Donburi test {n}", original_name=f"テスト丼{n} (Tesuto-don {n})", country="JP")
+        combo = payload["combos"][n % len(payload["combos"])]["id"] if payload["combos"] else 0
+        return TitleOut(
+            name=f"Donburi test {n}", original_name=f"テスト丼{n} (Tesuto-don {n})", country="JP", combo=combo
+        )
 
     def _recipe(self, name: str) -> RecipeOut:
         return RecipeOut(

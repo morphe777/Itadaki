@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from itadaki.domain import equipment
 from itadaki.domain.shopping import normalize_name
 
 
@@ -34,7 +35,7 @@ MESSAGES = {
         "excluded": "« {dish} » contient « {term} », exclu (allergie ou goût).",
         "equipment": "« {dish} » demande « {item} », absent des équipements.",
         "duplicate": "« {dish} » est en double dans la semaine.",
-        "failed": "« {dish} » est une recette ratée : jamais reproposée.",
+        "failed": "« {dish} » est une recette rejetée : jamais reproposée.",
         "count": "Il faut {expected} plats, le menu en propose {got}.",
     },
     "en": {
@@ -58,11 +59,9 @@ def forbidden(d: Dish, ctx: CheckContext, language: str = "fr") -> list[str]:
         if key and any(key in h for h in haystack):
             remarks.append(msg["excluded"].format(dish=d.label, term=term))
             break
-    # R-CHK-02: every needed equipment is available. An empty equipment list means "not configured": no check.
-    available = {normalize_name(e) for e in ctx.equipment}
-    for item in d.equipment if available else ():
-        if normalize_name(item) not in available:
-            remarks.append(msg["equipment"].format(dish=d.label, item=item))
+    # R-CHK-02: every needed appliance is available (R-EQUIP-04: pans and utensils are not checked).
+    for item in equipment.missing(d.equipment, ctx.equipment):
+        remarks.append(msg["equipment"].format(dish=d.label, item=item))
     # R-CHK-04: a failed recipe is never proposed again.
     # R-RATE-01: a composed plate rated Failed is never proposed again either.
     if d.status == "failed" or (bool(d.plate_key) and d.plate_key in ctx.failed_plates):

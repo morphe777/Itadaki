@@ -64,4 +64,4 @@ def test_R_RATE_01_today_and_older_than_a_week_are_not_pending(client):
 def test_R_RATE_01_failed_plate_is_refused_by_the_checker():
     ctx = CheckContext(excluded_terms=[], equipment=[], expected_count=1, failed_plates=[(1, 2, 3)])
     plate = Dish("Nuggets + riz + haricots", [], [], None, "validated", (1, 2, 3))
-    assert check([plate], ctx) == ["« Nuggets + riz + haricots » est une recette ratée : jamais reproposée."]
+    assert check([plate], ctx) == ["« Nuggets + riz + haricots » est une recette rejetée : jamais reproposée."]

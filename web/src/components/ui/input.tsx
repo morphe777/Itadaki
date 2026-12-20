@@ -1,5 +1,6 @@
 import { ChevronDown, Info } from 'lucide-react';
 import {
+  type ComponentProps,
   cloneElement,
   type InputHTMLAttributes,
   isValidElement,
@@ -52,7 +53,7 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   );
 }
 
-export function Checkbox({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Checkbox({ className, ...props }: ComponentProps<'input'>) {
   return (
     <input
       type="checkbox"

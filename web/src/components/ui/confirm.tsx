@@ -39,7 +39,6 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       <Dialog
         open={!!ask}
         onClose={() => close(false)}
-        onOutside={() => close(false)}
         title={ask?.title ?? ''}
         className="w-[min(480px,calc(100vw-32px))]"
         footer={

@@ -1,0 +1,29 @@
+import { readFileSync } from 'node:fs';
+import { expect, type Page } from '@playwright/test';
+
+const PASSWORD = 'e2e-password-1234';
+
+function setupCode(): string {
+  const log = readFileSync(
+    new URL(`../../data/e2e${process.env.E2E_SLOT ?? ''}/server.log`, import.meta.url),
+    'utf8',
+  );
+  const codes = [...log.matchAll(/setup_code: ([A-F0-9]+)/g)];
+  return codes[codes.length - 1][1];
+}
+
+export async function login(page: Page) {
+  await page.goto('/');
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  const create = page.getByRole('heading', { name: 'Créer le mot de passe' });
+  if (await create.isVisible()) {
+    await page.getByLabel('Code à usage unique').fill(setupCode());
+    await page.getByLabel('Mot de passe', { exact: true }).fill(PASSWORD);
+    await page.getByLabel('Confirmer le mot de passe').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Créer le mot de passe' }).click();
+  } else {
+    await page.getByLabel('Mot de passe', { exact: true }).fill(PASSWORD);
+    await page.getByRole('button', { name: 'Se connecter' }).click();
+  }
+  await expect(page.getByRole('link', { name: 'Administration' })).toBeVisible();
+}

@@ -154,7 +154,8 @@ def test_engine_run_then_keep_reject_place_and_shopping(client, box):
     # reject one, relaunch for the missing place: rejected stays, unkept proposals are replaced
     keep = [p for p in main if p["id"] != new["id"]]
     for p in keep:
-        client.patch(f"/api/weeks/{wid}/proposals/{p['id']}", json={"status": "kept"})
+        # R-MENU-08: only a dish on a meal takes it: kept as the page does, « Select » places it (R-PLACE-04)
+        assert client.post(f"/api/weeks/{wid}/proposals/{p['id']}/select").json()["placed"] is True
     client.patch(f"/api/weeks/{wid}/proposals/{new['id']}", json={"status": "rejected"})
     week = run_engine(client, wid)
     chef = [p for t, p in box.llm.calls if t == "chef"][-1]

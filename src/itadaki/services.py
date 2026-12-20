@@ -216,7 +216,28 @@ def version_dict(r: Recipe, v: RecipeVersion) -> dict[str, Any]:
         "rating": v.rating,
         "comment": v.comment,
         "changes": versions.compare(_main_ingredients(r), v.ingredients),
+        "step_changes": _step_changes(r, v),
     }
+
+
+def compare_draft(r: Recipe, drafts: list[dict[str, Any]], steps: list[str]) -> dict[str, Any]:
+    """R-VERSION-02: a version being typed, line by line, against the main recipe. Nothing is saved."""
+    rows, removed = versions.compare_rows(_main_ingredients(r), [{**i, **_name_and_detail(i)} for i in drafts])
+    step_rows, steps_removed = versions.compare_steps(list(r.steps), steps)
+    return {
+        "base_servings": r.base_servings,
+        "ingredients": rows,
+        "ingredients_removed": removed,
+        "steps": step_rows,
+        "steps_removed": steps_removed,
+    }
+
+
+def _step_changes(r: Recipe, v: RecipeVersion) -> list[dict[str, Any]]:
+    """The numbers of the steps added or changed (in the version) and removed (in the main recipe)."""
+    rows, removed = versions.compare_steps(list(r.steps), list(v.steps))
+    out = [{"number": n, "change": x["change"]} for n, x in enumerate(rows, 1) if x["change"]]
+    return out + [{"number": x["position"] + 1, "change": "removed"} for x in removed]
 
 
 def new_version(r: Recipe, comment: str = "") -> RecipeVersion:
@@ -392,6 +413,20 @@ def apply_component(c: Component, data: dict[str, Any], catalog: list[str]) -> C
             for n, i in enumerate(data["ingredients"])
         ]
     return c
+
+
+def bulk_components(db: Session, ids: list[int], category: str | None) -> int:
+    """R-COMP-01: the same change on several components, all or nothing. No category = deleted."""
+    rows = db.scalars(select(Component).where(Component.id.in_(ids))).all()
+    if len(rows) != len(set(ids)):
+        raise not_found("component")
+    for c in rows:
+        if category is None:
+            db.delete(c)
+        else:
+            c.category = category
+    db.flush()
+    return len(rows)
 
 
 def add_starter_components(db: Session, cfg: AppConfig) -> int:

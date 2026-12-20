@@ -1,14 +1,16 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Crown, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
-import { fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
+import { type RefObject, useEffect, useState } from 'react';
+import { fromRow, fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
+import { StepRows } from '@/components/StepRows';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
-import { Field, Input, Select, Textarea } from '@/components/ui/input';
+import { Field, Input, Select } from '@/components/ui/input';
 import { errorText, useLang, useT } from '@/i18n';
-import { api, type Rating, type Recipe, type RecipeVersion } from '@/lib/api';
-import { formatDate } from '@/lib/utils';
+import { api, type Rating, type Recipe, type RecipeVersion, type VersionCompare } from '@/lib/api';
+import { useDebounced } from '@/lib/hooks';
+import { cn, formatDate } from '@/lib/utils';
 
 export const RATING_TONE = { failed: 'danger', good: 'success', again: 'primary' } as const;
 
@@ -19,8 +21,52 @@ export function RatingBadge({ rating }: { rating: Rating }) {
   return <Badge tone={RATING_TONE[rating]}>{t(`rating.${rating}`)}</Badge>;
 }
 
+const CHANGE_TEXT = { added: 'text-success', changed: 'text-primary', removed: 'text-danger' } as const;
+
+/** R-VERSION-02: what a version changes, readable without opening it. */
+function Summary({ version }: { version: RecipeVersion }) {
+  const t = useT();
+  const parts = [
+    ...version.changes.map((c) => ({
+      key: `${c.change}-${c.name}`,
+      change: c.change,
+      text:
+        c.change === 'changed'
+          ? `${c.name} ${c.main || '—'} → ${c.version || '—'}`
+          : `${c.change === 'added' ? '+' : '−'} ${c.name} ${c.version}`.trim(),
+    })),
+    ...version.step_changes.map((s) => ({
+      key: `step-${s.change}-${s.number}`,
+      change: s.change,
+      text: t(`versions.step.${s.change}`, { n: s.number }),
+    })),
+  ];
+  return (
+    <span className="flex flex-wrap gap-x-3 text-xs" data-testid="version-changes">
+      {parts.length === 0 && <span className="text-muted">{t('versions.same')}</span>}
+      {parts.map((p) => (
+        <span key={p.key} className={CHANGE_TEXT[p.change]}>
+          {p.text}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** R-VERSION-01: dated variants of a recipe, compared with the main one, promoted in one click. */
-export function RecipeVersions({ recipe, onPromoted }: { recipe: Recipe; onPromoted: (r: Recipe) => void }) {
+export function RecipeVersions({
+  recipe,
+  onPromoted,
+  saveRecipe,
+  pending,
+}: {
+  recipe: Recipe;
+  onPromoted: (r: Recipe) => void;
+  /** Saves the form of the recipe first: a version copies what is on screen. */
+  saveRecipe: () => Promise<unknown>;
+  /** Set while the open version has unsaved changes: the form saves them with the recipe. */
+  pending: RefObject<(() => Promise<unknown>) | null>;
+}) {
   const t = useT();
   const lang = useLang();
   const qc = useQueryClient();
@@ -31,45 +77,64 @@ export function RecipeVersions({ recipe, onPromoted }: { recipe: Recipe; onPromo
   });
   const [open, setOpen] = useState<number | null>(null);
   const create = useMutation({
-    mutationFn: () => api.post<RecipeVersion>(`/recipes/${recipe.id}/versions`, {}),
+    mutationFn: async () => {
+      await saveRecipe();
+      return api.post<RecipeVersion>(`/recipes/${recipe.id}/versions`, {});
+    },
     onSuccess: (v) => {
       qc.invalidateQueries({ queryKey: key });
       setOpen(v.id);
     },
   });
+  // Closing a version, or opening another one, saves what was typed, like the window of the recipe.
+  const toggle = useMutation({
+    mutationFn: async (_: number) => pending.current?.(),
+    onSuccess: (_, id) => {
+      qc.invalidateQueries({ queryKey: key });
+      setOpen((o) => (o === id ? null : id));
+    },
+  });
+  const failed = create.error ?? toggle.error;
   return (
     <section className="flex flex-col gap-2" aria-label={t('versions.title')}>
       <div className="flex items-center gap-2">
         <h3 className="text-sm font-medium text-muted">{t('versions.title')}</h3>
-        <Button size="sm" variant="ghost" className="ml-auto text-primary" onClick={() => create.mutate()}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="ml-auto text-primary"
+          disabled={create.isPending}
+          onClick={() => create.mutate()}
+        >
           <Plus />
           {t('versions.new')}
         </Button>
       </div>
-      {create.error && <p className="text-sm text-danger">{errorText(lang, create.error)}</p>}
+      {failed && <p className="text-sm text-danger">{errorText(lang, failed)}</p>}
       {(versions.data ?? []).map((v) => (
         <div key={v.id} className="rounded-lg border border-border">
           <button
             type="button"
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm"
+            className="flex w-full flex-col gap-1 px-3 py-2 text-left text-sm"
             aria-expanded={open === v.id}
-            onClick={() => setOpen(open === v.id ? null : v.id)}
+            onClick={() => toggle.mutate(v.id)}
           >
-            <ChevronRight
-              className={`size-4 text-muted transition-transform ${open === v.id ? 'rotate-90' : ''}`}
-            />
-            <span className="font-medium">{t('versions.number', { n: v.number })}</span>
-            <span className="text-muted">{formatDate(v.created_at, lang)}</span>
-            <RatingBadge rating={v.rating} />
-            <span className="min-w-0 flex-1 truncate text-muted">{v.comment}</span>
-            <span className="shrink-0 text-xs text-muted" data-testid="version-changes">
-              {v.changes.length ? `${v.changes.length} ≠` : t('versions.same')}
+            <span className="flex w-full items-center gap-2">
+              <ChevronRight
+                className={`size-4 text-muted transition-transform ${open === v.id ? 'rotate-90' : ''}`}
+              />
+              <span className="font-medium">{t('versions.number', { n: v.number })}</span>
+              <span className="text-muted">{formatDate(v.created_at, lang)}</span>
+              <RatingBadge rating={v.rating} />
+              <span className="min-w-0 flex-1 truncate text-muted">{v.comment}</span>
             </span>
+            <Summary version={v} />
           </button>
           {open === v.id && (
             <VersionEditor
               recipe={recipe}
               version={v}
+              pending={pending}
               onSaved={() => qc.invalidateQueries({ queryKey: key })}
               onGone={(r) => {
                 setOpen(null);
@@ -87,11 +152,13 @@ export function RecipeVersions({ recipe, onPromoted }: { recipe: Recipe; onPromo
 function VersionEditor({
   recipe,
   version,
+  pending,
   onSaved,
   onGone,
 }: {
   recipe: Recipe;
   version: RecipeVersion;
+  pending: RefObject<(() => Promise<unknown>) | null>;
   onSaved: () => void;
   onGone: (promoted: Recipe | null) => void;
 }) {
@@ -100,7 +167,7 @@ function VersionEditor({
   const lang = useLang();
   const qc = useQueryClient();
   const [rows, setRows] = useState(toRows(version.ingredients));
-  const [steps, setSteps] = useState(version.steps.join('\n'));
+  const [steps, setSteps] = useState(version.steps);
   const [servings, setServings] = useState(version.base_servings);
   const [rating, setRating] = useState<Rating>(version.rating);
   const [comment, setComment] = useState(version.comment);
@@ -108,14 +175,32 @@ function VersionEditor({
   const body = () => ({
     base_servings: servings,
     ingredients: fromRows(rows),
-    steps: steps
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean),
+    steps: steps.map((s) => s.trim()).filter(Boolean),
     rating,
     comment,
   });
-  const save = useMutation({ mutationFn: () => api.put<RecipeVersion>(url, body()), onSuccess: onSaved });
+  const typed = JSON.stringify(body());
+  const [saved, setSaved] = useState(typed);
+  const persist = async () => {
+    await api.put<RecipeVersion>(url, JSON.parse(typed));
+    setSaved(typed);
+    qc.invalidateQueries({ queryKey: ['versions', recipe.id] });
+  };
+  const save = useMutation({ mutationFn: persist, onSuccess: onSaved });
+  useEffect(() => {
+    pending.current = typed === saved ? null : persist;
+    return () => {
+      pending.current = null;
+    };
+  });
+  // The differences follow the typing: the server compares, nothing is saved.
+  const draft = useDebounced(JSON.stringify({ ingredients: rows.map(fromRow), steps }), 250);
+  const compare = useQuery({
+    queryKey: ['version-compare', recipe.id, version.id, draft],
+    queryFn: () => api.post<VersionCompare>(`/recipes/${recipe.id}/versions/compare`, JSON.parse(draft)),
+    placeholderData: keepPreviousData,
+    staleTime: 0, // the main recipe may have changed since
+  }).data;
   const promote = useMutation({
     mutationFn: async () => {
       await api.put(url, body());
@@ -130,31 +215,20 @@ function VersionEditor({
   const error = save.error ?? promote.error ?? remove.error;
   return (
     <div className="flex flex-col gap-3 border-t border-border p-3">
-      {version.changes.length > 0 && (
-        <ul className="flex flex-col gap-0.5 text-sm" aria-label={t('versions.title')}>
-          {version.changes.map((c) => (
-            <li key={`${c.change}-${c.name}`}>
-              <span className="font-medium">{c.name}</span>{' '}
-              {c.change === 'changed' && (
-                <span className="text-muted">
-                  {c.main || '—'} → {c.version || '—'}
-                </span>
-              )}
-              {c.change === 'added' && (
-                <span className="text-success">
-                  + {t('versions.added')} {c.version}
-                </span>
-              )}
-              {c.change === 'removed' && <span className="text-danger">− {t('versions.removed')}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
       <div className="grid gap-3 sm:grid-cols-[120px_160px_1fr]">
-        <Field label={t('versions.servings')}>
+        <Field
+          label={
+            compare && compare.base_servings !== servings
+              ? `${t('versions.servings')} (${compare.base_servings} → ${servings})`
+              : t('versions.servings')
+          }
+        >
           <Input
             type="number"
             min={1}
+            className={cn(
+              compare && compare.base_servings !== servings && 'border-primary-border bg-primary-soft/60',
+            )}
             value={servings}
             onChange={(e) => setServings(Number(e.target.value))}
           />
@@ -173,10 +247,8 @@ function VersionEditor({
           <Input value={comment} onChange={(e) => setComment(e.target.value)} />
         </Field>
       </div>
-      <IngredientRows legend={t('recipes.ingredients')} value={rows} onChange={setRows} />
-      <Field label={t('recipes.steps')}>
-        <Textarea rows={4} value={steps} onChange={(e) => setSteps(e.target.value)} />
-      </Field>
+      <IngredientRows legend={t('recipes.ingredients')} value={rows} onChange={setRows} compare={compare} />
+      <StepRows value={steps} onChange={setSteps} compare={compare} />
       {error && <p className="text-sm text-danger">{errorText(lang, error)}</p>}
       <div className="flex flex-wrap gap-2">
         <Button

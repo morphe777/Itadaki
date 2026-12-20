@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -117,6 +117,10 @@ def default_ai_providers() -> list[AiProvider]:
     return [AiProvider(id="anthropic", kind="anthropic", name="Anthropic")]
 
 
+# R-DISC-08/09: a word given to the discovery engine (« airfryer », « street food »).
+Word = Annotated[str, Field(max_length=60)]
+
+
 class ListItem(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     category: str = ""
@@ -174,6 +178,13 @@ class AppConfig(BaseModel):
     discovery_min_rating: float = Field(default=4.0, ge=0, le=5)
     discovery_min_reviews: int = Field(default=5, ge=0, le=1000)  # under this number a rating does not count
     discovery_ideas_share: int = Field(default=30, ge=0, le=100)  # % of the titles taken from the ideas
+    discovery_keywords: list[Word] = Field(default_factory=list, max_length=60)  # R-DISC-08: tastes, favoured
+    discovery_excluded: list[Word] = Field(default_factory=list, max_length=60)  # R-DISC-09: never looked for
+
+    @field_validator("discovery_keywords", "discovery_excluded")
+    @classmethod
+    def _words(cls, v: list[str]) -> list[str]:
+        return equipment.unique(v)
 
     @field_validator("discovery_countries")
     @classmethod
@@ -233,7 +244,7 @@ class AppConfig(BaseModel):
     @field_validator("equipment")
     @classmethod
     def _equipment_list(cls, v: list[str]) -> list[str]:
-        return equipment.unique(v)  # R-EQUIP-02
+        return equipment.unique(map(equipment.tidy, v))  # R-EQUIP-02/06
 
     @field_validator("typical_week")
     @classmethod

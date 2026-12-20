@@ -95,6 +95,8 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
   const toast = useToast();
   const confirm = useConfirm();
   const a = useWeekActions(w, start);
+  // Where the dish is held: read when it is dropped (null with the keyboard).
+  const pointer = useRef<{ x: number; y: number } | null>(null);
   const [dragged, setDragged] = useState<Proposal | null>(null);
   // R-PLATE-01: the plate being composed for a free meal, or changed where it is placed.
   const [plate, setPlate] = useState<{ slot: Slot } | { proposal: Proposal } | null>(null);
@@ -167,6 +169,12 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
     return s ? mealLabel(s, lang, t) : '';
   };
   const dish = (id: string | number) => proposalOf(id)?.label ?? '';
+  const outsideGrid = () => {
+    const at = pointer.current;
+    return (
+      !!at && !document.elementsFromPoint(at.x, at.y).some((el) => el.closest('[data-testid=week-grid]'))
+    );
+  };
   const announcements: Announcements = {
     onDragStart: ({ active }) => t('wk.dnd.start', { dish: dish(active.id) }),
     onDragOver: ({ active, over }) =>
@@ -176,10 +184,18 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
     onDragEnd: ({ active, over }) =>
       over
         ? t('wk.dnd.end', { dish: dish(active.id), meal: mealName(over.id) })
-        : t('wk.dnd.endNone', { dish: dish(active.id) }),
+        : t(
+            placedIds.has(proposalOf(active.id)?.id ?? 0) && outsideGrid()
+              ? 'wk.dnd.endOut'
+              : 'wk.dnd.endNone',
+            {
+              dish: dish(active.id),
+            },
+          ),
     onDragCancel: () => t('wk.dnd.cancel'),
   };
   const onDragStart = (e: DragStartEvent) => setDragged(proposalOf(e.active.id) ?? null);
+  // R-PLACE-05: a placed dish dropped outside the table leaves its meal and goes back to « À placer ».
   // R-PLACE-03: a dish dropped on a filled meal swaps (placed dish) or sends the other one to « À placer ».
   const onDragEnd = (e: DragEndEvent) => {
     setDragged(null);
@@ -187,6 +203,8 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
     const p = proposalOf(e.active.id);
     if (slot && p && slot.proposal_id !== p.id)
       a.patchSlot.mutate({ id: slot.id, data: { proposal_id: p.id } });
+    const from = p && w.slots.find((s) => s.proposal_id === p.id);
+    if (!e.over && from && outsideGrid()) a.patchSlot.mutate({ id: from.id, data: { proposal_id: null } });
   };
 
   const go = (days: number) => navigate({ to: '/', search: { start: addDays(w.start_date, days) } });
@@ -225,7 +243,10 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={collision}
+      collisionDetection={(args) => {
+        pointer.current = args.pointerCoordinates;
+        return collision(args);
+      }}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onDragCancel={() => setDragged(null)}

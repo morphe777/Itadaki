@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from itadaki.domain.versions import compare
+from itadaki.domain.versions import compare, compare_rows, compare_steps
 
 
 def test_R_VERSION_01_compare_added_removed_changed():
@@ -81,3 +81,57 @@ def test_R_VERSION_01_versions_leave_with_their_recipe(client):
     client.post(f"/api/recipes/{r['id']}/versions", json={})
     client.delete(f"/api/recipes/{r['id']}")
     assert client.get(f"/api/recipes/{r['id']}/versions").status_code == 404
+
+
+def test_R_VERSION_02_line_by_line_with_the_detail_and_a_line_being_typed():
+    main = [
+        {"name": "Carotte", "quantity": 1, "unit": "pièce", "detail": "en dés"},
+        {"name": "Sel", "quantity": None, "unit": "", "detail": ""},
+    ]
+    version = [
+        {"name": "", "quantity": None, "unit": "", "detail": ""},
+        {"name": "Carotte", "quantity": 1, "unit": "pièce", "detail": "râpée"},
+    ]
+    rows, removed = compare_rows(main, version)
+    assert [r["change"] for r in rows] == ["", "changed"]
+    assert (rows[1]["main"], rows[1]["version"]) == ("1 pièce · en dés", "1 pièce · râpée")
+    assert removed == [main[1]]
+
+
+def test_R_VERSION_02_the_same_ingredient_twice_is_compared_line_by_line():
+    oil = [{"name": "Huile", "quantity": q, "unit": "cl", "detail": ""} for q in (1, 2)]
+    assert compare(oil, oil) == []
+
+
+def test_R_VERSION_02_steps_added_changed_removed():
+    main = ["Cuire le riz 10 min.", "Couper la viande.", "Servir."]
+    version = ["Cuire le riz 12 min.", "Servir.", "Ajouter la coriandre ciselée."]
+    rows, removed = compare_steps(main, version)
+    assert [r["change"] for r in rows] == ["changed", "", "added"]
+    assert [p for p in rows[0]["parts"] if p["change"]] == [
+        {"text": "10", "change": "removed"},
+        {"text": "12", "change": "added"},
+    ]
+    assert removed == [{"position": 1, "text": "Couper la viande."}]
+    assert compare_steps(main, main) == ([{"change": "", "parts": []}] * 3, [])
+    assert compare_steps([], []) == ([], [])
+
+
+def test_R_VERSION_02_a_draft_is_compared_without_being_saved(client):
+    body = {"name": "Riz", "ingredients": [{"name": "Riz", "quantity": 200, "unit": "g"}], "steps": ["Cuire 10 min."]}
+    rid = client.post("/api/recipes", json=body).json()["id"]
+    v = client.post(f"/api/recipes/{rid}/versions", json={}).json()
+    assert (v["ingredients"][0]["quantity"], v["steps"], v["step_changes"]) == (200, ["Cuire 10 min."], [])
+    draft = {"ingredients": [{"name": "Riz", "quantity": 150, "unit": "g"}], "steps": ["Cuire 8 min.", "Servir."]}
+    seen = client.post(f"/api/recipes/{rid}/versions/compare", json=draft).json()
+    assert seen["ingredients"] == [{"name": "Riz", "change": "changed", "main": "200 g", "version": "150 g"}]
+    assert [s["change"] for s in seen["steps"]] == ["changed", "added"]
+    assert client.get(f"/api/recipes/{rid}/versions").json()[0]["changes"] == []  # nothing saved
+    v = client.put(f"/api/recipes/{rid}/versions/{v['id']}", json=draft).json()
+    assert v["step_changes"] == [{"number": 1, "change": "changed"}, {"number": 2, "change": "added"}]
+
+
+def test_R_VERSION_02_punctuation_is_not_part_of_the_changed_words():
+    """Bug: « coco. » → « coco et mijoter. » showed « coco » as removed then added."""
+    rows, _ = compare_steps(["Ajouter le lait de coco."], ["Ajouter le lait de coco et mijoter."])
+    assert [p for p in rows[0]["parts"] if p["change"]] == [{"text": " et mijoter", "change": "added"}]

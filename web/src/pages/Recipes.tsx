@@ -16,22 +16,22 @@ import { useEffect, useRef, useState } from 'react';
 import { EquipmentPicker } from '@/components/Equipment';
 import { countryOptions, Flag } from '@/components/Flag';
 import { fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
+import { PageHeader } from '@/components/PageHeader';
 import { type PhotoChange, PhotoPicker, savePhoto, Thumb } from '@/components/RecipePhoto';
 import { RecipeVersions } from '@/components/RecipeVersions';
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Dialog } from '@/components/ui/dialog';
-import { PageTitle } from '@/components/ui/heading';
 import { Checkbox, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Component, type Idea, PROTEINS, type Recipe, STARCHES } from '@/lib/api';
-import { useConfig } from '@/lib/hooks';
+import { useChanged, useConfig } from '@/lib/hooks';
 import { fetchPicture, shrink } from '@/lib/image';
 import { useRowKeys } from '@/lib/rowKeys';
-import { cn, formatDate, formatQty } from '@/lib/utils';
+import { formatDate, formatQty } from '@/lib/utils';
 import { DiscoveryList } from './Discoveries';
 
 type Tab = 'recipes' | 'discoveries' | 'ideas' | 'components';
@@ -52,29 +52,15 @@ export function RecipesPage() {
   }, [search.tab, search.open]);
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center gap-4">
-        <PageTitle>{t('nav.recipes')}</PageTitle>
-        <div
-          className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-border bg-surface-sunken p-0.5 pointer-coarse:h-12"
-          role="tablist"
-        >
-          {(['recipes', 'discoveries', 'ideas', 'components'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={tab === k}
-              className={cn(
-                'h-full rounded-md px-3 text-sm font-medium transition-colors pointer-coarse:px-4',
-                tab === k ? 'bg-surface text-foreground shadow-sm' : 'text-muted hover:text-foreground',
-              )}
-              onClick={() => setTab(k)}
-            >
-              {t(`recipes.tab.${k}`)}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader
+        title={t('nav.recipes')}
+        tabs={(['recipes', 'discoveries', 'ideas', 'components'] as const).map((key) => ({
+          key,
+          label: t(`recipes.tab.${key}`),
+        }))}
+        value={tab}
+        onChange={setTab}
+      />
       {tab === 'recipes' && <RecipeList openId={search.open} />}
       {tab === 'discoveries' && <DiscoveryList />}
       {tab === 'ideas' && <IdeaList />}
@@ -305,7 +291,13 @@ function ImportDialog({
     },
   });
   return (
-    <Dialog open onClose={onClose} title={t('recipes.import')} className="w-[min(560px,calc(100vw-32px))]">
+    <Dialog
+      open
+      onClose={onClose}
+      onOutside={() => !run.isPending && onClose()}
+      title={t('recipes.import')}
+      className="w-[min(560px,calc(100vw-32px))]"
+    >
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {
@@ -392,40 +384,47 @@ function RecipeEditor({
     qc.invalidateQueries({ queryKey: ['week'] }); // R-RECIPE-01: a deleted recipe leaves the weeks
     onClose();
   };
+  const pendingVersion = useRef<(() => Promise<unknown>) | null>(null);
+  const persist = async () => {
+    await pendingVersion.current?.(); // R-VERSION-02: the open version is saved with its recipe
+    const body = {
+      name,
+      base_servings: servings,
+      status,
+      tags: splitList(tags),
+      equipment,
+      ingredients: fromRows(ingredients),
+      steps: steps
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      notes,
+      source_url: url,
+      country,
+      prep_minutes: minutesValue(prep),
+      cook_minutes: minutesValue(cook),
+      original_name: originalName.trim(),
+      main_starch: starch,
+      main_protein: protein,
+    };
+    const saved = await (recipe
+      ? api.put<Recipe>(`/recipes/${recipe.id}`, body)
+      : api.post<Recipe>('/recipes', body));
+    // R-PHOTO-01: the photo is saved with the form, once the recipe exists.
+    await savePhoto(saved.id, photo);
+    return saved;
+  };
   const save = useMutation({
-    mutationFn: async () => {
-      const body = {
-        name,
-        base_servings: servings,
-        status,
-        tags: splitList(tags),
-        equipment,
-        ingredients: fromRows(ingredients),
-        steps: steps
-          .split('\n')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        notes,
-        source_url: url,
-        country,
-        prep_minutes: minutesValue(prep),
-        cook_minutes: minutesValue(cook),
-        original_name: originalName.trim(),
-        main_starch: starch,
-        main_protein: protein,
-      };
-      const saved = await (recipe
-        ? api.put<Recipe>(`/recipes/${recipe.id}`, body)
-        : api.post<Recipe>('/recipes', body));
-      // R-PHOTO-01: the photo is saved with the form, once the recipe exists.
-      await savePhoto(saved.id, photo);
-      return saved;
-    },
+    mutationFn: persist,
     onSuccess: done,
     onError: (e: Error) => setError(errorText(lang, e)),
   });
   const remove = useMutation({ mutationFn: () => api.del(`/recipes/${recipe?.id}`), onSuccess: done });
-  // A click outside the window saves and closes, like « Save » (choice of Mehdi); an invalid form stays open.
+  // R-DIALOG-01: a click outside saves what was changed and closes; an invalid form stays open.
+  const changed = useChanged([
+    [name, servings, status, tags, equipment, ingredients, steps, notes, url],
+    [country, prep, cook, originalName, starch, protein],
+  ]);
   const form = useRef<HTMLFormElement>(null);
   return (
     <Dialog
@@ -433,7 +432,11 @@ function RecipeEditor({
       onClose={onClose}
       title={recipe ? recipe.name : t('recipes.new')}
       className="w-[min(820px,calc(100vw-32px))]"
-      onOutside={() => !save.isPending && form.current?.requestSubmit()}
+      onOutside={() => {
+        if (save.isPending) return;
+        if (changed || photo || pendingVersion.current) form.current?.requestSubmit();
+        else onClose();
+      }}
     >
       <form
         ref={form}
@@ -523,7 +526,18 @@ function RecipeEditor({
           <CalendarPlus />
           {t('recipes.datedNote')}
         </Button>
-        {recipe && onReplaced && <RecipeVersions recipe={recipe} onPromoted={onReplaced} />}
+        {recipe && onReplaced && (
+          <RecipeVersions
+            recipe={recipe}
+            onPromoted={onReplaced}
+            pending={pendingVersion}
+            saveRecipe={async () => {
+              if (!form.current?.reportValidity()) throw new Error('the recipe form is not valid');
+              await persist();
+              qc.invalidateQueries({ queryKey: ['recipes'] });
+            }}
+          />
+        )}
         <Field label={t('recipes.source')}>
           <Input value={url} onChange={(e) => setUrl(e.target.value)} />
         </Field>
@@ -701,6 +715,23 @@ function ComponentList({ openId }: { openId?: number }) {
   useOpenFromSearch(openId, loadComponent, setEditing);
   const lang = useLang();
   const toast = useToast();
+  const confirm = useConfirm();
+  // R-COMP-01: the same change on every ticked component.
+  const [ticked, setTicked] = useState<ReadonlySet<string | number>>(new Set());
+  const bulk = useMutation({
+    mutationFn: (category: Component['category'] | null) =>
+      api.post<{ changed: number }>('/components/bulk', {
+        ids: [...ticked],
+        action: category ? 'category' : 'delete',
+        category,
+      }),
+    onSuccess: ({ changed }, category) => {
+      toast(t(category ? 'components.bulkMoved' : 'components.bulkDeleted', { n: changed }));
+      setTicked(new Set());
+      qc.invalidateQueries({ queryKey: ['components'] });
+    },
+    onError: (e: Error) => toast(errorText(lang, e), { tone: 'error' }),
+  });
   // R-PLATE-02: everyday basics, only the missing ones.
   const starter = useMutation({
     mutationFn: () => api.post<{ added: number }>('/components/starter'),
@@ -713,7 +744,43 @@ function ComponentList({ openId }: { openId?: number }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="mr-auto text-sm text-muted">{t('components.help')}</p>
+        {ticked.size === 0 ? (
+          <p className="mr-auto text-sm text-muted">{t('components.help')}</p>
+        ) : (
+          <fieldset className="mr-auto flex flex-wrap items-center gap-2" aria-label={t('components.bulk')}>
+            <span className="text-sm font-medium tabular">
+              {t('components.selected', { n: ticked.size })}
+            </span>
+            <Select
+              wrapperClassName="w-64"
+              aria-label={t('components.bulkCategory')}
+              value=""
+              disabled={bulk.isPending}
+              onChange={(e) => e.target.value && bulk.mutate(e.target.value as Component['category'])}
+            >
+              <option value="">{t('components.bulkCategory')}</option>
+              {(['protein', 'starch', 'vegetable', 'sauce'] as const).map((c) => (
+                <option key={c} value={c}>
+                  {t(`category.${c}`)}
+                </option>
+              ))}
+            </Select>
+            <Button
+              variant="danger"
+              disabled={bulk.isPending}
+              onClick={async () => {
+                if (await confirm(deleteAsk(t, t('components.bulkConfirm', { n: ticked.size }))))
+                  bulk.mutate(null);
+              }}
+            >
+              <Trash2 />
+              {t('common.delete')}
+            </Button>
+            <Button variant="ghost" onClick={() => setTicked(new Set())}>
+              {t('components.unselect')}
+            </Button>
+          </fieldset>
+        )}
         <Button disabled={starter.isPending} onClick={() => starter.mutate()}>
           <Sprout />
           {t('components.starter')}
@@ -726,6 +793,7 @@ function ComponentList({ openId }: { openId?: number }) {
       <SortableTable<Component>
         rows={comps.data ?? []}
         rowKey={(r) => r.id}
+        selection={{ ticked, onChange: setTicked, label: (r) => r.name }}
         initialSort="category"
         columns={[
           {
@@ -765,6 +833,7 @@ function ComponentList({ openId }: { openId?: number }) {
           component={editing === 'new' ? null : editing}
           onClose={() => {
             setEditing(null);
+            setTicked(new Set()); // the component may have been deleted
             qc.invalidateQueries({ queryKey: ['components'] });
           }}
         />
@@ -815,13 +884,18 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
     mutationFn: () => api.del(`/components/${component?.id}`),
     onSuccess: onClose,
   });
-  const form = useRef<HTMLFormElement>(null); // click outside = save and close
+  const form = useRef<HTMLFormElement>(null);
+  const changed = useChanged([name, category, preparation, tags, equipment, minutes, yearRound, ingredients]); // R-DIALOG-01
   return (
     <Dialog
       open
       onClose={onClose}
       title={component ? component.name : t('components.new')}
-      onOutside={() => !save.isPending && form.current?.requestSubmit()}
+      onOutside={() => {
+        if (save.isPending) return;
+        if (changed) form.current?.requestSubmit();
+        else onClose();
+      }}
     >
       <form
         ref={form}

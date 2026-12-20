@@ -264,3 +264,21 @@ def test_R_MENU_01_a_meal_outside_tracking_is_not_redone(client):
     slot = w["slots"][0]
     client.patch(f"/api/weeks/{w['id']}/slots/{slot['id']}", json={"off_track": "Restaurant"})
     assert client.post(f"/api/weeks/{w['id']}/engine", json={"slot_id": slot["id"]}).status_code == 409
+
+
+def test_R_MENU_08_a_dish_waiting_to_be_placed_keeps_no_meal(client):
+    """Week of 22-12-2026: dishes taken off three dinners, others still waiting: « no meal to find »."""
+    seed(client)
+    configure(client, typical_week=only_meals(client, {"tue-dinner": None, "wed-dinner": None}))
+    week = open_week(client)
+    wid, slots = week["id"], [s for s in week["slots"] if s["covered"]]
+    for n, slot in enumerate(slots):
+        w = client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": recipe(client, f"Retiré {n}")}).json()
+        pid = next(p["id"] for p in w["proposals"] if p["label"] == f"Retiré {n}")
+        client.patch(f"/api/weeks/{wid}/slots/{slot['id']}", json={"proposal_id": pid})
+        client.patch(f"/api/weeks/{wid}/slots/{slot['id']}", json={"proposal_id": None})
+    w = run_engine(client, wid)
+    proposed = [p for p in w["proposals"] if p["status"] == "proposed" and not p["bonus"]]
+    assert {p["planned_position"] for p in proposed} == {s["position"] for s in slots}
+    assert not any(p["label"].startswith("Retiré") for p in w["proposals"] if p["status"] == "proposed")  # not again
+    assert [p["status"] for p in w["proposals"] if p["label"].startswith("Retiré")] == ["kept", "kept"]  # still there

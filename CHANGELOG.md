@@ -4,6 +4,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20
+### Added
+- Keywords of the discovery engine, as tags: « Keywords to favour » and « Never propose » in Administration › Discoveries, and the same two lists for one search (« Search now »). An excluded word is looked for in the title, the ingredients and the tags, and the AI also drops what belongs to it (« Mexican » leaves tacos out).
+- The spelling of a discovery keyword is corrected by the AI when it is added (« airfrayer » → « airfryer »); the correction is shown and can be undone. Without an AI the word stays as typed.
+- New step of the discovery engine, before the titles: the AI prepares combinations of keywords from those words and its own. The last 200 combinations are remembered with what they gave and never used again, so the searches do not go round in circles. The details of a search show them.
+- « Appliances that were missing » in Administration: the dishes the discovery engine left out for an appliance absent from the kitchen, counted by appliance. Once the appliance is in the list, its dishes may come back.
+- A discovery search shows its progress: a counter of the recipes found, the six steps on one line, the dish being worked on and its keywords, the last dishes tried and why they were left out, the time elapsed.
+- Recipe versions: what differs from the main recipe is coloured while typing (added, changed with the former value, removed with « Put back »), ingredients and steps, down to the words of a step. A closed version sums up its changes.
+- Components: several can be ticked, then deleted or moved to another category at once.
+
+### Changed
+- Week: a right click on a meal opens its menu; a placed dish dragged out of the table leaves its meal and goes back to « To place »; noon and evening have the same width, and every cell is drawn, those out of the plan too.
+- The follow-up of the menu engine names its steps, like the one of the discoveries.
+- Recipe status « Failed » is now « Rejected », like the rating of a meal.
+- A click outside any window closes it; what was changed is saved, and nothing is sent when nothing changed. A window that calls the AI closes without calling it.
+- Lists of words (equipment, keywords) show their tags inside the field.
+- « New version » saves the recipe first, then copies it whole; the steps of a version have one field each. An open version is saved with its recipe.
+- Only appliances can keep a dish out (menus and discoveries): saucepans, ladles, dishes and other common utensils never block.
+- Administration has two tabs: « Home » and « Technical ». The tabs of a page (Recipes, Administration) are on the line of its title, at the far right.
+- An equipment item is always written with a capital first letter and the rest in lower case.
+- The lowest rating of a meal is called « Rejected ».
+
+### Fixed
+- Menu engine: a dish waiting in « To place » kept a free meal for itself: after taking dishes off, « Propose dishes » could answer that no meal was left to find.
+- Week: the guests and note windows of a meal closed as soon as they opened from its menu.
+- A discovery no longer lists the whole equipment of the kitchen as needed.
+
 ## [0.5.1] - 2026-12-19
 ### Changed
 - The original title of a recipe is written in our alphabet (« Oyakodon », no longer « 親子丼 »), titles already stored included.

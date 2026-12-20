@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from typing import Any, Literal
@@ -15,8 +16,9 @@ from sqlalchemy.orm import Session
 from itadaki import __version__, photos, push, search, security, services, webpage
 from itadaki.api.access import enforce
 from itadaki.config import Settings
-from itadaki.domain import foods
-from itadaki.domain.config import AppConfig, MealProfile
+from itadaki.domain import discovery as rules
+from itadaki.domain import equipment, foods
+from itadaki.domain.config import AppConfig, MealProfile, Word
 from itadaki.domain.week import slot_guests, today_paris, upcoming_week_start
 from itadaki.engine import discovery
 from itadaki.engine import service as engine
@@ -35,6 +37,7 @@ from itadaki.models import (
 )
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("itadaki.api")
 
 
 def get_db(request: Request) -> Iterator[Session]:
@@ -329,6 +332,24 @@ def create_version(recipe_id: int, body: NewVersionIn, db: Session = DB) -> dict
     return services.version_dict(r, v)
 
 
+class DraftIngredientIn(BaseModel):
+    name: str = Field(default="", max_length=120)  # empty: the line is being typed
+    quantity: float | None = None
+    unit: str = ""
+    detail: str = Field(default="", max_length=160)
+
+
+class CompareIn(BaseModel):
+    ingredients: list[DraftIngredientIn] = Field(default=[], max_length=200)
+    steps: list[str] = Field(default=[], max_length=200)
+
+
+@router.post("/recipes/{recipe_id}/versions/compare")
+def compare_version(recipe_id: int, body: CompareIn, db: Session = DB) -> dict[str, Any]:
+    """R-VERSION-02: what a version being typed changes, line by line. Reads only, nothing is saved."""
+    return services.compare_draft(_recipe(db, recipe_id), [i.model_dump() for i in body.ingredients], body.steps)
+
+
 @router.put("/recipes/{recipe_id}/versions/{version_id}")
 def put_version(recipe_id: int, version_id: int, body: VersionIn, db: Session = DB) -> dict[str, Any]:
     r = _recipe(db, recipe_id)
@@ -443,7 +464,8 @@ def _discovery_run(run: DiscoveryRun | None) -> dict[str, Any] | None:
     if run is None:
         return None
     keys = ("id", "status", "trigger", "requested", "added", "tried", "step", "current", "log", "error")
-    return {k: getattr(run, k) for k in (*keys, "started_at", "finished_at")}
+    more = ("current_words", "keywords", "excluded", "combos", "started_at", "finished_at")
+    return {k: getattr(run, k) for k in (*keys, *more)}
 
 
 def _discovery_ready(request: Request, db: Session) -> str:
@@ -478,8 +500,35 @@ def list_discoveries(request: Request, db: Session = DB) -> dict[str, Any]:
     }
 
 
+@router.get("/equipment/missing")
+def list_missing_equipment(db: Session = DB) -> list[dict[str, Any]]:
+    """R-EQUIP-05: appliances absent from the kitchen, with the number and the names of the dishes left out for them."""
+    return discovery.missing_equipment(db, services.get_config(db).equipment)
+
+
+class WordIn(BaseModel):
+    word: str = Field(min_length=1, max_length=60)
+
+
+@router.post("/discoveries/spelling")
+def correct_keyword(body: WordIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-DISC-11: the keyword with its spelling corrected by the AI. checked = false: no AI answered, word unchanged."""
+    cfg, secrets = services.get_config(db), services.get_secrets(db)
+    word = " ".join(body.word.split())
+    if not settings_of(request).fake_llm and not cfg.ai_ready(secrets):
+        return {"word": word, "checked": False}
+    try:
+        llm = request.app.state.llm_factory(cfg, secrets)
+        return {"word": discovery.correct_word(cfg, llm, word), "checked": True}
+    except Exception as exc:  # a convenience: adding a keyword never fails because of it
+        log.warning("keyword_spelling_failed", extra={"error": str(exc)})
+        return {"word": word, "checked": False}
+
+
 class DiscoveryRunIn(BaseModel):
     count: int = Field(ge=1, le=50)
+    keywords: list[Word] = Field(default=[], max_length=30)  # R-DISC-08: directions of this search
+    excluded: list[Word] = Field(default=[], max_length=30)  # R-DISC-09: added to the permanent ones
 
 
 @router.post("/discoveries/run")
@@ -490,7 +539,10 @@ def run_discovery(body: DiscoveryRunIn, request: Request, db: Session = DB) -> d
     web = request.app.state.web_factory(cfg, secrets, llm)
     if web is None:
         raise HTTPException(409, "no internet search provider: add one in Administration")
-    run_id = discovery.start_run(request.app.state.db.sessions, body.count, "manual")
+    keywords, excluded = equipment.unique(body.keywords), equipment.unique(body.excluded)
+    if any(rules.excluded_by([*cfg.discovery_excluded, *excluded], [w]) for w in keywords):
+        raise HTTPException(422, "a keyword is also excluded")
+    run_id = discovery.start_run(request.app.state.db.sessions, body.count, "manual", keywords, excluded)
     request.app.state.run_discovery(run_id, llm, web)
     return {"run_id": run_id}
 
@@ -560,6 +612,20 @@ def create_component(body: ComponentIn, db: Session = DB) -> dict[str, Any]:
 def add_starter_components(db: Session = DB) -> dict[str, int]:
     """R-PLATE-02: add the missing starter components (everyday basics, quantities to adjust)."""
     return {"added": services.add_starter_components(db, services.get_config(db))}
+
+
+class ComponentsBulkIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=1000)
+    action: Literal["delete", "category"]
+    category: Literal["protein", "starch", "vegetable", "sauce"] | None = None
+
+
+@router.post("/components/bulk")
+def bulk_components(body: ComponentsBulkIn, db: Session = DB) -> dict[str, int]:
+    """R-COMP-01: delete several components, or change their category, all or nothing."""
+    if (body.action == "category") != (body.category is not None):
+        raise HTTPException(422, "a category goes with the « category » action only")
+    return {"changed": services.bulk_components(db, body.ids, body.category)}
 
 
 @router.put("/components/{component_id}")

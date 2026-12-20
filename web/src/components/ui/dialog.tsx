@@ -4,8 +4,9 @@ import { useT } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
 
-/** Native modal dialog: Escape closes it, focus stays inside. onOutside: called on a click outside the box (pressed
- * and released outside, so a text selection that ends outside does not count). */
+/** Native modal dialog: Escape closes it, focus stays inside. A click outside the box closes it too (R-DIALOG-01),
+ * pressed and released outside, so a text selection that ends outside does not count. onOutside: what a form does
+ * instead, to save what was changed. */
 export function Dialog({
   open,
   onClose,
@@ -32,8 +33,8 @@ export function Dialog({
     if (!open && d.open) d.close();
   }, [open]);
   const titleId = useId();
-  const outside = useRef(onOutside);
-  outside.current = onOutside;
+  const outside = useRef(onClose);
+  outside.current = onOutside ?? onClose;
   useEffect(() => {
     // The backdrop belongs to the <dialog> itself: a press there has the dialog as target, a press in the box has one
     // of its children. Pointer only: from the keyboard, Escape closes.
@@ -44,7 +45,7 @@ export function Dialog({
       pressedOutside = e.target === d;
     };
     const click = (e: MouseEvent) => {
-      if (outside.current && pressedOutside && e.target === d) outside.current();
+      if (pressedOutside && e.target === d) outside.current();
       pressedOutside = false;
     };
     d.addEventListener('pointerdown', down);

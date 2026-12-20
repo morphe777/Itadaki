@@ -1,0 +1,280 @@
+import { expect, test } from '@playwright/test';
+import { login } from './helpers';
+
+test('R-VERSION-02: a new version takes what is on screen; a version being typed is saved with the recipe', async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByRole('navigation').getByRole('link', { name: 'Recettes', exact: true }).click();
+  await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
+  let dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Nom').first().fill('Riz version e2e');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.getByRole('button', { name: 'Riz version e2e' }).click();
+  dialog = page.getByRole('dialog', { name: 'Riz version e2e' });
+  await dialog.getByRole('button', { name: 'Ajouter un ingrédient' }).click();
+  await dialog.getByRole('textbox', { name: 'Ingrédient', exact: true }).fill('Riz');
+  await dialog.getByLabel('Quantité').fill('200');
+  const versions = dialog.getByRole('region', { name: 'Versions' });
+  await versions.getByRole('button', { name: 'Nouvelle version' }).click(); // the recipe was not saved by hand
+  await expect(versions.getByLabel('Quantité')).toHaveValue('200');
+  await versions.getByLabel('Quantité').fill('150');
+  await page.mouse.click(10, 450); // outside the window: saves and closes
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Riz version e2e' }).click();
+  await expect(versions.getByTestId('version-changes')).toContainText('Riz 200 → 150');
+});
+
+test('R-COMP-01: several components moved to another category, then deleted', async ({ page }) => {
+  await login(page);
+  await page.goto('/recettes?tab=components');
+  const add = async (name: string) => {
+    await page.getByRole('button', { name: 'Nouveau composant' }).click();
+    await page.getByRole('dialog').getByLabel('Nom').first().fill(name);
+    await page.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+    await page.getByLabel(`Sélectionner ${name}`).check();
+  };
+  await add('Bloc e2e un');
+  await page.getByLabel('Sélectionner Bloc e2e un').uncheck();
+  await add('Bloc e2e deux');
+  await page.getByLabel('Sélectionner Bloc e2e un').check();
+  await expect(page.getByText('2 sélectionnés')).toBeVisible();
+  await page.getByLabel('Changer de catégorie…').selectOption({ label: 'Sauce' });
+  await expect(page.getByRole('row', { name: /Bloc e2e un/ })).toContainText('Sauce');
+  const before = await page.getByRole('row').count();
+  await page.getByLabel('Sélectionner Bloc e2e un').check();
+  await page.getByLabel('Sélectionner Bloc e2e deux').check();
+  await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Supprimer 2 composants ?' })
+    .or(page.getByRole('dialog').filter({ hasText: 'Supprimer 2 composants ?' }))
+    .first()
+    .getByRole('button', { name: 'Supprimer' })
+    .click();
+  await expect(page.getByRole('row')).toHaveCount(before - 2);
+});
+
+test('R-DISC-08..10: keywords and exclusions of a search, the combinations tried are shown', async ({
+  page,
+}) => {
+  await login(page);
+  await page.goto('/recettes?tab=discoveries');
+  const card = page.getByTestId('discovery-card');
+  await card.getByLabel('Nouvelles recettes').fill('1');
+  const keywords = card.getByRole('textbox', { name: 'Ex. : poulet, airfryer' });
+  await keywords.fill('poulet');
+  await keywords.press('Enter');
+  // R-DISC-11: corrected, said, undone, then corrected again in the word typed but not added.
+  await keywords.fill('wokfrayer');
+  await keywords.press('Enter');
+  await expect(card.getByText('« wokfrayer » corrigé en « wokfryer ».')).toBeVisible();
+  await card.getByRole('button', { name: 'Annuler' }).click();
+  await card.getByRole('button', { name: 'Retirer « wokfrayer »' }).click();
+  // The tags stay on the line of the field: both fields keep the same height.
+  const height = async (name: string) =>
+    (await card.getByRole('textbox', { name }).locator('..').boundingBox())?.height;
+  expect(await height('Ex. : poulet, airfryer')).toBe(await height('Ex. : mexicain, champignon'));
+  await keywords.fill('airfrayer'); // typed, not added: it counts too
+  await card.getByRole('textbox', { name: 'Ex. : mexicain, champignon' }).fill('mexicain');
+  await card.getByRole('button', { name: 'Chercher maintenant' }).click();
+  await expect(page.getByText('Dernière recherche : 1 trouvées sur 1 demandées.')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Retirer « airfryer »' })).toBeVisible();
+  await card.getByRole('button', { name: 'Détail de la recherche' }).click();
+  const tried = page.getByRole('list', { name: 'Mots-clés essayés' });
+  await expect(tried.getByText('poulet').first()).toBeVisible();
+  await expect(tried.getByText('1 trouvée(s) sur 1 essayée(s)')).toBeVisible();
+});
+
+test('administration: two tabs, unsaved changes kept from one to the other, a link opens the right one', async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByRole('link', { name: 'Administration' }).click();
+  await expect(page.getByRole('heading', { name: 'Convives' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Jetons' })).toHaveCount(0);
+  // The tabs are at the same place as in Recipes: far right, on the line of the title.
+  const right = async () => {
+    const box = await page.getByRole('tablist').boundingBox();
+    return box && [Math.round(box.x + box.width), Math.round(box.y)];
+  };
+  const here = await right();
+  await page.goto('/recettes');
+  await page.getByRole('tablist').waitFor();
+  expect(await right()).toEqual(here);
+  await page.goto('/administration');
+  await page.getByLabel('Ville').fill('Testville');
+  await page.getByLabel('Nouvel équipement').fill('airFRYER xl'); // R-EQUIP-06
+  await page.getByLabel('Nouvel équipement').press('Enter');
+  await expect(page.getByRole('button', { name: 'Retirer « Airfryer xl »' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Technique' }).click();
+  await expect(page.getByRole('heading', { name: 'Jetons' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Convives' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Maison' }).click();
+  await expect(page.getByLabel('Ville')).toHaveValue('Testville');
+  await page.getByRole('button', { name: 'Annuler' }).click();
+  await page.goto('/administration#notifications');
+  await expect(page.getByRole('heading', { name: 'Notifications' })).toBeInViewport();
+});
+
+test('R-DISC-12: a search going on shows the recipes found, the step, the dish and the last ones tried', async ({
+  page,
+}) => {
+  await login(page);
+  const real = await (await page.request.get('/api/discoveries')).json();
+  const run = {
+    id: 99,
+    status: 'running',
+    trigger: 'manual',
+    requested: 5,
+    added: 2,
+    tried: 3,
+    step: 'write',
+    current: 'Poulet karaage au airfryer',
+    current_words: ['poulet', 'airfryer'],
+    log: [
+      { title: 'Dakgalbi', result: 'ready', reason: '' },
+      { title: 'Jus vert', result: 'discarded', reason: 'demande « Centrifugeuse »' },
+      { title: 'Gyudon', result: 'ready', reason: '' },
+    ],
+    combos: [],
+    error: '',
+    started_at: new Date(Date.now() - 65_000).toISOString(),
+  };
+  await page.route('**/api/discoveries', (r) => r.fulfill({ json: { ...real, run } })); // the fake AI is too fast
+  await page.goto('/recettes?tab=discoveries');
+  const card = page.getByTestId('discovery-progress');
+  await expect(card.getByRole('status')).toHaveText('2/ 5 recettes trouvées');
+  await expect(card.locator('[aria-current=step]')).toHaveText('Recette');
+  await expect(card.getByText('Poulet karaage au airfryer')).toBeVisible();
+  await expect(card.getByText('airfryer', { exact: true })).toBeVisible(); // its keywords
+  await expect(card.getByText('plat 4, 15 essais au plus')).toBeVisible();
+  await expect(card.getByRole('list', { name: 'Derniers plats essayés' }).getByRole('listitem')).toHaveCount(
+    3,
+  );
+});
+
+test('R-DIALOG-01: a click outside closes any window, and saves only what was changed', async ({ page }) => {
+  await login(page);
+  const writes: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() !== 'GET') writes.push(`${r.method()} ${new URL(r.url()).pathname}`);
+  });
+  const dialog = page.locator('dialog[open]');
+  const outside = async () => {
+    await dialog.waitFor();
+    await page.mouse.click(10, 450);
+    await expect(dialog).toHaveCount(0);
+  };
+  // Nothing typed: just closed, even where a name is required.
+  await page.goto('/recettes');
+  await page.getByRole('button', { name: 'Nouvelle recette' }).click();
+  await outside();
+  await page.getByRole('button', { name: 'Importer depuis une page web' }).click();
+  await dialog.getByRole('textbox').fill('https://example.test/r'); // an AI call is never started by a click outside
+  await outside();
+  await page.goto('/recettes?tab=components');
+  await page.getByRole('button', { name: 'Nouveau composant' }).click();
+  await outside();
+  await page.getByRole('contentinfo').getByRole('button').first().click(); // what's new
+  await outside();
+  expect(writes).toEqual([]);
+  // Typed: saved, then closed.
+  await page.getByRole('button', { name: 'Nouveau composant' }).click();
+  await dialog.getByLabel('Nom').fill('Navets dehors e2e');
+  await outside();
+  expect(writes).toEqual(['POST /api/components']);
+  await page.getByRole('button', { name: 'Navets dehors e2e' }).click();
+  await outside();
+  expect(writes).toHaveLength(1); // opened, not changed: nothing sent
+});
+
+test('R-DIALOG-01: the note of a meal is saved by a click outside', async ({ page }) => {
+  await login(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Options du repas' }).first().click();
+  await page.getByRole('menuitem', { name: 'Repas hors suivi' }).click();
+  const event = page.getByLabel('Événement (amis, famille…)');
+  await expect(page.getByLabel(/^Repas hors suivi/)).toBeFocused(); // ready to type
+  await event.fill('Amis e2e');
+  await page.mouse.click(10, 450);
+  await expect(event).toBeHidden();
+  await expect(page.getByTestId('slot-0').getByText('Amis e2e')).toBeVisible();
+});
+
+test('R-ENG-02: the follow-up of the menu engine names its steps', async ({ page }) => {
+  await login(page);
+  const now = new Date().toISOString();
+  const run = { id: 99, status: 'running', step: 'check', turn: 2, max_turns: 3, error: '', report: {} };
+  await page.route(/\/api\/weeks\/by-date\//, async (r) => {
+    const week = await (await r.fetch()).json();
+    const last_run = {
+      ...week.last_run,
+      ...run,
+      started_at: now,
+      step_started_at: now,
+      finished_at: null,
+      one_meal: false,
+    };
+    await r.fulfill({ json: { ...week, last_run } });
+  });
+  await page.goto('/');
+  const card = page.getByTestId('engine-card');
+  await expect(card.locator('[aria-current=step]')).toHaveText('Règles');
+  await expect(card.getByRole('listitem')).toHaveText(['Plats', 'Menu', 'Règles', 'Relecture', 'Fin']);
+});
+
+test('week: same width at noon and in the evening, every cell drawn, menu by a right click', async ({
+  page,
+}) => {
+  await login(page);
+  await page.goto('/');
+  const grid = page.getByTestId('week-grid');
+  const noon = await grid.getByText('Midi', { exact: true }).boundingBox();
+  const evening = await grid.getByText('Soir', { exact: true }).boundingBox();
+  expect(Math.abs((noon?.width ?? 0) - (evening?.width ?? 9))).toBeLessThan(1);
+  const out = grid.getByTestId('out-of-week');
+  await expect(out.first()).toHaveText('Hors planning');
+  await expect(out.first()).toHaveCSS('border-left-width', '1px');
+  // The right click opens the menu of the three dots; on another meal, the menu of that one.
+  const item = page.getByRole('menuitem', { name: 'Repas hors suivi' });
+  await page.getByTestId('slot-1').click({ button: 'right', position: { x: 20, y: 10 } });
+  await expect(item).toBeVisible();
+  await page.getByTestId('slot-2').click({ button: 'right', position: { x: 20, y: 10 }, force: true });
+  await expect(item).toHaveCount(1);
+  await item.click();
+  await page.getByLabel(/^Repas hors suivi/).fill('Restes e2e');
+  await page.mouse.click(10, 450);
+  await expect(page.getByTestId('slot-2').getByText('Restes e2e')).toBeVisible();
+});
+
+test('R-PLACE-05: a dish dragged out of the table leaves its meal, and stays to place', async ({ page }) => {
+  await login(page);
+  await page.goto('/');
+  const slot = page.getByTestId('slot-1');
+  await slot.getByRole('button', { name: 'Choisir ou glisser un plat' }).click();
+  await page.getByRole('textbox', { name: 'Ajouter' }).fill('Soupe dehors e2e');
+  await page.getByRole('button', { name: /Créer la recette « Soupe dehors e2e »/ }).click();
+  const placed = slot.getByTestId('placed');
+  const drag = async (x: number, y: number) => {
+    const box = await placed.boundingBox();
+    if (!box) throw new Error('not visible');
+    await page.mouse.move(box.x + 20, box.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 40, box.y + 30, { steps: 3 });
+    await page.mouse.move(x, y, { steps: 10 });
+    await page.mouse.up();
+  };
+  // On a cell that takes no dish, still in the table: nothing changes.
+  const out = await page.getByTestId('out-of-week').first().boundingBox();
+  await drag((out?.x ?? 0) + 10, (out?.y ?? 0) + 10);
+  await expect(placed).toContainText('Soupe dehors e2e');
+  const title = await page.getByRole('heading', { level: 1 }).boundingBox();
+  await drag((title?.x ?? 0) + 10, (title?.y ?? 0) + 10);
+  await expect(placed).toHaveCount(0);
+  await page
+    .getByRole('button', { name: /^À placer · 1/ })
+    .or(page.getByRole('tab', { name: /^À placer · 1/ }))
+    .click();
+  await expect(page.getByText('Soupe dehors e2e').first()).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/week.png`, fullPage: true });
+});
