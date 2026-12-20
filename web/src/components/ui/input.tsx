@@ -9,9 +9,12 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
   useId,
+  useState,
 } from 'react';
 import { useT } from '@/i18n';
 import { cn } from '@/lib/utils';
+import { plainText } from './rich-text';
+import { Tip } from './tooltip';
 
 // 36 px on desktop (32 px in tables and slots), 44 px on touch screens.
 const field =
@@ -66,26 +69,29 @@ export function Checkbox({ className, ...props }: ComponentProps<'input'>) {
   );
 }
 
-/** The « i » next to a label: hover or focus (tap on a tablet) shows what the field is for. Hidden, the bubble takes
- * no room (display: none), so it never widens a window or a page. */
+/** The « i » next to a label: hover, focus or a tap shows what the field is for, under the name of the field. */
 export function InfoHint({ id, label, hint }: { id: string; label: string; hint: string }) {
   const t = useT();
+  const [open, setOpen] = useState(false);
   return (
-    <span className="group relative inline-flex">
-      <button
-        type="button"
-        aria-describedby={id}
-        className="inline-flex size-4 items-center justify-center rounded-full text-subtle hover:text-primary focus-visible:text-primary pointer-coarse:size-6"
-      >
-        <Info className="size-3.5" aria-hidden="true" />
-        <span className="sr-only">{t('common.helpAbout', { label })}</span>
-      </button>
-      <span
-        role="tooltip"
-        id={id}
-        className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1.5 hidden w-[min(18rem,calc(100vw-2rem))] -translate-x-1/2 rounded-md bg-foreground px-3 py-2 text-xs leading-5 font-normal text-background shadow-md group-focus-within:block group-hover:block"
-      >
-        {hint}
+    <span className="inline-flex">
+      <Tip title={label} label={hint} open={open} onOpenChange={setOpen}>
+        <button
+          type="button"
+          aria-describedby={id}
+          className="inline-flex size-4 items-center justify-center rounded-full text-subtle hover:text-primary focus-visible:text-primary pointer-coarse:size-6"
+          onClick={(e) => {
+            e.preventDefault(); // Radix closes a tooltip on a click; on a tablet, the tap is what opens it
+            setOpen(true);
+          }}
+        >
+          <Info className="size-3.5" aria-hidden="true" />
+          <span className="sr-only">{t('common.helpAbout', { label })}</span>
+        </button>
+      </Tip>
+      {/* What screen readers say, for the field too. */}
+      <span id={id} hidden>
+        {plainText(hint)}
       </span>
     </span>
   );

@@ -23,7 +23,11 @@ def component(client, name, category, minutes=None, **kw):
 def test_R_PLATE_01_structure():
     assert plate.valid_by_hand(["protein"]) and plate.valid_by_hand(["protein", "starch", "vegetable", "sauce"])
     assert not plate.valid_by_hand([]) and not plate.valid_by_hand(["protein", "protein"])
+    assert plate.valid_by_hand(["protein", "starch", *["vegetable"] * 4])
+    assert not plate.valid_by_hand(["vegetable"] * 5) and not plate.valid_by_hand(["sauce", "sauce"])
     assert plate.complete(["protein", "starch", "vegetable"])
+    assert plate.complete(["protein", "starch", "vegetable", "vegetable"])
+    assert not plate.complete(["protein", "starch", *["vegetable"] * 5])
     assert not plate.complete(["protein", "starch"])
 
 
@@ -75,3 +79,16 @@ def test_R_PLATE_01_a_recipe_is_not_a_plate(client):
     p = client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": rid}).json()["proposals"][0]
     r = client.put(f"/api/weeks/{wid}/proposals/{p['id']}/components", json={"component_ids": [cid]})
     assert r.status_code == 404
+
+
+def test_R_PLATE_01_several_vegetables_by_hand(client):
+    steak, potatoes = component(client, "Steak haché", "protein", 10), component(client, "Pommes sautées", "starch", 25)
+    veg = [component(client, n, "vegetable", 30) for n in ("Courgettes", "Carottes rôties", "Pois", "Navets", "Choux")]
+    wid = open_week(client)["id"]
+    url = f"/api/weeks/{wid}/proposals"
+    p = client.post(url, json={"component_ids": [steak, potatoes, *veg[:2]]}).json()["proposals"][0]
+    assert p["label"] == "Steak haché + Pommes sautées + Courgettes + Carottes rôties" and p["minutes"] == 30
+    change = f"{url}/{p['id']}/components"
+    assert client.put(change, json={"component_ids": [steak, *veg[:4]]}).status_code == 200
+    assert client.put(change, json={"component_ids": [steak, *veg]}).status_code == 422  # five
+    assert client.put(change, json={"component_ids": [steak, veg[0], veg[0]]}).status_code == 422  # twice the same

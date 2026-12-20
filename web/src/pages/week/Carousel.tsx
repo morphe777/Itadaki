@@ -95,11 +95,13 @@ export function ProposalsSection({
         </Tabs>
         <div className="flex items-center gap-1">
           {current === 'toPlace' && (
-            <Tip label={t('wk.placeHint')}>
-              <Button size="sm" variant="primary" disabled={placing || !hasFreeSlot} onClick={onPlace}>
-                <WandSparkles />
-                {t('wk.placeAll')}
-              </Button>
+            <Tip title={t('wk.placeAll')} label={t('wk.placeHint')}>
+              <span>
+                <Button size="sm" variant="primary" disabled={placing || !hasFreeSlot} onClick={onPlace}>
+                  <WandSparkles />
+                  {t('wk.placeAll')}
+                </Button>
+              </span>
             </Tip>
           )}
           <Button size="sm" variant="ghost" disabled={running} onClick={onNewSeries} data-testid="new-series">
@@ -296,9 +298,9 @@ function ProposalCard({
         )}
         <h3 className="text-[15px] leading-5 font-bold break-words">{p.label}</h3>
         {reason && (
-          <p className="line-clamp-2 text-xs text-muted" title={reason}>
-            {reason}
-          </p>
+          <Tip title={p.label} label={reason}>
+            <p className="line-clamp-2 text-xs text-muted">{reason}</p>
+          </Tip>
         )}
         {p.minutes !== null && (
           <span className="mt-auto flex items-center gap-1 pt-1 text-xs text-muted">
@@ -310,7 +312,7 @@ function ProposalCard({
       <div className="flex items-center gap-2 border-t border-border px-4 py-3">
         {p.status === 'proposed' && (
           <>
-            <Tip label={t('wk.select')}>
+            <Tip title={t('wk.select')} label={t('tip.select')}>
               <Button
                 size="sm"
                 variant="primary"
@@ -321,7 +323,7 @@ function ProposalCard({
                 <Check />
               </Button>
             </Tip>
-            <Tip label={t('wk.reject')}>
+            <Tip title={t('wk.reject')} label={t('tip.reject')}>
               <Button
                 size="icon-sm"
                 variant="danger-ghost"

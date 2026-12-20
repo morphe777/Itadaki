@@ -9,9 +9,10 @@ import { PageTitle } from '@/components/ui/heading';
 import { Checkbox, compactField, Input, Select } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
+import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
 import { type AppConfig, api, type ShoppingItem, type ShoppingList, type Week } from '@/lib/api';
-import { cn, formatQty } from '@/lib/utils';
+import { bullets, cn, formatQty } from '@/lib/utils';
 import { useWeek } from './Week';
 
 export function ShoppingPage() {
@@ -153,9 +154,12 @@ export function ShoppingPage() {
                       onSave={(name) => patch.mutate({ id: r.id, data: { name } })}
                     />
                     {r.detail && (
-                      <span title={r.detail} className="max-w-[45%] shrink-0 truncate text-xs text-muted">
-                        {r.detail}
-                      </span>
+                      <Tip
+                        title={r.name}
+                        label={bullets(r.detail.split(/, (?=\p{Lu})/u), (n) => t('tip.more', { n }))}
+                      >
+                        <span className="max-w-[45%] shrink-0 truncate text-xs text-muted">{r.detail}</span>
+                      </Tip>
                     )}
                   </div>
                 ),

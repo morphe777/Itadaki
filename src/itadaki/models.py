@@ -177,7 +177,8 @@ class Week(Base):
     # One-off needs: no longer used (removed in 0.4), kept so the old data stays.
     needs: Mapped[str] = mapped_column(Text, default="")
     checked_habits: Mapped[list[str]] = mapped_column(JSON, default=list)
-    engine_remarks: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # R-MENU-09: {position, short, text}; a plain sentence before 0.7.
+    engine_remarks: Mapped[list[Any]] = mapped_column(JSON, default=list)
     shopping_generated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     slots: Mapped[list[Slot]] = relationship(

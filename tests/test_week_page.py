@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import date
 
+from itadaki.domain import menu
 from itadaki.domain.ideas import Candidate, pick
+from itadaki.services import _remark
 from tests.conftest import seed, stock
 from tests.test_api import configure, open_week, run_engine
 
@@ -177,7 +179,9 @@ def test_R_MENU_05_no_other_dish_keeps_the_one_there(client):
     recipe(client, "Trop long", prep=90)
     w = run_engine(client, wid, replace_proposal_id=p["id"])
     assert next(x for x in w["proposals"] if x["id"] == p["id"])["status"] == "proposed"
-    assert "30 min" in w["engine_remarks"][0]
+    remark = w["engine_remarks"][0]  # R-MENU-09: a few words for the line, the whole sentence behind it
+    assert remark["short"] == "Aucun plat possible" and "30 min" in remark["text"]
+    assert remark["position"] == p["planned_position"]
 
 
 def test_R_MENU_03_forbidden_dishes_are_never_offered(client, box):
@@ -200,7 +204,7 @@ def test_R_MENU_02_empty_stock_is_said_and_nothing_at_all_is_refused(client):
     r = client.post(f"/api/weeks/{wid}/engine", json={})
     assert r.status_code == 409 and "no dish to propose" in r.text
     seed(client)
-    assert any("Stock de découvertes vide" in x for x in run_engine(client, wid)["engine_remarks"])
+    assert any("Stock de découvertes vide" in x["text"] for x in run_engine(client, wid)["engine_remarks"])
 
 
 def test_R_DISC_02_another_dish_does_not_reject_a_discovery_for_good(client):
@@ -282,3 +286,22 @@ def test_R_MENU_08_a_dish_waiting_to_be_placed_keeps_no_meal(client):
     assert {p["planned_position"] for p in proposed} == {s["position"] for s in slots}
     assert not any(p["label"].startswith("Retiré") for p in w["proposals"] if p["status"] == "proposed")  # not again
     assert [p["status"] for p in w["proposals"] if p["label"].startswith("Retiré")] == ["kept", "kept"]  # still there
+
+
+def test_R_MENU_09_remarks_have_a_short_form_and_old_ones_stay_readable(client, box):
+    seed(client)
+    configure(client, max_iterations=1, typical_week=only_meals(client, {"tue-dinner": None}))
+    wid = open_week(client)["id"]
+    box.llm.rejections["red_team"] = 1
+    w = run_engine(client, wid)
+    said = next(r for r in w["engine_remarks"] if "red_team" in r["text"])
+    assert (said["short"], said["position"]) == ("Trop de féculents", w["slots"][0]["position"])
+    assert all(r["short"] for r in w["engine_remarks"])
+    old = _remark("Semaine monotone.")  # stored before 0.7
+    assert old == {"position": None, "short": "", "text": "Semaine monotone."}
+
+
+def test_R_MENU_09_every_remark_of_a_given_menu_has_a_short_form():
+    blocking = {"empty", "unknown", "plate", "duplicate", "time", "limit"}  # never in a menu that is given
+    for lang in ("fr", "en"):
+        assert set(menu.TEXT[lang]) - blocking == set(menu.SHORT[lang])

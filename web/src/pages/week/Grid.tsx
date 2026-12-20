@@ -8,6 +8,7 @@ import {
   MoreHorizontal,
   NotebookPen,
   PartyPopper,
+  Pencil,
   Plus,
   RefreshCw,
   Sparkles,
@@ -60,7 +61,7 @@ export interface GridProps {
   renderChooser: (slot: Slot, close: () => void) => ReactNode;
 }
 
-/** The meals table: one row per day, MIDI and SOIR columns of the same width. */
+/** The meals table: one row per day, MIDI and SOIR columns of the same width. As high as the cards on its right. */
 export function WeekGrid(props: GridProps) {
   const t = useT();
   const lang = useLang();
@@ -69,7 +70,7 @@ export function WeekGrid(props: GridProps) {
   const locale = lang === 'en' ? 'en-GB' : 'fr-FR';
   return (
     <div
-      className="min-w-0 overflow-hidden rounded-[20px] border border-border bg-surface"
+      className="flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-border bg-surface"
       data-testid="week-grid"
     >
       <div className="grid grid-cols-[72px_minmax(0,1fr)_minmax(0,1fr)] bg-band text-2xs font-semibold tracking-[0.08em] text-muted uppercase sm:grid-cols-[96px_minmax(0,1fr)_minmax(0,1fr)]">
@@ -83,7 +84,7 @@ export function WeekGrid(props: GridProps) {
         return (
           <div
             key={d}
-            className="grid min-h-[60px] grid-cols-[72px_minmax(0,1fr)_minmax(0,1fr)] border-t border-border sm:grid-cols-[96px_minmax(0,1fr)_minmax(0,1fr)]"
+            className="grid min-h-[68px] shrink-0 grow grid-cols-[72px_minmax(0,1fr)_minmax(0,1fr)] border-t border-border sm:grid-cols-[96px_minmax(0,1fr)_minmax(0,1fr)]"
           >
             <div className={cn('flex flex-col justify-center px-3 py-2', weekend && 'text-primary')}>
               <span
@@ -142,7 +143,25 @@ function SlotCell({
   const placed = slot.proposal_id ? byId.get(slot.proposal_id) : undefined;
   const pending = rowProposal(slot, week.proposals);
   const isFree = free(slot);
-  const dinner = slot.meal === 'dinner';
+  // Like tags: on the line of the country and the guests, never on a line of their own.
+  const tags = slot.covered && ((!slot.fixed && slot.profile) || slot.event) && (
+    <>
+      {!slot.fixed && slot.profile && (
+        <span className="flex shrink-0 items-center gap-1">
+          <Dumbbell className="size-3.5 shrink-0" aria-hidden="true" />
+          {t(`profile.${slot.profile}`)}
+        </span>
+      )}
+      {slot.event && (
+        <span className="flex min-w-0 items-center gap-1 font-medium text-primary">
+          <PartyPopper className="size-3.5 shrink-0" aria-hidden="true" />
+          <span className="truncate">{slot.event}</span>
+        </span>
+      )}
+    </>
+  );
+  const dish = placed ?? (slot.fixed || slot.off_track ? undefined : pending); // the one a plate can be changed on
+  const ownLine = !!(slot.fixed || placed || (pending && !running && !slot.off_track)); // the dish shows them itself
 
   let body: ReactNode;
   if (!slot.covered) {
@@ -154,12 +173,12 @@ function SlotCell({
         country={slot.country}
         name={slot.fixed}
         guests={slot.guests}
-        dinner={dinner}
+        tags={tags}
         icon={<Lock className="size-3.5 shrink-0 text-subtle" aria-label={t('wk.fixed')} />}
       />
     );
   } else if (placed) {
-    body = <PlacedDish proposal={placed} slot={slot} dinner={dinner} />;
+    body = <PlacedDish proposal={placed} slot={slot} tags={tags} />;
   } else if (slot.off_track) {
     body = (
       <span className="flex items-center gap-2 text-sm text-muted italic">
@@ -178,7 +197,9 @@ function SlotCell({
     body = (
       <PendingRow
         p={pending}
+        tags={tags}
         canOther={hasOther(slot)}
+        onEdit={pending.kind === 'plate' ? () => onEditPlate(pending) : undefined}
         onSelect={onSelect}
         onOther={onOther}
         onReject={onReject}
@@ -225,6 +246,9 @@ function SlotCell({
     >
       <div className="flex min-w-0 items-center gap-1">
         <div className="min-w-0 flex-1">{body}</div>
+        {!ownLine && tags && (
+          <div className="flex max-w-[45%] items-center gap-2 pl-1 text-xs text-muted">{tags}</div>
+        )}
         <Popover open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
           <PopoverAnchor asChild>
             <span className="self-start">
@@ -237,7 +261,7 @@ function SlotCell({
                 onEdit={setEditing}
                 onRedo={slot.fixed || slot.off_track || busy ? undefined : () => onRedo(slot)}
                 redoLabel={t(placed || pending ? 'wk.redo' : 'wk.redoFree')}
-                onEditPlate={placed?.kind === 'plate' ? () => onEditPlate(placed) : undefined}
+                onEditPlate={dish?.kind === 'plate' && !busy ? () => onEditPlate(dish) : undefined}
               />
             </span>
           </PopoverAnchor>
@@ -262,18 +286,6 @@ function SlotCell({
           </PopoverContent>
         </Popover>
       </div>
-      {slot.covered && !slot.fixed && slot.profile && (
-        <span className="flex items-center gap-1 text-xs text-muted">
-          <Dumbbell className="size-3.5 shrink-0" aria-hidden="true" />
-          {t(`profile.${slot.profile}`)}
-        </span>
-      )}
-      {slot.covered && slot.event && (
-        <span className="flex items-center gap-1 text-xs font-medium text-primary">
-          <PartyPopper className="size-3.5 shrink-0" aria-hidden="true" />
-          {slot.event}
-        </span>
-      )}
     </div>
   );
 }
@@ -284,7 +296,7 @@ function Dish({
   country,
   name,
   guests,
-  dinner,
+  tags,
   icon,
   badge,
 }: {
@@ -292,7 +304,7 @@ function Dish({
   country: string;
   name: string;
   guests: number;
-  dinner: boolean;
+  tags?: ReactNode;
   icon?: ReactNode;
   badge?: ReactNode;
 }) {
@@ -301,19 +313,11 @@ function Dish({
   return (
     <span className="flex min-w-0 items-center gap-3">
       {photo ? (
-        <img
-          src={photo}
-          alt=""
-          loading="lazy"
-          className={cn('h-12 shrink-0 rounded-lg object-cover', dinner ? 'w-[60px]' : 'w-12')}
-        />
+        <img src={photo} alt="" loading="lazy" className="h-12 w-[64px] shrink-0 rounded-lg object-cover" />
       ) : (
         <span
           aria-hidden="true"
-          className={cn(
-            'inline-flex h-12 shrink-0 items-center justify-center rounded-lg bg-surface-sunken',
-            dinner ? 'w-[60px]' : 'w-12',
-          )}
+          className="inline-flex h-12 w-[64px] shrink-0 items-center justify-center rounded-lg bg-surface-sunken"
         >
           {country ? <Flag code={country} className="text-base" /> : null}
         </span>
@@ -324,21 +328,24 @@ function Dish({
           <span className="break-words">{name}</span>
           {badge}
         </span>
-        <span className="flex items-center gap-1.5 text-xs text-muted">
+        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
           {country && (
             <>
               <Flag code={country} />
-              {countryName(country, lang)} ·
+              <span className="truncate">{countryName(country, lang)}</span>
+              <span aria-hidden="true">·</span>
             </>
           )}
-          <span className="tabular">{t('wk.persons', { n: guests })}</span>
+          <span className="shrink-0 tabular">{t('wk.persons', { n: guests })}</span>
+          {tags && <span aria-hidden="true">·</span>}
+          {tags}
         </span>
       </span>
     </span>
   );
 }
 
-function PlacedDish({ proposal, slot, dinner }: { proposal: Proposal; slot: Slot; dinner: boolean }) {
+function PlacedDish({ proposal, slot, tags }: { proposal: Proposal; slot: Slot; tags: ReactNode }) {
   const t = useT();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `p-${proposal.id}` });
   return (
@@ -359,7 +366,7 @@ function PlacedDish({ proposal, slot, dinner }: { proposal: Proposal; slot: Slot
         country={proposal.country}
         name={proposal.label}
         guests={slot.guests}
-        dinner={dinner}
+        tags={tags}
         badge={
           ENGINE_SOURCES.has(proposal.source) ? (
             <span className="rounded-full border border-success-border bg-success-soft px-1.5 text-2xs font-medium text-success">
@@ -375,13 +382,18 @@ function PlacedDish({ proposal, slot, dinner }: { proposal: Proposal; slot: Slot
 /** A proposal in its row: dashed frame, « PROPOSITION », the dish, ✓ ↻ ✕. */
 function PendingRow({
   p,
+  tags,
   canOther,
+  onEdit,
   onSelect,
   onOther,
   onReject,
 }: {
   p: Proposal;
+  tags: ReactNode;
   canOther: boolean;
+  /** Only for a composed plate. */
+  onEdit?: () => void;
   onSelect: (p: Proposal) => void;
   onOther: (p: Proposal) => void;
   onReject: (p: Proposal) => void;
@@ -393,20 +405,30 @@ function PendingRow({
       className="flex min-w-0 items-center gap-2 rounded-xl border border-dashed border-primary-border bg-primary-softer px-3 py-1.5"
     >
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-2xs font-semibold tracking-[0.08em] text-primary uppercase">
-          {t('wk.proposal')}
+        <span className="flex min-w-0 items-center gap-2 text-xs text-muted">
+          <span className="shrink-0 text-2xs font-semibold tracking-[0.08em] text-primary uppercase">
+            {t('wk.proposal')}
+          </span>
+          {tags}
         </span>
         <span className="flex items-center gap-1.5 text-sm font-semibold">
           <Flag code={p.country} />
           <span className="break-words">{p.label}</span>
         </span>
       </div>
-      <Tip label={t('wk.select')}>
+      <Tip title={t('wk.select')} label={t('tip.select')}>
         <Button size="icon-sm" variant="primary" aria-label={t('wk.select')} onClick={() => onSelect(p)}>
           <Check />
         </Button>
       </Tip>
-      <Tip label={canOther ? t('wk.other') : t('wk.otherNone')}>
+      {onEdit && (
+        <Tip title={t('plate.edit')} label={t('tip.editPlate')}>
+          <Button size="icon-sm" variant="ghost" aria-label={t('plate.edit')} onClick={onEdit}>
+            <Pencil />
+          </Button>
+        </Tip>
+      )}
+      <Tip title={t('wk.other')} label={canOther ? t('tip.other') : t('wk.otherNone')}>
         {/* A disabled button gets no pointer events: the span keeps the tooltip. */}
         <span>
           <Button
@@ -420,7 +442,7 @@ function PendingRow({
           </Button>
         </span>
       </Tip>
-      <Tip label={t('wk.reject')}>
+      <Tip title={t('wk.reject')} label={t('tip.reject')}>
         <Button size="icon-sm" variant="danger-ghost" aria-label={t('wk.reject')} onClick={() => onReject(p)}>
           <X />
         </Button>

@@ -14,6 +14,7 @@ import {
   SunMoon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Tip } from '@/components/ui/tooltip';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -90,21 +91,24 @@ export function Layout() {
             ))}
           </nav>
           <div className="flex items-center gap-1 justify-self-end">
-            <Button
-              variant="ghost"
-              size="sm"
-              title={t('search.open')}
-              aria-label={t('search.open')}
-              onClick={() => setSearching(true)}
-            >
-              <Search />
-              <kbd className="text-2xs text-subtle max-lg:hidden">⌘K</kbd>
-            </Button>
+            <Tip title={t('search.open')} label={t('tip.search')}>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={t('search.open')}
+                onClick={() => setSearching(true)}
+              >
+                <Search />
+                <kbd className="text-2xs text-subtle max-lg:hidden">⌘K</kbd>
+              </Button>
+            </Tip>
             <ThemeToggle />
-            <Button variant="ghost" size="sm" onClick={logout} title={t('nav.logout')}>
-              <LogOut />
-              <span className="max-lg:sr-only">{t('nav.logout')}</span>
-            </Button>
+            <Tip title={t('nav.logout')}>
+              <Button variant="ghost" size="sm" onClick={logout}>
+                <LogOut />
+                <span className="max-lg:sr-only">{t('nav.logout')}</span>
+              </Button>
+            </Tip>
           </div>
         </div>
       </header>
@@ -145,20 +149,24 @@ function ThemeToggle() {
   const Icon = ICON[theme];
   const label = t('nav.theme', { current: t(`theme.${theme}`), next: t(`theme.${NEXT[theme]}`) });
   return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      className="size-8"
-      aria-label={label}
-      title={label}
-      onClick={() => {
-        const next = NEXT[theme];
-        if (next === 'auto') localStorage.removeItem('theme');
-        else localStorage.setItem('theme', next);
-        setTheme(next);
-      }}
+    <Tip
+      title={t('tip.themeTitle')}
+      label={t('tip.theme', { current: t(`theme.${theme}`), next: t(`theme.${NEXT[theme]}`) })}
     >
-      <Icon />
-    </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="size-8"
+        aria-label={label}
+        onClick={() => {
+          const next = NEXT[theme];
+          if (next === 'auto') localStorage.removeItem('theme');
+          else localStorage.setItem('theme', next);
+          setTheme(next);
+        }}
+      >
+        <Icon />
+      </Button>
+    </Tip>
   );
 }

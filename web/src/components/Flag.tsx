@@ -1,4 +1,5 @@
 import countries from 'flag-icons/country.json';
+import { Tip } from '@/components/ui/tooltip';
 import { useLang } from '@/i18n';
 import { cn } from '@/lib/utils';
 
@@ -22,16 +23,25 @@ export function countryOptions(lang: string): { code: string; name: string }[] {
 }
 
 /** The small flag of a country; nothing when the recipe has no country. */
-export function Flag({ code, className }: { code: string; className?: string }) {
+export function Flag({
+  code,
+  className,
+  still,
+}: {
+  code: string;
+  className?: string;
+  /** No tooltip: inside another one. */
+  still?: boolean;
+}) {
   const lang = useLang();
   if (!code) return null;
   const name = countryName(code, lang);
-  return (
+  const flag = (
     <span
       role="img"
       aria-label={name}
-      title={name}
       className={cn(`fi fi-${code.toLowerCase()} shrink-0 rounded-[2px] shadow-xs`, className)}
     />
   );
+  return still ? flag : <Tip title={name}>{flag}</Tip>;
 }

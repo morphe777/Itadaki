@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { Globe, ImagePlus, Loader2, Trash2, UtensilsCrossed, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
+import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { fetchPicture, shrink } from '@/lib/image';
@@ -89,17 +90,20 @@ export function PhotoPicker({
             {busy === 'file' ? <Loader2 className="animate-spin" /> : <ImagePlus />}
             {shown ? t('photo.replace') : t('photo.add')}
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="text-primary"
-            disabled={!name.trim() || search.isPending}
-            title={name.trim() ? t('photo.searchHint') : t('photo.nameFirst')}
-            onClick={() => search.mutate()}
-          >
-            {search.isPending ? <Loader2 className="animate-spin" /> : <Globe />}
-            {t('photo.search')}
-          </Button>
+          <Tip title={t('photo.search')} label={name.trim() ? t('photo.searchHint') : t('photo.nameFirst')}>
+            <span>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-primary"
+                disabled={!name.trim() || search.isPending}
+                onClick={() => search.mutate()}
+              >
+                {search.isPending ? <Loader2 className="animate-spin" /> : <Globe />}
+                {t('photo.search')}
+              </Button>
+            </span>
+          </Tip>
           {shown && (
             <Button size="sm" variant="danger-ghost" onClick={() => onChange(current ? 'remove' : null)}>
               <Trash2 />

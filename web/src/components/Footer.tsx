@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from '@tanstack/react-router';
 import { Check, X } from 'lucide-react';
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Tip } from '@/components/ui/tooltip';
 import { type Lang, useLang, useT } from '@/i18n';
 import { api, type Meta } from '@/lib/api';
 import { releases } from '@/lib/changelog';
@@ -148,14 +149,15 @@ export function Footer() {
       'app',
       <span key="app">
         Itadaki{' '}
-        <button
-          type="button"
-          title={t('footer.whatsNew')}
-          onClick={() => setOpen(true)}
-          className="cursor-pointer underline decoration-dotted underline-offset-3 hover:text-primary"
-        >
-          {m.version}
-        </button>
+        <Tip title={t('footer.whatsNew')} label={t('tip.whatsNew')}>
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="cursor-pointer underline decoration-dotted underline-offset-3 hover:text-primary"
+          >
+            {m.version}
+          </button>
+        </Tip>
         <span className="whitespace-pre text-border-strong">{' · '}</span>
         <span className="font-mono">{m.commit}</span>
       </span>,

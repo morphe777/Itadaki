@@ -262,11 +262,19 @@ export interface Proposal {
   photo_url: string;
 }
 
+/** R-MENU-09: a few words for its line, the whole sentence behind it. */
+export interface EngineRemark {
+  position: number | null;
+  /** Empty for a menu made before 0.7. */
+  short: string;
+  text: string;
+}
+
 export interface Week {
   id: number;
   start_date: string;
   checked_habits: string[];
-  engine_remarks: string[];
+  engine_remarks: EngineRemark[];
   counter: { covered: number; fixed: number; to_find: number; placed: number; kept: number };
   shopping_generated_at: string | null;
   slots: Slot[];

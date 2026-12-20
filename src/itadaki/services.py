@@ -443,8 +443,9 @@ def plate_components(db: Session, ids: list[int]) -> list[Component]:
     comps = [c for c in (db.get(Component, i) for i in ids) if c is not None]
     if not ids or len(comps) != len(ids):
         raise not_found("component")
-    if not plate.valid_by_hand([c.category for c in comps]):
-        raise HTTPException(422, "a plate takes at most one component per category")
+    if len(set(ids)) != len(ids) or not plate.valid_by_hand([c.category for c in comps]):
+        most = f"one protein, one starch, one sauce and {plate.VEGETABLES_MAX} different vegetables"
+        raise HTTPException(422, f"a plate takes at most {most}")
     return comps
 
 
@@ -725,6 +726,11 @@ def week_counter(week: Week) -> dict[str, int]:
     return {"covered": c.covered, "fixed": c.fixed, "to_find": c.to_find, "placed": c.placed}
 
 
+def _remark(r: dict[str, Any] | str) -> dict[str, Any]:
+    """R-MENU-09: a remark of a menu made before 0.7 is a plain sentence, without a short form."""
+    return {"position": None, "short": "", "text": r} if isinstance(r, str) else r
+
+
 def week_dict(db: Session, week: Week) -> dict[str, Any]:
     cfg = get_config(db)
     run = db.scalar(select(EngineRun).where(EngineRun.week_id == week.id).order_by(EngineRun.id.desc()).limit(1))
@@ -733,7 +739,7 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
         "id": week.id,
         "start_date": week.start_date,
         "checked_habits": week.checked_habits,
-        "engine_remarks": week.engine_remarks,
+        "engine_remarks": [_remark(r) for r in week.engine_remarks],
         "counter": {**week_counter(week), "kept": len(kept)},
         "shopping_generated_at": week.shopping_generated_at,
         "slots": [
@@ -888,7 +894,7 @@ def store_menu(
     week: Week,
     menu: dict[int, Choice],
     bonus: list[str],
-    remarks: list[str],
+    remarks: list[dict[str, Any]],
     replace_id: int | None,
     one_meal: bool,
 ) -> None:

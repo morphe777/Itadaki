@@ -26,6 +26,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
+import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Component, type Idea, PROTEINS, type Recipe, STARCHES } from '@/lib/api';
 import { useChanged, useConfig } from '@/lib/hooks';
@@ -220,14 +221,15 @@ function RecipeList({ openId }: { openId?: number }) {
               totalMinutes(r) === null ? (
                 <span className="text-subtle">—</span>
               ) : (
-                <span
-                  title={t('recipes.timeDetail', {
+                <Tip
+                  title={t('recipes.time')}
+                  label={t('recipes.timeDetail', {
                     prep: r.prep_minutes ?? '?',
                     cook: r.cook_minutes ?? '?',
                   })}
                 >
-                  {t('recipes.minutes', { n: totalMinutes(r) ?? 0 })}
-                </span>
+                  <span>{t('recipes.minutes', { n: totalMinutes(r) ?? 0 })}</span>
+                </Tip>
               ),
           },
           {

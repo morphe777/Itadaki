@@ -16,12 +16,14 @@ import { Fragment, useEffect, useState } from 'react';
 import { EquipmentListEditor } from '@/components/Equipment';
 import { countryName, countryOptions, Flag } from '@/components/Flag';
 import { PageHeader } from '@/components/PageHeader';
+import { TypicalWeekTable } from '@/components/TypicalWeekTable';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Checkbox, compactField, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
+import { Tip } from '@/components/ui/tooltip';
 import { WordListEditor } from '@/components/WordListEditor';
 import { errorText, useLang, useT } from '@/i18n';
 import {
@@ -33,11 +35,8 @@ import {
   DAY_KEYS,
   type ListItem,
   MEALS,
-  type MealProfile,
   type MissingEquipment,
   type Person,
-  PROFILES,
-  SEASONS,
   type SearchKind,
   type SearchProvider,
   type SecretsStatus,
@@ -45,7 +44,7 @@ import {
 } from '@/lib/api';
 import { useConfig, useSaveConfig } from '@/lib/hooks';
 import { useRowKeys } from '@/lib/rowKeys';
-import { cn, formatDate } from '@/lib/utils';
+import { bullets, cn, formatDate } from '@/lib/utils';
 
 const csv = (xs: string[]) => xs.join(', ');
 const fromCsv = (s: string) =>
@@ -127,7 +126,7 @@ export function AdminPage() {
         </nav>
         <form
           key={resetKey}
-          className="mx-auto flex w-full max-w-[1000px] min-w-0 flex-col"
+          className="flex w-full min-w-0 flex-col"
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 's') {
               e.preventDefault();
@@ -378,114 +377,9 @@ function Notifications({ draft, set }: SectionProps) {
 
 function TypicalWeek({ draft, set }: SectionProps) {
   const t = useT();
-  const update = (key: string, patch: Partial<AppConfig['typical_week'][number]>) =>
-    set({ typical_week: draft.typical_week.map((s) => (s.key === key ? { ...s, ...patch } : s)) });
   return (
     <Section id="typicalWeek" title={t('admin.typicalWeek')} help={t('admin.typicalWeekHelp')}>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-sm">
-          <thead>
-            <tr className="text-left text-muted">
-              <th className="w-28 py-1" />
-              {MEALS.map((m) => (
-                <th key={m} className="py-1 text-2xs font-semibold tracking-[0.08em] uppercase">
-                  {t(`meal.${m}`)} · {t('admin.fixedMeal')} · {t('admin.maxMinutes')}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {DAY_KEYS.map((d) => (
-              <tr key={d}>
-                <td className="py-1 font-medium">{t(`day.${d}`)}</td>
-                {MEALS.map((m) => {
-                  const slot = draft.typical_week.find((s) => s.key === `${d}-${m}`);
-                  if (!slot) return <td key={m} />;
-                  return (
-                    <td key={m} className="py-1 pr-4">
-                      <div className="flex items-center gap-2">
-                        <Checkbox
-                          checked={slot.covered}
-                          aria-label={t('week.covered')}
-                          onChange={(e) => update(slot.key, { covered: e.target.checked })}
-                        />
-                        <Input
-                          className={cn(compactField, 'min-w-0')}
-                          aria-label={`${t(`day.${d}`)} ${t(`meal.${m}`)} : ${t('admin.fixedMeal')}`}
-                          placeholder="—"
-                          value={slot.fixed}
-                          disabled={!slot.covered}
-                          onChange={(e) => update(slot.key, { fixed: e.target.value })}
-                        />
-                        <Input
-                          type="number"
-                          min={1}
-                          max={1440}
-                          className={cn(compactField, 'w-16 shrink-0 px-2')}
-                          aria-label={`${t(`day.${d}`)} ${t(`meal.${m}`)} : ${t('admin.maxMinutes')}`}
-                          title={t('hint.maxMinutes')}
-                          placeholder="∞"
-                          value={slot.max_minutes ?? ''}
-                          disabled={!slot.covered || (!!slot.fixed && slot.fixed_seasons.length === 0)}
-                          onChange={(e) =>
-                            update(slot.key, {
-                              max_minutes:
-                                e.target.value === ''
-                                  ? null
-                                  : Math.max(1, Math.round(Number(e.target.value))),
-                            })
-                          }
-                        />
-                      </div>
-                      {slot.covered && (
-                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-xs text-muted">
-                          {slot.fixed && (
-                            <fieldset
-                              className="flex flex-wrap gap-x-2 gap-y-1"
-                              title={t('hint.seasons')}
-                              aria-label={`${t(`day.${d}`)} ${t(`meal.${m}`)} : ${t('admin.seasons')}`}
-                            >
-                              {SEASONS.map((s) => (
-                                <label key={s} className="flex items-center gap-1">
-                                  <Checkbox
-                                    checked={slot.fixed_seasons.includes(s)}
-                                    onChange={(e) =>
-                                      update(slot.key, {
-                                        fixed_seasons: e.target.checked
-                                          ? [...slot.fixed_seasons, s]
-                                          : slot.fixed_seasons.filter((x) => x !== s),
-                                      })
-                                    }
-                                  />
-                                  {t(`season.${s}`)}
-                                </label>
-                              ))}
-                            </fieldset>
-                          )}
-                          {(!slot.fixed || slot.fixed_seasons.length > 0) && (
-                            <Select
-                              className={cn(compactField, 'w-36 text-xs')}
-                              aria-label={`${t(`day.${d}`)} ${t(`meal.${m}`)} : ${t('admin.profile')}`}
-                              value={slot.profile}
-                              onChange={(e) => update(slot.key, { profile: e.target.value as MealProfile })}
-                            >
-                              {PROFILES.map((p) => (
-                                <option key={p} value={p}>
-                                  {t(`profile.${p || 'none'}`)}
-                                </option>
-                              ))}
-                            </Select>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <TypicalWeekTable value={draft.typical_week} onChange={(typical_week) => set({ typical_week })} />
     </Section>
   );
 }
@@ -571,9 +465,9 @@ function MissingAppliances() {
               label: t('disc.dishes'),
               value: (r) => r.dishes.join(', '),
               render: (r) => (
-                <span className="block truncate text-muted" title={r.dishes.join(', ')}>
-                  {r.dishes.join(', ')}
-                </span>
+                <Tip title={r.name} label={bullets(r.dishes, (n) => t('tip.more', { n }))}>
+                  <span className="block truncate text-muted">{r.dishes.join(', ')}</span>
+                </Tip>
               ),
             },
           ]}
@@ -1066,14 +960,15 @@ function PresenceGrid({
         const all = rowKeys.every((k) => presence.includes(k));
         return (
           <Fragment key={m}>
-            <button
-              type="button"
-              className="pr-2 text-left text-xs text-muted hover:text-primary"
-              title={t('admin.toggleRow')}
-              onClick={() => toggle(rowKeys, !all)}
-            >
-              {t(`meal.${m}`)}
-            </button>
+            <Tip title={t(`meal.${m}`)} label={t('admin.toggleRow')}>
+              <button
+                type="button"
+                className="pr-2 text-left text-xs text-muted hover:text-primary"
+                onClick={() => toggle(rowKeys, !all)}
+              >
+                {t(`meal.${m}`)}
+              </button>
+            </Tip>
             {DAY_KEYS.map((d) => {
               const key = `${d}-${m}`;
               const on = presence.includes(key);
@@ -1160,25 +1055,27 @@ function KeyField({
             }
           }}
         />
-        <Button
-          disabled={!value.trim() || save.isPending}
-          title={value.trim() ? undefined : t('admin.keyPasteFirst')}
-          onClick={() => save.mutate(value)}
-        >
-          {t('common.save')}
-        </Button>
+        <Tip title={t('common.save')} label={t(value.trim() ? 'admin.keySaveHint' : 'admin.keyPasteFirst')}>
+          <span>
+            <Button disabled={!value.trim() || save.isPending} onClick={() => save.mutate(value)}>
+              {t('common.save')}
+            </Button>
+          </span>
+        </Tip>
         {saved && s?.set && (
-          <Button
-            size="icon"
-            variant="danger-ghost"
-            aria-label={t('admin.keyDelete')}
-            title={t('admin.keyDelete')}
-            onClick={async () => {
-              if (await confirm(deleteAsk(t, t('admin.confirmDeleteKey', { name: label })))) save.mutate('');
-            }}
-          >
-            <Trash2 />
-          </Button>
+          <Tip title={t('admin.keyDelete')} label={t('tip.keyDelete')}>
+            <Button
+              size="icon"
+              variant="danger-ghost"
+              aria-label={t('admin.keyDelete')}
+              onClick={async () => {
+                if (await confirm(deleteAsk(t, t('admin.confirmDeleteKey', { name: label }))))
+                  save.mutate('');
+              }}
+            >
+              <Trash2 />
+            </Button>
+          </Tip>
         )}
       </div>
       {!saved && <p className="text-xs text-subtle">{t('admin.keyAlsoSavesConfig')}</p>}
@@ -1259,14 +1156,17 @@ function AiSection({ draft, set, saved, saveConfig }: ProviderSectionProps) {
                 </option>
               ))}
             </datalist>
-            <Button
-              disabled={!provider || !savedIds.has(provider.id) || models.isPending}
-              title={t('admin.loadModelsHint')}
-              onClick={() => provider && models.mutate(provider.id)}
-            >
-              {models.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-              {t('admin.loadModels')}
-            </Button>
+            <Tip title={t('admin.loadModels')} label={t('admin.loadModelsHint')}>
+              <span className="shrink-0">
+                <Button
+                  disabled={!provider || !savedIds.has(provider.id) || models.isPending}
+                  onClick={() => provider && models.mutate(provider.id)}
+                >
+                  {models.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+                  {t('admin.loadModels')}
+                </Button>
+              </span>
+            </Tip>
           </div>
         </Field>
       </div>
@@ -1287,20 +1187,27 @@ function AiSection({ draft, set, saved, saveConfig }: ProviderSectionProps) {
                   </span>
                 </div>
               </div>
-              <Button
-                size="icon"
-                variant="danger-ghost"
-                className="self-start"
-                aria-label={t('common.delete')}
-                disabled={p.id === draft.ai_model.provider_id}
-                title={p.id === draft.ai_model.provider_id ? t('admin.providerInUse') : t('common.delete')}
-                onClick={async () => {
-                  if (await confirm(deleteAsk(t, t('admin.confirmDeleteProvider', { name: p.name }))))
-                    set({ ai_providers: draft.ai_providers.filter((x) => x.id !== p.id) });
-                }}
+              <Tip
+                title={t('common.delete')}
+                label={
+                  p.id === draft.ai_model.provider_id ? t('admin.providerInUse') : t('tip.providerDelete')
+                }
               >
-                <Trash2 />
-              </Button>
+                <span className="self-start">
+                  <Button
+                    size="icon"
+                    variant="danger-ghost"
+                    aria-label={t('common.delete')}
+                    disabled={p.id === draft.ai_model.provider_id}
+                    onClick={async () => {
+                      if (await confirm(deleteAsk(t, t('admin.confirmDeleteProvider', { name: p.name }))))
+                        set({ ai_providers: draft.ai_providers.filter((x) => x.id !== p.id) });
+                    }}
+                  >
+                    <Trash2 />
+                  </Button>
+                </span>
+              </Tip>
             </div>
             {p.kind === 'openai_compatible' && (
               <Field label={t('admin.baseUrl')} hint={t('hint.baseUrl')}>

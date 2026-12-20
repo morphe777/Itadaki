@@ -6,11 +6,12 @@ import { StepBar } from '@/components/StepBar';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { SectionTitle } from '@/components/ui/heading';
+import { Tip } from '@/components/ui/tooltip';
 import { useLang, useT } from '@/i18n';
-import { api, type EngineTrace, type Week } from '@/lib/api';
+import { api, type EngineRemark, type EngineTrace, type Week } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { duration, useElapsed } from './shared';
-import { countries, discoveries, readiness, tone } from './stats';
+import { duration, mealLabel, useElapsed } from './shared';
+import { countries, discoveries, readiness, remarkOf, tone } from './stats';
 
 // On the brown card, the three colors are lightened so they keep AA contrast.
 const ON_BROWN = { danger: '#ff8a80', primary: '#ffb37a', success: '#9fd4ae' } as const;
@@ -31,7 +32,7 @@ export function ReadyCard({
   const r = readiness(week.slots);
   const color = ON_BROWN[tone(r.percent)];
   return (
-    <section className={cn('flex flex-col gap-3 rounded-[20px] p-5', BROWN)} data-testid="ready-card">
+    <section className={cn('flex flex-col gap-2.5 rounded-[20px] p-4', BROWN)} data-testid="ready-card">
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-sm font-medium opacity-90">{t('wk.ready')}</h2>
         <span
@@ -81,7 +82,7 @@ export function ReadyCard({
   );
 }
 
-const STEPS = ['prepare', 'compose', 'check', 'critique', 'save'] as const;
+const STEPS = ['prepare', 'compose', 'check', 'critique'] as const;
 
 /** R-ENG-02: the engine follow-up, in place of the ready card while it runs. */
 export function EngineCard({
@@ -96,12 +97,13 @@ export function EngineCard({
   const t = useT();
   const total = useElapsed(run.started_at);
   const inStep = useElapsed(run.step_started_at ?? run.started_at);
-  const index = Math.max(0, STEPS.indexOf(run.step || 'prepare'));
+  // « save » comes after the last step shown: all of them are done.
+  const index = run.step === 'save' ? STEPS.length : Math.max(0, STEPS.indexOf(run.step || 'prepare'));
   return (
     <section
       role="status"
       aria-live="polite"
-      className={cn('flex flex-col gap-3 rounded-[20px] p-5', BROWN)}
+      className={cn('flex flex-col gap-2.5 rounded-[20px] p-4', BROWN)}
       data-testid="engine-card"
     >
       <div className="flex items-center gap-2 text-sm font-medium">
@@ -113,23 +115,29 @@ export function EngineCard({
           </span>
         )}
       </div>
-      <StepBar index={index} steps={STEPS.map((key) => ({ key, label: t(`engine.short.${key}`) }))} />
-      <div className="flex flex-col gap-0.5">
-        <span className="text-sm font-semibold">{t(`engine.step.${run.step || 'prepare'}`)}</span>
-        <span className="text-xs opacity-80 tabular">
-          {t('wk.elapsed', { step: duration(inStep), total: duration(total) })}
-        </span>
+      <StepBar
+        className="grid-cols-[repeat(4,auto)]"
+        index={index}
+        steps={STEPS.map((key) => ({ key, label: t(`engine.short.${key}`) }))}
+      />
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-col">
+          <span className="text-sm font-semibold">{t(`engine.step.${run.step || 'prepare'}`)}</span>
+          <span className="text-xs opacity-80 tabular">
+            {t('wk.elapsed', { step: duration(inStep), total: duration(total) })}
+          </span>
+        </div>
+        <Button
+          size="sm"
+          className="shrink-0 border-white/25 bg-transparent text-inherit hover:bg-white/10"
+          disabled={cancelling}
+          onClick={onCancel}
+          data-testid="engine-cancel"
+        >
+          <X />
+          {cancelling ? t('wk.cancelling') : t('wk.cancel')}
+        </Button>
       </div>
-      <Button
-        size="sm"
-        className="self-start border-white/25 bg-transparent text-inherit hover:bg-white/10"
-        disabled={cancelling}
-        onClick={onCancel}
-        data-testid="engine-cancel"
-      >
-        <X />
-        {cancelling ? t('wk.cancelling') : t('wk.cancel')}
-      </Button>
     </section>
   );
 }
@@ -147,7 +155,7 @@ export function FailedCard({
   return (
     <section
       role="alert"
-      className={cn('flex flex-col gap-2 rounded-[20px] p-5', BROWN)}
+      className={cn('flex flex-col gap-2 rounded-[20px] p-4', BROWN)}
       data-testid="engine-failed"
     >
       <div className="flex items-center gap-2 text-sm font-semibold text-[#ff8a80]">
@@ -174,36 +182,58 @@ export function FailedCard({
 // Segment colors of the world tour: warm, told apart by their order; « Autre » in grey.
 const WORLD = ['#b4460f', '#e9772e', '#3f6b4e', '#c99a2e', '#8a4f2a', '#6f8f5a', '#d9a07a', '#5a4632'];
 
+/** The three countries served most on one line; the others show when their colour is pointed at. */
 export function WorldTour({ week }: { week: Week }) {
   const t = useT();
   const lang = useLang();
   const list = countries(week.slots);
-  const sum = list.reduce((a, c) => a + c.count, 0);
   const color = (code: string, i: number) => (code ? WORLD[i % WORLD.length] : '#c9b9a0');
+  const name = (code: string) => (code ? countryName(code, lang) : t('wk.otherCountry'));
+  const recipes = (n: number) => (n === 1 ? t('wk.recipeOne') : t('wk.recipes', { n }));
   return (
     <section
-      className="flex flex-col gap-3 rounded-[20px] border border-border bg-surface p-5"
+      className="flex flex-col gap-2.5 rounded-[20px] border border-border bg-surface p-4"
       data-testid="world"
     >
       <SectionTitle small>{t('wk.world')}</SectionTitle>
-      {sum === 0 ? (
+      {list.length === 0 ? (
         <p className="text-[13px] text-muted">{t('wk.worldEmpty')}</p>
       ) : (
         <>
-          <div className="flex h-3.5 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+          <div
+            className="flex h-3.5 gap-0.5 overflow-hidden rounded-full"
+            role="img"
+            aria-label={list.map((c) => `${name(c.code)} : ${recipes(c.count)}`).join(', ')}
+          >
             {list.map((c, i) => (
-              <div key={c.code || 'other'} style={{ flex: c.count, background: color(c.code, i) }} />
+              <Tip
+                key={c.code || 'other'}
+                still
+                title={
+                  <span className="flex items-center gap-1.5">
+                    {c.code && <Flag code={c.code} still />}
+                    {name(c.code)}
+                  </span>
+                }
+                label={recipes(c.count)}
+              >
+                <div
+                  data-testid="world-segment"
+                  className="transition-[filter] hover:brightness-110"
+                  style={{ flex: c.count, background: color(c.code, i) }}
+                />
+              </Tip>
             ))}
           </div>
-          <ul className="grid grid-cols-2 gap-x-3 gap-y-1 text-[13px]">
-            {list.map((c) => (
+          <ul className="flex justify-between gap-2 text-xs xl:gap-3 xl:text-[13px]" data-testid="world-top">
+            {list.slice(0, 3).map((c) => (
               <li
                 key={c.code || 'other'}
-                className={cn('flex items-center gap-1.5', !c.code && 'text-subtle')}
+                className={cn('flex min-w-0 items-center gap-1 xl:gap-1.5', !c.code && 'text-subtle')}
               >
-                {c.code ? <Flag code={c.code} /> : <span className="inline-block w-[1.33em]" />}
-                <span className="truncate">{c.code ? countryName(c.code, lang) : t('wk.otherCountry')}</span>
-                <span className="ml-auto text-muted tabular">{c.count}</span>
+                {c.code && <Flag code={c.code} />}
+                <span className="truncate">{name(c.code)}</span>
+                <span className="text-muted tabular">{c.count}</span>
               </li>
             ))}
           </ul>
@@ -219,7 +249,7 @@ export function Discoveries({ week, goal }: { week: Week; goal: number }) {
   const segments = Math.max(goal, 1);
   return (
     <section
-      className="flex flex-col gap-3 rounded-[20px] border border-border bg-surface p-5"
+      className="flex flex-col gap-2.5 rounded-[20px] border border-border bg-surface p-4"
       data-testid="discoveries"
     >
       <div className="flex items-baseline justify-between gap-2">
@@ -238,48 +268,97 @@ export function Discoveries({ week, goal }: { week: Week; goal: number }) {
   );
 }
 
+/** One sentence per line, without « Jeudi 24 soir : », which the title already says. */
+const sentences = (text: string) => {
+  const said = text.replace(/^[^:.]{0,40}\d{1,2} (midi|soir|lunch|dinner) ?: /, '');
+  return (said.charAt(0).toUpperCase() + said.slice(1)).replace(/([.!?]) (?=[A-ZÀ-Ü«])/g, '$1\n');
+};
+
+const LINES = 3; // remarks shown; the others are behind « + n autres »
+
+/** « Le moteur signale »: three lines high, whatever there is to say. One remark = one line: pointed at, it
+ * says everything; clicked, the window with all of them opens. */
 export function EngineSays({ week }: { week: Week }) {
   const t = useT();
+  const lang = useLang();
   const [all, setAll] = useState(false);
   const [trace, setTrace] = useState(false);
-  const remarks = week.engine_remarks;
-  if (remarks.length === 0 && week.last_run?.status !== 'done') return null;
+  const remarks: EngineRemark[] = week.engine_remarks.map(remarkOf);
+  const hidden = Math.max(0, remarks.length - LINES);
+  const meal = (r: EngineRemark) => {
+    const slot = week.slots.find((s) => s.position === r.position);
+    return slot ? mealLabel(slot, lang, t) : '';
+  };
+  const link = 'text-[13px] font-medium text-primary underline-offset-2 hover:underline';
   return (
-    <section className="flex flex-col gap-2 rounded-[20px] border border-primary-border bg-primary-softer p-5">
+    <section
+      className="flex flex-col gap-2 rounded-[20px] border border-primary-border bg-primary-softer p-4"
+      data-testid="engine-says"
+    >
       <h2 className="text-2xs font-semibold tracking-[0.08em] text-primary uppercase">
         {t('wk.engineSays')}
+        {remarks.length > 0 && ` · ${remarks.length}`}
       </h2>
-      <ul className="flex flex-col gap-1.5 text-[13px] text-muted empty:hidden">
-        {remarks.slice(0, 2).map((r) => (
-          <li key={r} className="flex gap-2">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
-            <span className="line-clamp-3">{r}</span>
-          </li>
-        ))}
-      </ul>
-      {remarks.length > 2 && (
-        <button
-          type="button"
-          className="self-start text-[13px] font-medium text-primary underline-offset-2 hover:underline"
-          onClick={() => setAll(true)}
-        >
-          {t('wk.allRemarks', { n: remarks.length })}
-        </button>
-      )}
-      <button
-        type="button"
-        className="self-start text-[13px] font-medium text-primary underline-offset-2 hover:underline"
-        onClick={() => setTrace(true)}
-      >
-        {t('wk.trace')}
-      </button>
+      <div className="h-[72px]">
+        {remarks.length === 0 ? (
+          <p className="text-[13px] text-muted">{t('wk.engineSaysNothing')}</p>
+        ) : (
+          <ul className="text-[13px]">
+            {remarks.slice(0, LINES).map((r) => (
+              <li key={r.text}>
+                <Tip
+                  title={[meal(r), r.short].filter(Boolean).join(' · ') || t('wk.engineSays')}
+                  label={meal(r) ? sentences(r.text) : r.text}
+                  side="left"
+                >
+                  <button
+                    type="button"
+                    data-testid="remark"
+                    className="flex h-[24px] w-full items-center gap-2 rounded-md text-left hover:text-primary"
+                    onClick={() => setAll(true)}
+                  >
+                    <AlertTriangle className="size-3.5 shrink-0 text-danger" aria-hidden="true" />
+                    <span className="truncate">
+                      {r.short && meal(r) && <span className="text-muted">{meal(r)} · </span>}
+                      {r.short || r.text}
+                    </span>
+                  </button>
+                </Tip>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        {remarks.length > 0 && (
+          <button type="button" className={link} onClick={() => setAll(true)} data-testid="all-remarks">
+            {hidden === 0
+              ? t('wk.allRemarks')
+              : hidden === 1
+                ? t('wk.hiddenRemark')
+                : t('wk.hiddenRemarks', { n: hidden })}
+          </button>
+        )}
+        {week.last_run?.status === 'done' && (
+          <button type="button" className={link} onClick={() => setTrace(true)}>
+            {t('wk.trace')}
+          </button>
+        )}
+      </div>
       {trace && <TraceDialog weekId={week.id} onClose={() => setTrace(false)} />}
       <Dialog open={all} onClose={() => setAll(false)} title={t('wk.remarksTitle')}>
-        <ul className="flex flex-col gap-2 text-sm text-muted">
+        <ul className="flex flex-col gap-4 text-sm">
           {remarks.map((r) => (
-            <li key={r} className="flex gap-2">
-              <AlertTriangle className="mt-1 size-3.5 shrink-0 text-primary" aria-hidden="true" />
-              {r}
+            <li key={r.text} className="flex gap-2.5">
+              <span className="flex h-5 shrink-0 items-center">
+                <AlertTriangle className="size-4 text-danger" aria-hidden="true" />
+              </span>
+              <div className="flex flex-col gap-0.5">
+                {r.short && (
+                  <span className="font-semibold">{[meal(r), r.short].filter(Boolean).join(' · ')}</span>
+                )}
+                <span className="text-muted">{r.text}</span>
+              </div>
             </li>
           ))}
         </ul>

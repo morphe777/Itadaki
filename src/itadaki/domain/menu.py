@@ -11,6 +11,7 @@
   protein or vegetable component at most N times a week, the shares above. They guide, they never block.
 - R-MENU-05: at the end, a dish that breaks a blocking rule is replaced by an allowed one; when there is none, the
   meal stays empty and says why.
+- R-MENU-09: a remark has a short form (a few words, one line on the week page) and its full text.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ TEXT = {
     "fr": {
         "empty": "repas sans plat.",
         "unknown": "plat inconnu ({ref}) : choisir dans la liste.",
-        "plate": "l'assiette « {dish} » doit avoir une protéine, un féculent, un légume et au plus une sauce.",
+        "plate": "l'assiette « {dish} » : il faut 1 protéine, 1 féculent, 1 à {most} légumes différents, 0 ou 1 sauce.",
         "duplicate": "« {dish} » est déjà dans la semaine.",
         "time": "« {dish} » prend {n} min, {max} au plus sur ce repas.",
         "recent": "« {dish} » a été servi il y a peu.",
@@ -50,7 +51,7 @@ TEXT = {
     "en": {
         "empty": "meal without a dish.",
         "unknown": "unknown dish ({ref}): choose in the list.",
-        "plate": "the plate “{dish}” needs one protein, one starch, one vegetable and at most one sauce.",
+        "plate": "the plate “{dish}” needs a protein, a starch, 1 to {most} different vegetables, one sauce at most.",
         "duplicate": "“{dish}” is already in the week.",
         "time": "“{dish}” takes {n} min, {max} at most on this meal.",
         "recent": "“{dish}” was served recently.",
@@ -67,6 +68,40 @@ TEXT = {
         "filled": "dish chosen without the AI: “{new}”.",
         "none": "no possible dish{limit}: to choose by hand.",
         "limit": " within {max} min",
+    },
+}
+# R-MENU-09: the same remark in a few words, for its single line on the week page. The blocking rules have none: a menu
+# that breaks one is never given.
+SHORT = {
+    "fr": {
+        "recent": "Servi il y a peu",
+        "season": "Hors saison : {names}",
+        "starch": "Trop souvent : {food}",
+        "row": "Deux fois de suite : {food}",
+        "protein": "Trop souvent : {food}",
+        "component": "Déjà servi : {food}",
+        "want_new": "Il manque une découverte",
+        "want_plate": "Il manque une assiette",
+        "less_new": "Trop de découvertes",
+        "less_plate": "Trop d'assiettes composées",
+        "replaced": "Plat remplacé",
+        "filled": "Plat choisi sans l'IA",
+        "none": "Aucun plat possible",
+    },
+    "en": {
+        "recent": "Served recently",
+        "season": "Out of season: {names}",
+        "starch": "Too often: {food}",
+        "row": "Twice in a row: {food}",
+        "protein": "Too often: {food}",
+        "component": "Already served: {food}",
+        "want_new": "One discovery missing",
+        "want_plate": "One plate missing",
+        "less_new": "Too many discoveries",
+        "less_plate": "Too many composed plates",
+        "replaced": "Dish replaced",
+        "filled": "Dish chosen without the AI",
+        "none": "No possible dish",
     },
 }
 FOODS = {
@@ -169,6 +204,7 @@ class Remark:
     text: str
     blocking: bool = False
     by: str = "check"
+    short: str = ""  # R-MENU-09
 
 
 @dataclass
@@ -203,6 +239,10 @@ Menu = dict[int, Choice]
 
 def _text(b: Brief, key: str, **kw: object) -> str:
     return TEXT.get(b.language, TEXT["fr"])[key].format(**kw)
+
+
+def _short(b: Brief, key: str, **kw: object) -> str:
+    return SHORT.get(b.language, SHORT["fr"])[key].format(**kw)
 
 
 def _food(b: Brief, food: str) -> str:
@@ -296,8 +336,9 @@ def blocking(b: Brief, menu: Menu) -> list[Remark]:
         if s is None:
             add(m, "unknown", ref=c.ref or list(c.component_ids))
             continue
-        if s.kind == "plate" and not plate.complete([b.pieces[i].category for i in c.component_ids]):
-            add(m, "plate", dish=s.name)  # R-CHK-06
+        twice = len(set(c.component_ids)) != len(c.component_ids)
+        if s.kind == "plate" and (twice or not plate.complete([b.pieces[i].category for i in c.component_ids])):
+            add(m, "plate", dish=s.name, most=plate.VEGETABLES_MAX)  # R-CHK-06
         out += [Remark(m.position, text, True) for text in forbidden(s.dish, b.check, b.language)]
         key = normalize_name(s.name)
         if key in names or (s.component_ids and s.component_ids in plates):  # R-CHK-03
@@ -316,7 +357,7 @@ def wishes(b: Brief, menu: Menu) -> list[Remark]:
     dishes = {m.position: s for m in b.meals if (c := menu.get(m.position)) and (s := served(b, c))}
 
     def add(position: int, key: str, **kw: object) -> None:
-        out.append(Remark(position, _text(b, key, **kw)))
+        out.append(Remark(position, _text(b, key, **kw), short=_short(b, key, **kw)))
 
     for m in b.meals:
         s = dishes.get(m.position)
@@ -364,14 +405,16 @@ def _share_remarks(b: Brief, dishes: dict[int, Served]) -> list[Remark]:
     if len(b.meals) < 2:
         return []  # one meal: any kind will do
     if extra_new > 0:
-        out += [Remark(p, _text(b, "less_new")) for p in by_kind["new"][-extra_new:]]
+        out += [Remark(p, _text(b, "less_new"), short=_short(b, "less_new")) for p in by_kind["new"][-extra_new:]]
     if extra_plates > 0:
-        out += [Remark(p, _text(b, "less_plate")) for p in by_kind["plate"][-extra_plates:]]
+        out += [
+            Remark(p, _text(b, "less_plate"), short=_short(b, "less_plate")) for p in by_kind["plate"][-extra_plates:]
+        ]
     spare = list(by_kind["known"])
     for wanted, key in ((-extra_new, "want_new"), (-extra_plates, "want_plate")):
         for _ in range(max(wanted, 0)):
             if spare:
-                out.append(Remark(spare.pop(), _text(b, key)))
+                out.append(Remark(spare.pop(), _text(b, key), short=_short(b, key)))
     return out
 
 
@@ -419,10 +462,10 @@ def finish(b: Brief, menu: Menu) -> tuple[Menu, list[Remark]]:
                     break
         if best is None:
             limit = _text(b, "limit", max=meal.max_minutes) if meal.max_minutes else ""
-            notes.append(Remark(meal.position, _text(b, "none", limit=limit), by="empty"))
+            notes.append(Remark(meal.position, _text(b, "none", limit=limit), by="empty", short=_short(b, "none")))
             continue
         final[meal.position] = best[1]
         new = served(b, best[1])
         assert new is not None
         key = "replaced" if name else "filled"
-        notes.append(Remark(meal.position, _text(b, key, old=name, new=new.name)))
+        notes.append(Remark(meal.position, _text(b, key, old=name, new=new.name), short=_short(b, key)))

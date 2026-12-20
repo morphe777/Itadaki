@@ -505,6 +505,34 @@ test('R-PLATE-01: starter components, a plate composed on a free meal, then chan
   await edit.getByLabel('Féculent').selectOption({ label: 'Purée' });
   await edit.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.getByTestId('placed')).toContainText('Nuggets de poulet + Purée + Haricots verts');
+
+  // Several vegetables: added, kept when the plate is opened again, removed.
+  const plate = page.locator('[data-drop]').filter({ has: page.getByTestId('placed') });
+  const change = async () => {
+    await plate.hover();
+    await plate.getByTestId('slot-menu').click();
+    await page.getByRole('menuitem', { name: "Modifier l'assiette" }).click();
+  };
+  const placedNow = page.getByTestId('placed');
+  await change();
+  await edit.getByRole('button', { name: 'Ajouter un légume' }).click();
+  await expect(
+    edit.getByLabel('Légume 2', { exact: true }).locator('option', { hasText: 'Haricots verts' }),
+  ).toHaveCount(0);
+  const second = await edit.getByLabel('Légume 2', { exact: true }).locator('option').nth(1).textContent();
+  await edit.getByLabel('Légume 2', { exact: true }).selectOption({ index: 1 });
+  for (const _ of [3, 4]) await edit.getByRole('button', { name: 'Ajouter un légume' }).click();
+  await expect(edit.getByRole('button', { name: 'Ajouter un légume' })).toHaveCount(0); // four at most
+  await edit.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(placedNow).toContainText(`Nuggets de poulet + Purée + Haricots verts + ${second}`);
+  await change();
+  await expect(edit.getByLabel('Légume 2', { exact: true }).locator('option:checked')).toHaveText(
+    second ?? '',
+  );
+  await edit.getByRole('button', { name: 'Retirer le légume 1' }).click();
+  await edit.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(placedNow).not.toContainText('Haricots verts');
+  await expect(placedNow).toContainText(`Nuggets de poulet + Purée + ${second}`);
 });
 
 test('R-DISC-01: search for new recipes now, read one, add it to the recipes, reject another', async ({

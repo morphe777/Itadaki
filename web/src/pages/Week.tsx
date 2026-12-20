@@ -18,6 +18,7 @@ import {
   CalendarRange,
   ChevronLeft,
   ChevronRight,
+  Info,
   Loader2,
   Plus,
   Printer,
@@ -38,6 +39,7 @@ import { type AppConfig, api, type Proposal, type Recipe, type Slot, type Week }
 import { addDays, cn, parseIsoDate } from '@/lib/utils';
 import { ProposalsSection } from './week/Carousel';
 import { DragPreview, WeekGrid } from './week/Grid';
+import { HowItWorks } from './week/HowItWorks';
 import { PlateDialog } from './week/Plate';
 import { Discoveries, EngineCard, EngineSays, FailedCard, ReadyCard, WorldTour } from './week/Side';
 import { dayMeal, mealLabel, shortDate, useWeekActions } from './week/shared';
@@ -111,6 +113,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
     }
     setPlate(null);
   };
+  const [help, setHelp] = useState(false);
   const [redo, setRedo] = useState<Slot | null>(null);
   const [failedSeen, setFailedSeen] = useState<number | null>(null);
 
@@ -273,7 +276,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
             </div>
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <Tip label={t('week.loadTypical')}>
+            <Tip title={t('week.loadTypical')} label={t('tip.loadTypical')}>
               <Button
                 size="icon"
                 aria-label={t('week.loadTypical')}
@@ -289,9 +292,19 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
                 <CalendarRange />
               </Button>
             </Tip>
-            <Tip label={t('week.print')}>
+            <Tip title={t('week.print')} label={t('tip.print')}>
               <Button size="icon" aria-label={t('week.print')} onClick={() => window.print()}>
                 <Printer />
+              </Button>
+            </Tip>
+            <Tip title={t('how.title')} label={t('tip.how')}>
+              <Button
+                size="icon"
+                className="rounded-full"
+                aria-label={t('how.title')}
+                onClick={() => setHelp(true)}
+              >
+                <Info />
               </Button>
             </Tip>
             <Button
@@ -306,7 +319,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
             </Button>
           </div>
         </header>
-        <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
           <WeekGrid
             week={w}
             byId={byId}
@@ -340,7 +353,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
               />
             )}
           />
-          <aside className="grid items-start gap-4 sm:grid-cols-2 lg:sticky lg:top-20 lg:grid-cols-1">
+          <aside className="grid gap-4 sm:grid-cols-2 lg:flex lg:flex-col lg:[&>section]:justify-between lg:[&>section:not(:last-child)]:grow">
             {side}
           </aside>
         </div>
@@ -359,6 +372,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
       </div>
       <DragOverlay dropAnimation={null}>{dragged ? <DragPreview proposal={dragged} /> : null}</DragOverlay>
       <PrintMenu week={w} byId={byId} />
+      {help && <HowItWorks onClose={() => setHelp(false)} />}
       {redo && (
         <RedoDialog
           slot={redo}

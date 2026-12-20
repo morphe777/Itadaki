@@ -1,6 +1,7 @@
 import { Check, Loader2, X } from 'lucide-react';
 import { StepBar } from '@/components/StepBar';
 import { Button } from '@/components/ui/button';
+import { Tip } from '@/components/ui/tooltip';
 import { useT } from '@/i18n';
 import type { DiscoveryState } from '@/lib/api';
 import { duration, useElapsed } from '@/pages/week/shared';
@@ -88,9 +89,11 @@ export function DiscoveryProgress({
                   <X className="size-3.5 shrink-0 text-[#ff8a80]" aria-hidden="true" />
                 )}
                 <span className="min-w-0 truncate font-medium">{l.title}</span>
-                <span className="min-w-0 truncate opacity-75" title={l.reason}>
-                  {l.reason || t(`disc.result.${l.result}`)}
-                </span>
+                <Tip title={l.title} label={l.reason || t(`disc.result.${l.result}`)}>
+                  <span className="min-w-0 truncate opacity-75">
+                    {l.reason || t(`disc.result.${l.result}`)}
+                  </span>
+                </Tip>
               </li>
             );
           })}

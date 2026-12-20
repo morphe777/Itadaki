@@ -48,7 +48,7 @@ class FakeLLM:
             if left > 0:
                 self.rejections[task] = left - 1
                 slot = payload["menu"][0]["slot"]
-                remark = SlotRemarkOut(slot=slot, text=f"{task}: trop de féculents")
+                remark = SlotRemarkOut(slot=slot, text=f"{task}: trop de féculents", short="Trop de féculents")
                 return MenuCritiqueOut(ok=False, remarks=[remark])  # type: ignore[return-value]
             return MenuCritiqueOut(ok=True, remarks=[])  # type: ignore[return-value]
         if task == "idea_to_recipe":

@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { Check, TriangleAlert } from 'lucide-react';
+import { Tip } from '@/components/ui/tooltip';
 import { useT } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { equipmentKey, WordListEditor } from './WordListEditor';
@@ -40,12 +41,11 @@ export function EquipmentPicker({
     );
   const chip = (name: string, missing = false) => {
     const on = has(name);
-    return (
+    const button = (
       <button
         key={name}
         type="button"
         aria-pressed={on}
-        title={missing ? t('equipment.missing') : undefined}
         onClick={() => toggle(name)}
         className={cn(
           'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors pointer-coarse:h-10',
@@ -59,6 +59,12 @@ export function EquipmentPicker({
         {missing ? <TriangleAlert className="size-3.5" /> : on && <Check className="size-3.5" />}
         {name}
       </button>
+    );
+    if (!missing) return button;
+    return (
+      <Tip key={name} title={t('equipment.missingChip')} label={t('equipment.missing')}>
+        {button}
+      </Tip>
     );
   };
   return (

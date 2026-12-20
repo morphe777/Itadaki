@@ -6,7 +6,7 @@ Plans the family's weekly menu with an AI menu engine, then builds the shopping 
 - Week of 14 meal slots, prefilled from a typical week; one engine proposal per free meal, selected in its row or dragged from a carousel of photo cards (mouse, finger or keyboard); « Semaine prête à » card, world tour of the countries and discoveries of the week.
 - Menu engine (LangGraph): the AI composes the week from a prepared list (recipes, composed plates, discoveries in stock), code checks the rules (allergies, equipment, times, duplicates, plus adjustable wishes on starches, proteins, season and repetition), an AI nutritionist and an AI red team review it, and only the criticised meals change, a bounded number of times. Profile of a meal (sport, treat, light), fixed meals by season, one meal proposed again with an instruction.
 - Discovery engine: complete recipes (quantities, steps, photo) found on the internet, best rated page first, stocked every night or on request, never a dish already known or rejected.
-- Composed plates: one protein, one starch, one vegetable and a sauce, with starter components.
+- Composed plates: one protein, one starch, one to four vegetables and a sauce, with starter components.
 - Shopping list computed from the placed meals, scaled to the number of guests: one line per ingredient (quantities summed, unit spellings merged), grouped by store category.
 - Recipes (country, equipment, preparation and cooking times, photo, versions), imported from a web page, dish ideas and plate components; a maximum time per meal of the typical week.
 - Kitchen mode: quantities for the guests, one step at a time, timers, screen kept on.

@@ -155,6 +155,7 @@ test('R-DISC-12: a search going on shows the recipes found, the step, the dish a
 
 test('R-DIALOG-01: a click outside closes any window, and saves only what was changed', async ({ page }) => {
   await login(page);
+  await page.getByTestId('week-grid').waitFor(); // opening the week is a POST: over before the listening starts
   const writes: string[] = [];
   page.on('request', (r) => {
     if (r.method() !== 'GET') writes.push(`${r.method()} ${new URL(r.url()).pathname}`);
@@ -220,7 +221,7 @@ test('R-ENG-02: the follow-up of the menu engine names its steps', async ({ page
   await page.goto('/');
   const card = page.getByTestId('engine-card');
   await expect(card.locator('[aria-current=step]')).toHaveText('Règles');
-  await expect(card.getByRole('listitem')).toHaveText(['Plats', 'Menu', 'Règles', 'Relecture', 'Fin']);
+  await expect(card.getByRole('listitem')).toHaveText(['Plats', 'Menu', 'Règles', 'Relecture']);
 });
 
 test('week: same width at noon and in the evening, every cell drawn, menu by a right click', async ({

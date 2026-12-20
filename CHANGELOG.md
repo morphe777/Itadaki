@@ -4,6 +4,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [Sem
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-20
+### Added
+- Week: an « i » button explains how a week works and what each button of a proposal does (what « Reject » changes, how to undo it).
+- Week: pointing at a colour of the world tour says its country and its number of recipes.
+
+### Changed
+- Week: the cards on the right are, together, as high as the table of meals.
+- Week: noon and evening meals look exactly the same (same picture size); the profile and the event of a meal are on the line of the country and the guests.
+- A composed plate takes up to 4 vegetables, by hand or from the menu engine, which chooses how many.
+- A proposed plate can be changed before it is selected (pencil): a vegetable is taken off in one click.
+- Every tooltip is laid out to be read at a glance: a title, one idea per line, bullets, the default value apart. No browser tooltip is left.
+- Administration: the tabs end where the boxes below end.
+- « The engine notes »: one short line per remark, written by the engine; the whole sentence shows when the line is pointed at, all of them in a window. The card shows three lines and says how many remarks are hidden.
+- World tour: the top 3 of the countries, on one line.
+- « Propose dishes » is now « Generate the menu ».
+- The follow-up of the menu engine has its steps on one line, without « End ».
+- Administration › Typical week: a table with icons; a click on a meal opens its settings (fixed meal, seasons, time, profile).
+
+### Fixed
+- Week: a proposal with a long name no longer runs over the meal below.
+
 ## [0.6.0] - 2026-12-20
 ### Added
 - Keywords of the discovery engine, as tags: « Keywords to favour » and « Never propose » in Administration › Discoveries, and the same two lists for one search (« Search now »). An excluded word is looked for in the title, the ingredients and the tags, and the AI also drops what belongs to it (« Mexican » leaves tacos out).

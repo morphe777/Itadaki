@@ -17,7 +17,7 @@ export function StepBar({
         <li
           key={step.key}
           aria-current={i === index ? 'step' : undefined}
-          className={cn('flex flex-col gap-1.5 text-xs', i > index && 'opacity-60')}
+          className={cn('flex flex-col gap-1.5 text-xs whitespace-nowrap', i > index && 'opacity-60')}
         >
           <span
             className={cn(

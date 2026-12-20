@@ -410,13 +410,17 @@ NO_STOCK = {
     "fr": "Stock de découvertes vide : menu fait avec les recettes et les assiettes.",
     "en": "No discovery in stock: menu made with the recipes and the plates.",
 }
+NO_STOCK_SHORT = {"fr": "Stock de découvertes vide", "en": "No discovery in stock"}
 
 
-def remark_lines(inp: EngineInput, remarks: list[menu.Remark]) -> list[str]:
-    """The remarks shown to the family, each with its meal."""
+def remark_notes(inp: EngineInput, remarks: list[menu.Remark]) -> list[dict[str, Any]]:
+    """R-MENU-09: the remarks shown to the family: the meal, a few words, and the full text with its meal."""
     labels = {m.position: m.label for m in inp.brief.meals}
-    out = [f"{labels[r.position].capitalize()} : {r.text}" if r.position in labels else r.text for r in remarks]
-    return list(dict.fromkeys(out))
+    out: dict[str, dict[str, Any]] = {}
+    for r in remarks:
+        text = f"{labels[r.position].capitalize()} : {r.text}" if r.position in labels else r.text
+        out.setdefault(text, {"position": r.position, "short": r.short, "text": text})
+    return list(out.values())
 
 
 def start_run(sessions: Callable[[], Any], week_id: int, instruction: str, one_meal: bool = False) -> int:
@@ -478,9 +482,11 @@ def execute_run(
 
         inp.on_step = on_step
         result = run_engine(inp, llm)
-        lines = remark_lines(inp, result.remarks)
+        notes = remark_notes(inp, result.remarks)
         if only is None and cfg.new_per_week and stock is None:
-            lines.append(NO_STOCK.get(cfg.language, NO_STOCK["fr"]))
+            text, short = (x.get(cfg.language, x["fr"]) for x in (NO_STOCK, NO_STOCK_SHORT))
+            notes.append({"position": None, "short": short, "text": text})
+        lines = [n["text"] for n in notes]
         b = inp.brief
         trace = {  # R-MENU-07
             "meals": [{"slot": m.position, "label": m.label, "max_minutes": m.max_minutes} for m in b.meals],
@@ -499,7 +505,7 @@ def execute_run(
         with sessions() as db, db.begin():
             run = db.get(EngineRun, run_id)
             week = db.get(Week, run.week_id)
-            store_menu(db, week, result.menu, result.bonus, lines, replace_id, only is not None)
+            store_menu(db, week, result.menu, result.bonus, notes, replace_id, only is not None)
             run.status = "done"
             run.iterations = result.iterations
             run.remarks, run.trace = lines, trace

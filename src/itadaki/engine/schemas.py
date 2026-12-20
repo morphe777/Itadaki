@@ -82,7 +82,8 @@ class ChoiceOut(BaseModel):
     slot: int = Field(description="meals[].slot of the meal")
     dish: str = Field(default="", description="dishes[].ref of the dish; empty for a composed plate")
     components: list[int] = Field(
-        default_factory=list, description="composed plate: ids of a protein, a starch, a vegetable, optional sauce"
+        default_factory=list,
+        description="composed plate: ids of a protein, a starch, 1 to 4 different vegetables, optional sauce",
     )
     reason: str = Field(default="", description="one short sentence: why this dish on this meal")
 
@@ -97,6 +98,11 @@ class ChefOut(BaseModel):
 class SlotRemarkOut(BaseModel):
     slot: int | None = Field(description="menu[].slot of the meal to change; null for the whole week")
     text: str
+    short: str = Field(
+        default="",
+        description="the same problem in 2 to 5 words, 40 characters at most, in the language of text; neither the "
+        "meal nor the solution (« Deux volailles de suite »)",
+    )
 
 
 class MenuCritiqueOut(BaseModel):

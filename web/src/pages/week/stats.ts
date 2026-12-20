@@ -59,6 +59,11 @@ export function countries(slots: SlotLike[]): { code: string; count: number }[] 
     );
 }
 
+/** A server before 0.7, still running behind this page, sends plain sentences. */
+export function remarkOf<R extends { text: string }>(r: R | string) {
+  return typeof r === 'string' ? { position: null, short: '', text: r } : r;
+}
+
 /** « Découvertes »: placed dishes still to test (discoveries and recipes « à tester »). */
 export function discoveries(slots: SlotLike[], proposals: ProposalLike[]): number {
   const placed = new Set(slots.map((s) => s.proposal_id).filter((x) => x !== null));

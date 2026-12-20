@@ -139,7 +139,9 @@ def build_graph(inp: EngineInput, llm: LLM) -> Any:
                 schema=MenuCritiqueOut,
             )
             found = [] if out.ok else out.remarks
-            return [Remark(r.slot if r.slot in positions else None, r.text, by=key) for r in found]
+            return [
+                Remark(r.slot if r.slot in positions else None, r.text, by=key, short=r.short.strip()) for r in found
+            ]
 
         with ThreadPoolExecutor(max_workers=len(CRITICS)) as pool:  # R-ENG-01: at the same time
             found = [r for remarks in pool.map(one, CRITICS) for r in remarks]

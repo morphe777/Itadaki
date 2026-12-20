@@ -5,6 +5,7 @@ import {
   countries,
   discoveries,
   readiness,
+  remarkOf,
   rowProposal,
   type SlotLike,
   tone,
@@ -115,4 +116,10 @@ test('carousel page and range', () => {
   expect(carouselRange(0, 4, 16)).toEqual({ from: 1, to: 4 });
   expect(carouselRange(3, 4, 14)).toEqual({ from: 13, to: 14 });
   expect(carouselRange(0, 4, 0)).toEqual({ from: 0, to: 0 });
+});
+
+test('engine remarks: a plain sentence from an older server stays readable', () => {
+  expect(remarkOf('Trop de riz.')).toEqual({ position: null, short: '', text: 'Trop de riz.' });
+  const r = { position: 2, short: 'Riz', text: 'Trop de riz.' };
+  expect(remarkOf(r)).toBe(r);
 });

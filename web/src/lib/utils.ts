@@ -33,3 +33,10 @@ export function formatQty(q: number | null): string {
 export function formatDate(iso: string, lang: 'fr' | 'en'): string {
   return new Date(iso).toLocaleDateString(lang === 'en' ? 'en-GB' : 'fr-FR', { timeZone: 'Europe/Paris' });
 }
+
+/** Names as the bullets of a tooltip, twelve at most, then how many are left. */
+export function bullets(names: string[], more: (n: number) => string): string {
+  const lines = names.slice(0, 12).map((n) => `- ${n}`);
+  if (names.length > 12) lines.push(more(names.length - 12));
+  return lines.join('\n');
+}

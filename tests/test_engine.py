@@ -145,6 +145,13 @@ def test_R_CHK_06_plate_needs_protein_starch_vegetable():
     assert menu.blocking(b, {0: menu.Choice(component_ids=(10, 11, 12))}) == []
 
 
+def test_R_CHK_06_the_engine_chooses_the_number_of_vegetables():
+    b = brief(2, pieces=[*PIECES, menu.Piece(15, "Riz noir", "starch"), menu.Piece(16, "Navets", "vegetable")])
+    res = run_engine(make_input(b), Chef({0: [10, 11, 12, 16], 1: [13, 15, 14]}))
+    assert [len(res.menu[p].component_ids) for p in (0, 1)] == [4, 3]  # kept as chosen
+    assert len(menu.blocking(b, {0: menu.Choice(component_ids=(10, 11, 12, 12)), 1: menu.Choice("r1")})) == 1
+
+
 def test_R_MENU_03_time_exclusion_and_duplicate_are_blocking():
     b = brief(
         meals=[meal(0, 30), meal(1), meal(2)],
