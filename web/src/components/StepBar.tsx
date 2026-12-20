@@ -22,10 +22,10 @@ export function StepBar({
           <span
             className={cn(
               'h-1.5 rounded-full',
-              i < index ? 'bg-[#e9772e]' : i === index ? 'bg-[#ffb37a]' : 'bg-white/20',
+              i < index ? 'bg-vivid' : i === index ? 'bg-vivid-soft' : 'bg-white/20',
             )}
           />
-          <span className={cn('flex items-center gap-1', i === index && 'font-semibold text-[#ffb37a]')}>
+          <span className={cn('flex items-center gap-1', i === index && 'font-semibold text-vivid-soft')}>
             {i < index && <Check className="size-3" aria-hidden="true" />}
             {step.label}
           </span>

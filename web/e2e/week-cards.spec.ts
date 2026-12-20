@@ -11,13 +11,14 @@ async function changeWeek(page: Page, change: (week: Record<string, unknown>) =>
   });
 }
 
-test('R-MENU-09: one short line per remark, the details on hover and in a window; cards as high as the table', async ({
+test('R-MENU-09: one short line per remark, the details on hover and in place; cards as high as the table', async ({
   page,
 }) => {
   const remarks = [...Array(30).keys()].map((i) => ({
     position: 0,
     short: `Remarque ${i + 1}`,
-    text: `Phrase complète numéro ${i + 1}, avec le plat, la raison et ce qu'il faudrait changer sur ce repas.`,
+    text: `Remarque ${i + 1}`,
+    detail: `Phrase complète numéro ${i + 1}, avec le plat, la raison et ce qu'il faudrait changer sur ce repas.`,
   }));
   await changeWeek(page, (w) => {
     w.engine_remarks = remarks;
@@ -44,14 +45,74 @@ test('R-MENU-09: one short line per remark, the details on hover and in a window
     expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(1);
   }
   await expect(lines).toHaveCount(3);
-  await expect(card.getByTestId('all-remarks')).toHaveText('+ 27 autres, tout voir');
+  await expect(card.getByTestId('all-remarks')).toHaveText('+ 27 autres');
   for (const line of await lines.all()) expect((await line.boundingBox())?.height).toBe(24);
   await lines.first().hover();
   await expect(page.getByRole('tooltip')).toContainText('Phrase complète numéro 1,');
-  await lines.first().click();
-  const all = page.getByRole('dialog', { name: 'Remarques du moteur' });
-  await expect(all.getByRole('listitem')).toHaveCount(30);
-  await expect(all.getByText('Phrase complète numéro 30,')).toBeVisible();
+  // Unfolded in place: the whole column, instead of the three other cards.
+  await card.getByTestId('all-remarks').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('aside > section')).toHaveCount(1);
+  await expect(card.getByTestId('remark-type')).toHaveCount(30);
+  const grid = await page.getByTestId('week-grid').boundingBox();
+  const whole = await card.boundingBox();
+  if (!grid || !whole) throw new Error('not visible');
+  expect(Math.abs(whole.y - grid.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(whole.height - grid.height)).toBeLessThanOrEqual(1);
+  await card.getByText('Phrase complète numéro 30,').scrollIntoViewIfNeeded();
+  await card.getByTestId('fold-remarks').click();
+  await expect(page.locator('aside > section')).toHaveCount(4);
+});
+
+test('R-MENU-09: the remarks are grouped by type, each with its meals', async ({ page }) => {
+  await changeWeek(page, (w) => {
+    const one = (position: number, short: string) => ({
+      position,
+      short,
+      text: `${position} ${short}`,
+      detail: `**Carotte ${position}**, hors saison.`,
+    });
+    w.engine_remarks = [
+      one(0, 'Trop long'),
+      one(1, 'Hors saison'),
+      one(3, 'Hors saison'),
+      one(2, 'Servi il y a peu'),
+      one(0, 'Peu de légumes'),
+      one(4, 'Peu de légumes'),
+      one(4, ''),
+    ];
+  });
+  await login(page);
+  const card = page.getByTestId('engine-says');
+  await expect(card.getByRole('heading')).toHaveText('Le moteur signale · 7');
+  await expect(card.getByTestId('remark').nth(1)).toHaveText('Hors saison · Mer. 23 midi, Jeu. 24 midi');
+  await expect(card.getByTestId('all-remarks')).toHaveText('+ 3 autres'); // the remarks that are not shown
+  // Unfolded, the meals of the remark under the pointer light up in the table.
+  const lit = page.locator('[data-pointed]');
+  const positions = () => lit.evaluateAll((all) => all.map((e) => e.getAttribute('data-testid')));
+  await card.getByTestId('remark').nth(1).click();
+  const types = card.getByTestId('remark-type');
+  await expect(types).toHaveCount(5);
+  await expect(types.nth(4).getByRole('heading')).toHaveText("Avis de l'IA"); // no few words for it
+  const line = types.nth(1).getByTestId('remark-line').nth(1);
+  await expect(line).toHaveText('Jeu 24 midi Carotte 3, hors saison.');
+  await expect(line.locator('strong')).toHaveText(['Jeu 24 midi', 'Carotte 3']);
+  await types.nth(1).getByRole('heading').hover();
+  expect(await positions()).toEqual(['slot-1', 'slot-3']);
+  await line.hover();
+  expect(await positions()).toEqual(['slot-3']);
+  if (process.env.SHOTS)
+    await page.screenshot({
+      path: `${process.env.SHOTS}/lit.png`,
+      clip: { x: 0, y: 0, width: 1440, height: 780 },
+    });
+  if (process.env.SHOTS)
+    await page.screenshot({
+      path: `${process.env.SHOTS}/remarks.png`,
+      clip: { x: 0, y: 0, width: 1440, height: 780 },
+    });
+  await page.mouse.move(5, 5);
+  await expect(lit).toHaveCount(0);
 });
 
 test('world tour: the top 3 on one line, any country when its colour is pointed at', async ({ page }) => {
@@ -104,7 +165,7 @@ test('the « i » of the week page explains how a week works and what « Rejeter
   await expect(help).toBeHidden();
 });
 
-test('typical week: a table; a click on a meal sets its dish, seasons, time and profile', async ({
+test('typical week: a table that says everything; a click on a meal sets its dish, seasons, time, effort, profile and leftovers', async ({
   page,
 }) => {
   await login(page);
@@ -114,10 +175,18 @@ test('typical week: a table; a click on a meal sets its dish, seasons, time and 
   await expect(section.locator('select')).toHaveCount(0);
   const home = section.getByRole('checkbox', { name: 'Samedi soir : Créneau couvert' });
   await home.check();
+  // Every value is shown, the default ones too.
+  const summary = section.getByRole('button', { name: 'Modifier : Samedi soir' });
+  for (const text of ['À trouver', 'Sans limite', 'Élaboré', 'Normal'])
+    await expect(summary).toContainText(text);
   await section.getByRole('button', { name: 'Modifier : Samedi soir' }).click();
   const meal = page.getByRole('dialog', { name: 'Samedi soir' });
   await meal.getByLabel('Temps max (min)', { exact: true }).fill('45');
+  await meal.getByRole('button', { name: 'Simple' }).click();
   await meal.getByRole('button', { name: 'Plaisir' }).click();
+  await meal.getByLabel('Restes pour (personnes)', { exact: true }).fill('2');
+  await expect(meal.getByText(/^Convives : \d+, d'après les présences/)).toBeVisible(); // told, not set here
+  if (process.env.SHOTS) await meal.screenshot({ path: `${process.env.SHOTS}/meal.png` });
   await meal.getByLabel('Repas fixe', { exact: true }).fill('Raclette');
   await expect(meal.getByLabel('Temps max (min)', { exact: true })).toBeHidden(); // fixed all year: nothing to find
   await meal.getByRole('button', { name: 'Hiver' }).click();
@@ -125,13 +194,78 @@ test('typical week: a table; a click on a meal sets its dish, seasons, time and 
   await meal.getByLabel('Repas fixe', { exact: true }).press('Enter');
   await expect(meal).toBeHidden();
   const cell = section.getByRole('button', { name: 'Modifier : Samedi soir' });
-  for (const text of ['Raclette', 'Plaisir', '45 min']) await expect(cell).toContainText(text);
+  for (const text of ['Raclette', 'Plaisir', '45 min', 'Simple', '+ 2 restes'])
+    await expect(cell).toContainText(text);
   await page.getByTestId('save-config').click();
   await expect(page.getByText('Enregistré.')).toBeVisible();
   const config = await (await page.request.get('/api/config')).json();
   expect(config.typical_week.find((s: { key: string }) => s.key === 'sat-dinner')).toMatchObject({
     ...{ covered: true, fixed: 'Raclette', fixed_seasons: ['winter'], max_minutes: 45, profile: 'treat' },
+    ...{ max_effort: 'simple', leftovers: 2 },
   });
+});
+
+test('a window opened with the mouse never opens a tooltip by itself, nor when it closes', async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByRole('link', { name: 'Administration' }).click();
+  const section = page.locator('section#typicalWeek');
+  await section.getByRole('checkbox', { name: 'Jeudi soir : Créneau couvert' }).check();
+  const cell = section.getByRole('button', { name: 'Modifier : Jeudi soir' });
+  const tooltip = page.getByRole('tooltip');
+  await cell.click();
+  const meal = page.getByRole('dialog', { name: 'Jeudi soir' });
+  await expect(meal).toBeVisible();
+  await page.waitForTimeout(900); // longer than the delay of a tooltip
+  await expect(tooltip).toHaveCount(0);
+  // The « i »: opens on hover, closes when the pointer leaves, also after a click.
+  const hint = meal.getByRole('button', { name: /Repas fixe/ });
+  for (const click of [false, true]) {
+    await hint.hover();
+    await expect(tooltip).toBeVisible();
+    if (click) await hint.click();
+    await expect(tooltip).toBeVisible();
+    await meal.getByText('Jeudi soir').hover();
+    await expect(tooltip).toHaveCount(0);
+  }
+  await page.mouse.click(5, 5); // outside: closes, the focus goes back
+  await expect(meal).toBeHidden();
+  await page.waitForTimeout(900);
+  await expect(tooltip).toHaveCount(0);
+});
+
+test('meal profiles: created in Administration, offered in the typical week, deleted', async ({ page }) => {
+  await login(page);
+  await page.getByRole('link', { name: 'Administration' }).click();
+  const section = page.locator('section#profiles');
+  const rows = section.getByTestId('profile-row');
+  await expect(rows).toHaveCount(3);
+  await section.getByRole('button', { name: 'Ajouter un profil' }).click();
+  await rows.nth(3).getByLabel('Nom', { exact: true }).fill('Apéro');
+  await rows.nth(3).getByLabel("Consigne pour l'IA", { exact: true }).fill('À partager avec les doigts.');
+  await rows.nth(3).getByRole('button', { name: 'Icône : Apéro' }).click();
+  await page.getByRole('button', { name: 'party' }).click();
+  await page.keyboard.press('Escape');
+  const typical = page.locator('section#typicalWeek');
+  await typical.getByRole('checkbox', { name: 'Vendredi soir : Créneau couvert' }).check();
+  await typical.getByRole('button', { name: 'Modifier : Vendredi soir' }).click();
+  await page.getByRole('dialog', { name: 'Vendredi soir' }).getByRole('button', { name: 'Apéro' }).click();
+  await page.keyboard.press('Escape');
+  if (process.env.SHOTS) {
+    await typical.screenshot({ path: `${process.env.SHOTS}/typical.png` });
+    await section.screenshot({ path: `${process.env.SHOTS}/profiles.png` });
+  }
+  await page.getByTestId('save-config').click();
+  await expect(page.getByText('Enregistré.')).toBeVisible();
+  const read = async () => (await page.request.get('/api/config')).json();
+  const saved = (await read()).profiles[3];
+  expect(saved).toMatchObject({ name: 'Apéro', icon: 'party', instruction: 'À partager avec les doigts.' });
+  await section.getByRole('button', { name: 'Supprimer : Apéro' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click();
+  await expect(typical.getByRole('button', { name: 'Modifier : Vendredi soir' })).not.toContainText('Apéro');
+  await page.getByTestId('save-config').click();
+  await expect.poll(async () => (await read()).profiles.length).toBe(3);
 });
 
 test('week table: long proposals stay in their cell, noon and evening look the same, tags on the line of the country', async ({
@@ -274,4 +408,154 @@ test('R-PLATE-01: a proposed plate is changed before it is selected, a vegetable
   await edit.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(edit).toBeHidden();
   expect(sent).toEqual({ component_ids: [71, 72, 73, 75] });
+});
+
+/** 13 proposals, some dishes on the table, remarks: every part of the page has something to show. */
+async function fullWeek(page: Page) {
+  await changeWeek(page, (w) => {
+    const names = [
+      'Katsudon au porc',
+      'Gratin de courgettes',
+      'Tajine de poulet aux olives',
+      'Ravioli maison',
+    ];
+    const lands = ['JP', 'FR', 'MA', 'IT'];
+    const rest = {
+      kind: 'recipe',
+      recipe_id: null,
+      draft: null,
+      photo_url: '',
+      component_ids: [],
+      source: 'known',
+    };
+    w.proposals = [...Array(18).keys()].map((i) => ({
+      ...{ ...rest, id: 9000 + i, label: names[i % 4], country: lands[i % 4], minutes: 30 },
+      ...{ reason: 'Rapide, et de saison.', bonus: i > 8, recipe_status: 'validated' },
+      ...{ status: i < 5 ? 'kept' : 'proposed', planned_position: i },
+    }));
+    (w.slots as Record<string, unknown>[]).forEach((s, i) => {
+      Object.assign(s, { covered: i !== 12, fixed: '', off_track: '', proposal_id: i < 5 ? 9000 + i : null });
+      Object.assign(s, { country: i < 5 ? lands[i % 4] : '' });
+    });
+    w.engine_remarks = ['Beaucoup de féculents', 'Peu de légumes'].map((short, position) => ({
+      ...{ position, short, text: `${short} sur ce repas.` },
+    }));
+  });
+}
+
+test('Espresso: round arrows ride on the cards, 12 px in, 36 px out, centred, and never cut', async ({
+  page,
+}) => {
+  await fullWeek(page);
+  await login(page);
+  const next = page.getByRole('button', { name: 'Cartes suivantes' });
+  const previous = page.getByRole('button', { name: 'Cartes précédentes' });
+  await expect(previous).toBeDisabled();
+  for (const width of [1600, 1440, 1280, 820]) {
+    await page.setViewportSize({ width, height: 1000 });
+    // Read together: the page may still be settling after the change of width.
+    const [track, right, left] = await page.evaluate(() =>
+      ['[data-testid=carousel]', '[aria-label="Cartes suivantes"]', '[aria-label="Cartes précédentes"]'].map(
+        (css) => {
+          const r = document.querySelector(css)?.getBoundingClientRect();
+          if (!r) throw new Error('not visible');
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        },
+      ),
+    );
+    expect(Math.abs(right.x + 12 - track.x - track.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(left.x + 36 - track.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(right.y + 24 - track.y - track.height / 2)).toBeLessThanOrEqual(1);
+    expect(left.x).toBeGreaterThanOrEqual(0);
+    const inner = await page.evaluate(() => [
+      document.documentElement.clientWidth,
+      document.documentElement.scrollWidth,
+    ]);
+    expect(right.x + 48).toBeLessThanOrEqual(inner[0]);
+    expect(inner[1]).toBeLessThanOrEqual(inner[0]);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await next.click();
+  await expect(previous).toBeEnabled();
+  await expect(page.getByText(/Glisser une carte/)).toHaveCount(0);
+});
+
+test('Espresso: the week, day and night', async ({ page }) => {
+  await fullWeek(page);
+  await login(page);
+  await page.getByTestId('carousel').waitFor();
+  const color = (css: string, name: 'color' | 'backgroundColor') =>
+    page
+      .locator(css)
+      .first()
+      .evaluate((e, n) => getComputedStyle(e)[n], name);
+  for (const [theme, bar, card] of [
+    ['light', 'rgb(58, 36, 24)', 'rgb(58, 36, 24)'],
+    ['dark', 'rgb(20, 13, 9)', 'rgb(42, 27, 19)'],
+  ]) {
+    await page.evaluate((t) => localStorage.setItem('theme', t), theme);
+    await page.reload();
+    await page.getByTestId('carousel').waitFor();
+    expect(await color('header', 'backgroundColor')).toBe(bar);
+    expect(await color('[data-testid=ready-card]', 'backgroundColor')).toBe(card);
+    const segments = page.getByTestId('world-segment');
+    await expect(segments).toHaveCount(4);
+    for (const one of await segments.all())
+      await expect(one).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    expect(await color('header nav a[aria-current=page]', 'color')).toBe('rgb(255, 243, 226)');
+    if (process.env.SHOTS)
+      await page.screenshot({ path: `${process.env.SHOTS}/${theme}.png`, fullPage: true });
+  }
+  // The printed menu keeps its own colours, the night theme on.
+  await page.emulateMedia({ media: 'print' });
+  const marker = () =>
+    getComputedStyle(document.documentElement).getPropertyValue('--color-highlight').trim();
+  expect(await page.evaluate(marker)).toBe('#fff1c7');
+});
+
+test('the menu bar: three icons as large as those of the menu, with their tooltips', async ({ page }) => {
+  await login(page);
+  const bar = page.locator('header').first();
+  const size = async (icon: ReturnType<typeof bar.locator>) => (await icon.boundingBox())?.width;
+  const menu = await size(bar.locator('nav svg').first());
+  for (const [name, text] of [
+    ['Rechercher', /^Rechercher\s*Raccourci : (Ctrl\+K|⌘K)/],
+    ['Thème : automatique', 'Clic : jour'],
+    ['Se déconnecter', 'Se déconnecter'],
+  ] as const) {
+    const button = bar.getByRole('button', { name, exact: true });
+    await expect(button).toHaveText(''); // an icon alone
+    expect(await size(button.locator('svg'))).toBe(menu);
+    await button.hover();
+    await expect(page.getByRole('tooltip')).toContainText(text);
+    await page.mouse.move(0, 500);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+  }
+  for (const next of ['jour', 'nuit', 'automatique']) {
+    await bar.getByRole('button', { name: /^Thème/ }).click();
+    await expect(bar.getByRole('button', { name: `Thème : ${next}`, exact: true })).toBeVisible();
+  }
+});
+
+test('R-WEEK-09: the guests of every meal of the week changed in one go, then back to automatic', async ({
+  page,
+}) => {
+  await login(page);
+  const counts = () =>
+    page
+      .getByTestId('week-grid')
+      .getByText(/^\d+ pers\.$/)
+      .allTextContents();
+  await page.getByRole('button', { name: 'Convives de la semaine' }).click();
+  const box = page.getByTestId('week-guests');
+  const before = Number(await box.getByTestId('guests').textContent());
+  await box.getByRole('button', { name: 'Un convive de plus' }).click();
+  await expect(box.getByTestId('guests')).toHaveText(String(before + 1));
+  for (const n of await counts()) expect(n).toBe(`${before + 1} pers.`);
+  await page.reload(); // saved
+  await page.getByRole('button', { name: 'Convives de la semaine' }).click();
+  await expect(box.getByTestId('guests')).toHaveText(String(before + 1));
+  await box.getByRole('button', { name: "Revenir à l'automatique" }).click();
+  await expect(box.getByTestId('guests')).toHaveText(String(before));
+  await expect(box.getByRole('button', { name: "Revenir à l'automatique" })).toHaveCount(0);
 });

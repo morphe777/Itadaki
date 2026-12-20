@@ -18,7 +18,7 @@ def test_R_TIME_01_time_of_a_dish():
     assert total_minutes(10, 20) == 30
     assert total_minutes(15, None) == 15  # only what is known
     assert total_minutes(None, None) is None
-    assert fits(None, 20) and fits(90, None) and fits(20, 20)
+    assert not fits(None, 20) and fits(None, None) and fits(90, None) and fits(20, 20)
     assert not fits(21, 20)
 
 

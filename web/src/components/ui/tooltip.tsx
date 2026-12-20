@@ -12,7 +12,6 @@ export function Tip({
   label,
   children,
   side,
-  still,
   open,
   onOpenChange,
 }: {
@@ -23,8 +22,6 @@ export function Tip({
   /** One element that takes a ref; a button that may be disabled needs a <span> around it. */
   children: ReactElement;
   side?: 'top' | 'bottom' | 'left' | 'right';
-  /** Small targets side by side: the tooltip never holds the pointer, the next one opens at once. */
-  still?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -33,14 +30,22 @@ export function Tip({
   const [host, setHost] = useState<HTMLElement | null>(null);
   return (
     <TooltipPrimitive.Root
-      disableHoverableContent={still}
+      disableHoverableContent // a text to read, nothing to click: it never holds the pointer nor hides what is under it
       open={open}
       onOpenChange={(o) => {
         if (o) setHost(trigger.current?.closest('dialog') ?? null);
         onOpenChange?.(o);
       }}
     >
-      <TooltipPrimitive.Trigger asChild ref={trigger}>
+      <TooltipPrimitive.Trigger
+        asChild
+        ref={trigger}
+        // Focus opens it for the keyboard only: a window that opens or closes also moves the focus, and the tooltip of
+        // a button nobody pointed at would show.
+        onFocus={(e) => {
+          if (!e.currentTarget.matches(':focus-visible')) e.preventDefault();
+        }}
+      >
         {children}
       </TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal container={host}>
@@ -48,6 +53,7 @@ export function Tip({
           side={side}
           sideOffset={6}
           collisionPadding={8}
+          data-tip=""
           className="z-50 flex w-max max-w-[min(320px,calc(100vw-16px))] flex-col gap-1.5 rounded-xl border border-border-strong bg-surface-raised px-3.5 py-2.5 text-left text-[13px] leading-5 font-normal tracking-normal whitespace-normal text-foreground normal-case shadow-lg data-[state=delayed-open]:animate-[dialog-in_120ms_ease-out]"
         >
           {title && <div className="font-semibold text-primary">{title}</div>}

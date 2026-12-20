@@ -61,7 +61,7 @@ export function Dialog({
       ref={ref}
       onClose={onClose}
       className={cn(
-        'm-auto w-[min(720px,calc(100vw-32px))] rounded-[20px] border border-border bg-surface-raised p-0 text-foreground shadow-lg backdrop:bg-[rgb(59_42_26/0.35)] backdrop:backdrop-blur-[2px] open:animate-[dialog-in_160ms_ease-out]',
+        'm-auto w-[min(720px,calc(100vw-32px))] rounded-[20px] border border-border bg-surface-raised p-0 text-foreground shadow-lg backdrop:bg-overlay backdrop:backdrop-blur-[2px] open:animate-[dialog-in_160ms_ease-out]',
         className,
       )}
     >

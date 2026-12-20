@@ -82,6 +82,7 @@ class Recipe(Base):
     country: Mapped[str] = mapped_column(String(2), default="")  # R-COUNTRY-01: ISO 3166-1 alpha-2, "" = unknown
     prep_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)  # R-TIME-01: None = unknown
     cook_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    effort: Mapped[str] = mapped_column(String(10), default="")  # R-EFFORT-01: "" = unknown
     last_rating: Mapped[str] = mapped_column(String(8), default="")  # R-RATE-01: rating of the last meal served
     original_name: Mapped[str] = mapped_column(String(200), default="")  # R-DISC-06: original title, in our alphabet
     # R-FOOD-01: set by hand; "" = read in the ingredients, "none" = none.
@@ -178,7 +179,9 @@ class Week(Base):
     needs: Mapped[str] = mapped_column(Text, default="")
     checked_habits: Mapped[list[str]] = mapped_column(JSON, default=list)
     # R-MENU-09: {position, short, text}; a plain sentence before 0.7.
+    # R-MENU-12: with who made it (by) and its dish since 0.8.1.
     engine_remarks: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    reviewed: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)  # R-MENU-12: the menu the AI last read
     shopping_generated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     slots: Mapped[list[Slot]] = relationship(
@@ -210,8 +213,9 @@ class Slot(Base):
     fixed_recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
     proposal_id: Mapped[int | None] = mapped_column(ForeignKey("proposals.id", ondelete="SET NULL"), nullable=True)
     off_track: Mapped[str] = mapped_column(String(200), default="")  # meal outside tracking, free text
-    profile: Mapped[str] = mapped_column(String(8), default="")  # R-WEEK-07: "" | sport | treat | light
-    # R-WEEK-06: covered, fixed meal or profile changed by hand; until then the slot follows the typical week.
+    profile: Mapped[str] = mapped_column(String(40), default="")  # R-WEEK-07: id of a profile of Administration
+    leftovers: Mapped[int] = mapped_column(Integer, default=0)  # R-LEFT-01: people more to cook for
+    # R-WEEK-06: covered, fixed meal, profile or leftovers changed by hand; until then it follows the typical week.
     by_hand: Mapped[bool] = mapped_column(default=False)
     # R-RATE-01: rating of the meal ("" | failed | good | again), optional comment.
     rating: Mapped[str] = mapped_column(String(8), default="")
@@ -255,13 +259,16 @@ class ShoppingItem(Base):
     week: Mapped[Week] = relationship(back_populates="shopping_items")
 
 
+RUN_WEEK, RUN_ONE_MEAL, RUN_REVIEW = 0, 1, 2  # every free meal, one meal, the menu read again (R-MENU-12)
+
+
 class EngineRun(Base):
     __tablename__ = "engine_runs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     week_id: Mapped[int] = mapped_column(ForeignKey("weeks.id", ondelete="CASCADE"), index=True)
     status: Mapped[str] = mapped_column(String(10), default="running")  # running | done | failed | cancelled
     cancel_requested: Mapped[bool] = mapped_column(default=False)  # R-ENG-03: stop at the next step
-    requested: Mapped[int] = mapped_column(Integer, default=0)  # 1 = one meal is redone, 0 = the whole week
+    requested: Mapped[int] = mapped_column(Integer, default=0)  # what it does: RUN_*
     instruction: Mapped[str] = mapped_column(Text, default="")
     iterations: Mapped[int] = mapped_column(Integer, default=0)
     remarks: Mapped[list[str]] = mapped_column(JSON, default=list)

@@ -88,6 +88,7 @@ def build_mcp(api_app: ASGIApp) -> MCPServer:
                 "meal": s["meal"],
                 "covered": s["covered"],
                 "guests": s["guests"],
+                "leftovers_for": s["leftovers"],
                 "event": s["event"],
                 "dish": s["fixed"] or dishes.get(s["proposal_id"]) or s["off_track"] or None,
             }

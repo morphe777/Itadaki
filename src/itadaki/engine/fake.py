@@ -8,6 +8,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from itadaki.domain import timing
 from itadaki.engine.schemas import (
     ChefOut,
     ChoiceOut,
@@ -16,6 +17,8 @@ from itadaki.engine.schemas import (
     CritiqueOut,
     DiscoveryRecipeOut,
     DuplicatesOut,
+    EstimateOut,
+    EstimatesOut,
     IngredientOut,
     MenuCritiqueOut,
     RecipeOut,
@@ -51,6 +54,11 @@ class FakeLLM:
                 remark = SlotRemarkOut(slot=slot, text=f"{task}: trop de féculents", short="Trop de féculents")
                 return MenuCritiqueOut(ok=False, remarks=[remark])  # type: ignore[return-value]
             return MenuCritiqueOut(ok=True, remarks=[])  # type: ignore[return-value]
+        if task == "recipe_estimate":
+            found = [
+                EstimateOut(id=r["id"], prep_minutes=10, cook_minutes=15, effort="simple") for r in payload["recipes"]
+            ]
+            return EstimatesOut(recipes=found)  # type: ignore[return-value]
         if task == "idea_to_recipe":
             return self._recipe(str(payload.get("idea", "Idée")))  # type: ignore[return-value]
         if task == "url_to_recipe":
@@ -103,6 +111,7 @@ class FakeLLM:
             equipment=[],
             prep_minutes=10,
             cook_minutes=15,
+            effort="simple",
         )
 
     def _menu(self, payload: dict[str, Any]) -> ChefOut:
@@ -125,9 +134,13 @@ class FakeLLM:
                 ids = [by[c][i % len(by[c])] for c in ("protein", "starch", "vegetable")]
                 out.append(ChoiceOut(slot=meal["slot"], components=ids, reason="ok"))
                 continue
-            limit = meal.get("max_minutes")
+            limit, most = meal.get("max_minutes"), meal.get("max_effort", "elaborate")
             for options in (known, new) if kind == "known" else (new, known):
-                fits = [d for d in options if limit is None or d["minutes"] is None or d["minutes"] <= limit]
+                fits = [
+                    d
+                    for d in options
+                    if timing.fits(d["minutes"], limit) and timing.effort_fits(d.get("effort", ""), most)
+                ]
                 if fits:
                     options.remove(fits[0])
                     self.chosen.add(fits[0]["ref"])

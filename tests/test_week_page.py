@@ -6,7 +6,6 @@ from datetime import date
 
 from itadaki.domain import menu
 from itadaki.domain.ideas import Candidate, pick
-from itadaki.services import _remark
 from tests.conftest import seed, stock
 from tests.test_api import configure, open_week, run_engine
 
@@ -244,7 +243,8 @@ def test_R_WEEK_07_profile_of_the_typical_week_reaches_the_engine_and_changes_by
     run_engine(client, w["id"])
     for task in ("chef", "nutritionist"):
         payload = next(p for t, p in box.llm.calls if t == task)
-        assert [m["profile"] for m in payload["meals" if task == "chef" else "menu"]] == ["sport", "light"]
+        profiles = [m["profile"] for m in payload["meals" if task == "chef" else "menu"]]
+        assert [p["name"] for p in profiles] == ["Sport", "Léger"] and all(p["instruction"] for p in profiles)
 
 
 def test_R_WEEK_08_a_fixed_meal_may_hold_for_some_seasons_only(client):
@@ -288,7 +288,7 @@ def test_R_MENU_08_a_dish_waiting_to_be_placed_keeps_no_meal(client):
     assert [p["status"] for p in w["proposals"] if p["label"].startswith("Retiré")] == ["kept", "kept"]  # still there
 
 
-def test_R_MENU_09_remarks_have_a_short_form_and_old_ones_stay_readable(client, box):
+def test_R_MENU_09_remarks_have_a_short_form(client, box):
     seed(client)
     configure(client, max_iterations=1, typical_week=only_meals(client, {"tue-dinner": None}))
     wid = open_week(client)["id"]
@@ -297,11 +297,12 @@ def test_R_MENU_09_remarks_have_a_short_form_and_old_ones_stay_readable(client, 
     said = next(r for r in w["engine_remarks"] if "red_team" in r["text"])
     assert (said["short"], said["position"]) == ("Trop de féculents", w["slots"][0]["position"])
     assert all(r["short"] for r in w["engine_remarks"])
-    old = _remark("Semaine monotone.")  # stored before 0.7
-    assert old == {"position": None, "short": "", "text": "Semaine monotone."}
 
 
 def test_R_MENU_09_every_remark_of_a_given_menu_has_a_short_form():
-    blocking = {"empty", "unknown", "plate", "duplicate", "time", "limit"}  # never in a menu that is given
+    being_made = {"empty", "unknown", "plate", "time_unknown", "limit"}  # only while a menu is made
     for lang in ("fr", "en"):
-        assert set(menu.TEXT[lang]) - blocking == set(menu.SHORT[lang])
+        assert set(menu.TEXT[lang]) - being_made == set(menu.SHORT[lang]) - {"forbidden"}
+        never_shown = being_made | {"less_new", "less_plate", "want_new", "want_plate"}
+        assert set(menu.TEXT[lang]) - never_shown <= set(menu.DETAIL[lang])
+        assert len(set(menu.SHORT[lang].values())) == len(menu.SHORT[lang])  # one name per type

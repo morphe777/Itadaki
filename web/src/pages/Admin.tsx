@@ -16,11 +16,13 @@ import { Fragment, useEffect, useState } from 'react';
 import { EquipmentListEditor } from '@/components/Equipment';
 import { countryName, countryOptions, Flag } from '@/components/Flag';
 import { PageHeader } from '@/components/PageHeader';
+import { PROFILE_ICONS, ProfileIcon } from '@/components/ProfileIcon';
 import { TypicalWeekTable } from '@/components/TypicalWeekTable';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Checkbox, compactField, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
 import { Tip } from '@/components/ui/tooltip';
@@ -37,6 +39,7 @@ import {
   MEALS,
   type MissingEquipment,
   type Person,
+  type Profile,
   type SearchKind,
   type SearchProvider,
   type SecretsStatus,
@@ -60,7 +63,7 @@ const lines = (s: string) =>
 
 /** Two kinds of settings: the life of the house, and what makes the app run. */
 const TABS = {
-  home: ['general', 'typicalWeek', 'people', 'constraints', 'engine', 'discovery', 'shopping'],
+  home: ['general', 'typicalWeek', 'profiles', 'people', 'constraints', 'engine', 'discovery', 'shopping'],
   technical: ['ai', 'search', 'prompts', 'notifications', 'tokens'],
 } as const;
 type AdminTab = keyof typeof TABS;
@@ -142,6 +145,7 @@ export function AdminPage() {
             <>
               <General draft={draft} set={set} />
               <TypicalWeek draft={draft} set={set} />
+              <Profiles draft={draft} set={set} />
               <People draft={draft} set={set} />
               <Constraints draft={draft} set={set} />
               <Engine draft={draft} set={set} />
@@ -379,7 +383,96 @@ function TypicalWeek({ draft, set }: SectionProps) {
   const t = useT();
   return (
     <Section id="typicalWeek" title={t('admin.typicalWeek')} help={t('admin.typicalWeekHelp')}>
-      <TypicalWeekTable value={draft.typical_week} onChange={(typical_week) => set({ typical_week })} />
+      <TypicalWeekTable
+        value={draft.typical_week}
+        people={draft.people}
+        profiles={draft.profiles}
+        onChange={(typical_week) => set({ typical_week })}
+      />
+    </Section>
+  );
+}
+
+/** R-WEEK-07: the profiles of the meals, and what the menu AI is told about each. */
+function Profiles({ draft, set }: SectionProps) {
+  const t = useT();
+  const confirm = useConfirm();
+  const update = (id: string, patch: Partial<Profile>) =>
+    set({ profiles: draft.profiles.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
+  return (
+    <Section id="profiles" title={t('admin.profiles')} help={t('admin.profilesHelp')}>
+      {draft.profiles.map((p) => (
+        <div
+          key={p.id}
+          className="grid items-end gap-3 sm:grid-cols-[auto_160px_minmax(0,1fr)_auto]"
+          data-testid="profile-row"
+        >
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button size="icon" aria-label={t('admin.profileIcon', { name: p.name })}>
+                <ProfileIcon icon={p.icon} />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="grid w-auto grid-cols-5 gap-1 p-2">
+              {Object.keys(PROFILE_ICONS).map((icon) => (
+                <Button
+                  key={icon}
+                  size="icon"
+                  variant={icon === p.icon ? 'primary' : 'ghost'}
+                  aria-label={icon}
+                  aria-pressed={icon === p.icon}
+                  onClick={() => update(p.id, { icon })}
+                >
+                  <ProfileIcon icon={icon} />
+                </Button>
+              ))}
+            </PopoverContent>
+          </Popover>
+          <Field label={t('admin.profileName')}>
+            <Input
+              value={p.name}
+              maxLength={40}
+              required
+              onChange={(e) => update(p.id, { name: e.target.value })}
+            />
+          </Field>
+          <Field label={t('admin.profileInstruction')} hint={t('hint.profileInstruction')}>
+            <Input
+              value={p.instruction}
+              maxLength={500}
+              onChange={(e) => update(p.id, { instruction: e.target.value })}
+            />
+          </Field>
+          <Button
+            size="icon"
+            variant="danger-ghost"
+            aria-label={`${t('common.delete')} : ${p.name}`}
+            onClick={async () => {
+              if (!(await confirm(deleteAsk(t, t('admin.confirmDeleteProfile', { name: p.name }))))) return;
+              set({ profiles: draft.profiles.filter((x) => x.id !== p.id) });
+            }}
+          >
+            <Trash2 />
+          </Button>
+        </div>
+      ))}
+      <Button
+        size="sm"
+        variant="ghost"
+        className="self-start text-primary"
+        disabled={draft.profiles.length >= 20}
+        onClick={() =>
+          set({
+            profiles: [
+              ...draft.profiles,
+              { id: `p-${Date.now().toString(36)}`, name: '', icon: 'heart', instruction: '' },
+            ],
+          })
+        }
+      >
+        <Plus />
+        {t('admin.addProfile')}
+      </Button>
     </Section>
   );
 }

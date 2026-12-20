@@ -1,20 +1,20 @@
 @import "tailwindcss";
 
-/* Palette D-18: cream yellow, dark orange accents, brown text, sage green for « validated », sun red for alerts.
-   Day: white page, very pale yellow cards; stronger yellow (band) on the top bar, table headers and page titles. Night (data-theme="dark" on <html>): warm dark browns, same hues. */
+/* Espresso theme: yellow is an accent (title highlighter, line under the active tab), never a surface. Surfaces are
+   espresso (menu bar, dark cards), sand (table headers, filters, no-photo tiles) and cream (cells, cards). Every colour
+   lives here; the night theme (data-theme="dark" on <html>) only changes the values. */
 @theme {
   --color-background: #ffffff;
-  --color-surface: #fffdf5;
-  --color-surface-sunken: #fdf6e2;
-  --color-band: #fff1c7;
-  --color-band-strong: #f7d46e; /* highlighter on the yellow menu bar */
+  --color-surface: #fffdf8;
+  --color-surface-sunken: #f2e6d6;
+  --color-band: #f2e6d6;
   --color-surface-raised: #ffffff;
   --color-foreground: #3b2a1a;
   --color-muted: #6b5a48;
   --color-subtle: #8a7660;
-  --color-border: #f1e6cb;
-  --color-border-strong: #e0c995;
-  --color-border-hover: #c7ab78;
+  --color-border: #ecdfcc;
+  --color-border-strong: #d9c3a5;
+  --color-border-hover: #bfa27e;
   --color-primary: #b4460f;
   --color-primary-hover: #9a3b0c;
   --color-primary-active: #82320a;
@@ -31,6 +31,32 @@
   --color-danger-soft: #fae3e0;
   --color-danger-border: #f0bcb6;
   --color-ring: rgb(180 70 15 / 0.28);
+  --color-band-foreground: #7a4a2a;
+  --color-placeholder: #c9af90;
+  --color-tab-border: #e2d0b8;
+  --color-highlight: #f5cf5b;
+  --color-vivid: #e0782a;
+  --color-vivid-soft: #ffb37a;
+  --color-bar: #3a2418;
+  --color-bar-border: #3a2418;
+  --color-bar-foreground: #e6d5bf;
+  --color-bar-icon: #bfa88e;
+  --color-bar-active: #fff3e2;
+  --color-bar-active-icon: #f08a3c;
+  --color-bar-accent: #f5cf5b;
+  --color-espresso: #3a2418;
+  --color-espresso-border: #3a2418;
+  --color-espresso-foreground: #fff3e2;
+  --color-espresso-success: #9fd4ae;
+  --color-espresso-danger: #ff8a80;
+  --color-arrow: rgb(58 36 24 / 0.9);
+  --color-arrow-border: #ffffff;
+  --color-arrow-foreground: #fff3e2;
+  --color-overlay: rgb(59 42 26 / 0.35);
+  /* Orange as a background (buttons): apart from orange as a text, which is lighter at night. */
+  --background-color-primary: #b4460f;
+  --background-color-primary-hover: #9a3b0c;
+  --background-color-primary-active: #82320a;
 
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -63,6 +89,19 @@
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
 }
 
+/* Segments of the world tour, chosen at run time: « static » keeps them in the built file. */
+@theme static {
+  --color-world-1: #b4460f;
+  --color-world-2: #e9772e;
+  --color-world-3: #3f6b4e;
+  --color-world-4: #c99a2e;
+  --color-world-5: #8a4f2a;
+  --color-world-6: #6f8f5a;
+  --color-world-7: #d9a07a;
+  --color-world-8: #5a4632;
+  --color-world-other: #c9b9a0;
+}
+
 :root {
   color-scheme: light;
 }
@@ -71,34 +110,47 @@
 @media screen {
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --color-background: #17120d;
-    --color-surface: #231b14;
-    --color-surface-sunken: #2d241b;
-    --color-band: #33281a;
-    --color-band-strong: #6b4a1c;
-    --color-surface-raised: #2a2119;
-    --color-foreground: #f3e9da;
-    --color-muted: #c9b8a2;
-    --color-subtle: #a08d77;
-    --color-border: #3a2f24;
-    --color-border-strong: #52443a;
-    --color-border-hover: #6e5c4b;
-    --color-primary: #f08a4b;
-    --color-primary-hover: #f59d64;
-    --color-primary-active: #f7ad7c;
-    --color-primary-foreground: #1f1006;
+    --color-background: #1b120d;
+    --color-surface: #231812;
+    --color-surface-sunken: #33241b;
+    --color-band: #33241b;
+    --color-surface-raised: #231812;
+    --color-foreground: #f5e9da;
+    --color-muted: #a8927b;
+    --color-subtle: #9c866f;
+    --color-border: #3a2a20;
+    --color-border-strong: #5a4435;
+    --color-border-hover: #75593f;
+    --color-primary: #e8843a;
+    --color-primary-hover: #f09a58;
+    --color-primary-active: #f5ad76;
+    --color-primary-foreground: #ffffff;
     --color-primary-soft: #43281a;
-    --color-primary-softer: #2f2017;
-    --color-primary-border: #74401f;
-    --color-success: #8cc29c;
+    --color-primary-softer: #33201a;
+    --color-primary-border: #5c3220;
+    --color-success: #8fcb97;
     --color-success-hover: #a1cfae;
-    --color-success-soft: #1f3326;
+    --color-success-soft: #1f3324;
     --color-success-border: #3a5c44;
     --color-danger: #f29086;
     --color-danger-hover: #f5a79f;
     --color-danger-soft: #3f201c;
     --color-danger-border: #6e322b;
     --color-ring: rgb(240 138 75 / 0.4);
+    --color-band-foreground: #e2c39e;
+    --color-placeholder: #8c6f54;
+    --color-tab-border: #5a4435;
+    --color-highlight: rgb(245 207 91 / 0.38);
+    --color-vivid: #e8843a;
+    --color-bar: #140d09;
+    --color-bar-border: #3a2a20;
+    --color-espresso: #2a1b13;
+    --color-espresso-border: #4a3628;
+    --color-arrow: rgb(74 48 34 / 0.92);
+    --color-arrow-border: #8c6a50;
+    --background-color-primary: #c24f18;
+    --background-color-primary-hover: #ac4413;
+    --background-color-primary-active: #963a0e;
     --shadow-xs: 0 1px 0 rgb(0 0 0 / 0.2);
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
     --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.4);
@@ -145,6 +197,31 @@ textarea:focus-visible {
   border-color: var(--color-primary);
 }
 
+/* Scroll bars in the colours of the app: thin, sand, on the background of what scrolls. In the base layer, so that a
+   class can still hide one. */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-strong) transparent;
+  }
+  /* Safari before 18.2 */
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      border: 2px solid transparent;
+      border-radius: 99px;
+      background: var(--color-border-strong) content-box;
+    }
+  }
+}
+
 /* Number fields without spinners: they make small fields clumsy. */
 input[type="number"] {
   appearance: textfield;
@@ -179,6 +256,9 @@ input[type="number"]::-webkit-outer-spin-button {
 
 /* A5 print of the menu: only the element marked .print-area. */
 @media print {
+  :root {
+    --color-highlight: #fff1c7; /* the printed menu keeps its own colours */
+  }
   @page {
     size: A5 portrait;
     margin: 7mm;
@@ -198,20 +278,20 @@ input[type="number"]::-webkit-outer-spin-button {
   }
 }
 
-/* The yellow highlighter under the text: active menu tab, page and section titles only. */
+/* The yellow highlighter under the text: page and section titles, and the day of a remark. */
 .highlight,
 .page-title {
-  background: linear-gradient(transparent 58%, var(--color-band) 58%, var(--color-band) 92%, transparent 92%);
+  background: linear-gradient(
+    transparent 58%,
+    var(--color-highlight) 58%,
+    var(--color-highlight) 92%,
+    transparent 92%
+  );
   padding-inline: 3px;
   box-decoration-break: clone;
 }
 
-/* On the yellow menu bar, the highlighter needs a deeper yellow to show. */
-header .highlight {
-  background: linear-gradient(
-    transparent 58%,
-    var(--color-band-strong) 58%,
-    var(--color-band-strong) 92%,
-    transparent 92%
-  );
+/* A tooltip is read, never pointed at: what is under it stays in reach. Radix puts it in a box of its own. */
+[data-radix-popper-content-wrapper]:has(> [data-tip]) {
+  pointer-events: none;
 }

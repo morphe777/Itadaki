@@ -16,7 +16,7 @@ export function Thumb({ url, className }: { url: string; className?: string }) {
     <span
       aria-hidden="true"
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-md bg-surface-sunken text-subtle',
+        'inline-flex shrink-0 items-center justify-center rounded-md bg-surface-sunken text-placeholder',
         className,
       )}
     >

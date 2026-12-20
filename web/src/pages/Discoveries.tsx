@@ -112,6 +112,7 @@ export function DiscoveryList() {
                       <span className="inline-flex items-center gap-1 tabular">
                         <Clock className="size-3.5" aria-hidden="true" />
                         {t('recipes.minutes', { n: d.minutes })}
+                        {d.effort && ` · ${t(`effort.${d.effort}`)}`}
                       </span>
                     )}
                     <Rating d={d} />
@@ -343,6 +344,7 @@ function Details({
           <Flag code={d.country} />
           {d.original_name && <span>{d.original_name}</span>}
           {d.minutes !== null && <span>{t('recipes.minutes', { n: d.minutes })}</span>}
+          {d.effort && <span>{t(`effort.${d.effort}`)}</span>}
           <Rating d={d} />
           <a
             href={d.source_url}

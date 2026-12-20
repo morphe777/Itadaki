@@ -13,17 +13,21 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from itadaki import __version__, photos, push, search, security, services, webpage
+from itadaki import __version__, arrange, photos, push, remarks, search, security, services, webpage
 from itadaki.api.access import enforce
 from itadaki.config import Settings
+from itadaki.db import one_moment
 from itadaki.domain import discovery as rules
 from itadaki.domain import equipment, foods
-from itadaki.domain.config import AppConfig, MealProfile, Word
-from itadaki.domain.week import slot_guests, today_paris, upcoming_week_start
+from itadaki.domain.config import AppConfig, Word
+from itadaki.domain.week import today_paris, upcoming_week_start
 from itadaki.engine import discovery
 from itadaki.engine import service as engine
 from itadaki.engine.prompts import DEFAULT_PROMPTS
 from itadaki.models import (
+    RUN_ONE_MEAL,
+    RUN_REVIEW,
+    RUN_WEEK,
     ApiToken,
     Component,
     Discovery,
@@ -236,6 +240,7 @@ class RecipeIn(BaseModel):
     country: str = Field(default="", pattern=r"^([A-Z]{2})?$")  # R-COUNTRY-01: ISO code, "" = unknown
     prep_minutes: int | None = Field(default=None, ge=0, le=1440)  # R-TIME-01: None = unknown
     cook_minutes: int | None = Field(default=None, ge=0, le=1440)
+    effort: Literal["", "simple", "normal", "elaborate"] | None = None  # R-EFFORT-01: "" = unknown; None = unchanged
     original_name: str | None = Field(default=None, max_length=200)  # None = unchanged
     # R-FOOD-01: "" = read in the ingredients, "none" = none; None = unchanged.
     main_starch: Literal["", "none", *foods.STARCHES] | None = None  # type: ignore[valid-type]
@@ -727,11 +732,13 @@ def open_week(start: date, db: Session = DB) -> dict[str, Any]:
 
 @router.get("/weeks/{week_id}")
 def get_week(week_id: int, db: Session = DB) -> dict[str, Any]:
+    one_moment(db)  # a run that ends meanwhile is seen whole, or not yet
     return services.week_dict(db, services.load_week(db, week_id))
 
 
 class WeekPatch(BaseModel):
     checked_habits: list[str] | None = None
+    guests: int | None = Field(default=None, ge=0, le=50)  # R-WEEK-09; null = automatic
 
 
 @router.patch("/weeks/{week_id}")
@@ -739,6 +746,8 @@ def patch_week(week_id: int, body: WeekPatch, db: Session = DB) -> dict[str, Any
     week = services.load_week(db, week_id)
     if body.checked_habits is not None:
         week.checked_habits = body.checked_habits
+    if "guests" in body.model_fields_set:
+        services.set_week_guests(week, body.guests)
     db.flush()
     return services.week_dict(db, week)
 
@@ -757,7 +766,8 @@ class SlotPatch(BaseModel):
     event: str | None = None
     fixed: str | None = None
     off_track: str | None = None
-    profile: MealProfile | None = None  # R-WEEK-07
+    profile: str | None = None  # R-WEEK-07: id of a profile, "" = normal
+    leftovers: int | None = Field(default=None, ge=0, le=20)  # R-LEFT-01
     proposal_id: int | None = None
 
 
@@ -773,7 +783,8 @@ def patch_slot(week_id: int, slot_id: int, body: SlotPatch, db: Session = DB) ->
 def slot_kitchen(
     week_id: int, slot_id: int, guests: int | None = Query(default=None, ge=1, le=50), db: Session = DB
 ) -> dict[str, Any]:
-    """R-COOK-01: the dish of a meal for the kitchen, quantities for its guests (or guests when given)."""
+    """R-COOK-01: the dish of a meal for the kitchen, quantities for its guests and its leftovers (or guests when
+    given)."""
     week = services.load_week(db, week_id)
     slot = next((s for s in week.slots if s.id == slot_id), None)
     if slot is None:
@@ -782,7 +793,8 @@ def slot_kitchen(
     if recipe is None and not comps:
         raise HTTPException(404, "nothing to cook on this meal")
     cfg = services.get_config(db)
-    return services.kitchen_dict(recipe, comps, guests or slot_guests(cfg, slot.day, slot.meal, slot.guests))
+    out = services.kitchen_dict(recipe, comps, guests or services.eaters(cfg, slot))
+    return {**out, "leftovers": slot.leftovers}  # R-LEFT-01
 
 
 class RatingIn(BaseModel):
@@ -930,6 +942,30 @@ def clear_proposals(week_id: int, db: Session = DB) -> dict[str, Any]:
     return {**services.week_dict(db, week), "removed": removed}
 
 
+class ArrangeIn(BaseModel):
+    # None: the best days found. Given (position of the meal -> proposal): back to an earlier arrangement.
+    meals: dict[int, int] | None = None
+
+
+@router.post("/weeks/{week_id}/arrange")
+def arrange_week(week_id: int, body: ArrangeIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-PLACE-06: the same dishes, on the days with the fewest remarks of the rules. No AI. before: what to send back
+    to undo."""
+    week = services.load_week(db, week_id)
+    cfg, today = services.get_config(db), today_paris(_now(request))
+    before = {k: p.id for k, p in arrange.movable(week, today).items()}
+    remarks_before = arrange.rule_remarks(db, week, cfg)
+    wanted = arrange.best_days(db, week, cfg, today) if body.meals is None else body.meals
+    moved = arrange.apply(week, today, wanted)
+    db.flush()
+    return {
+        **services.week_dict(db, week),
+        "moved": moved,
+        "before": before,
+        "remarks": {"before": remarks_before, "after": arrange.rule_remarks(db, week, cfg)},
+    }
+
+
 @router.post("/weeks/{week_id}/engine/cancel")
 def cancel_engine(week_id: int, request: Request, db: Session = DB) -> dict[str, Any]:
     """R-ENG-03: stop the running run at its next step. 409 when nothing runs."""
@@ -957,8 +993,23 @@ def run_engine(week_id: int, body: EngineIn, request: Request, db: Session = DB)
     llm = request.app.state.llm_factory(cfg, services.get_secrets(db))  # 409 when the Claude key is missing
     only, replace_id = engine.target_of(week, body.replace_proposal_id, body.slot_id)
     engine.build_input(db, week, cfg, only, replace_id, body.instruction)
-    run_id = engine.start_run(request.app.state.db.sessions, week.id, body.instruction, only is not None)
+    run_id = engine.start_run(
+        request.app.state.db.sessions, week.id, body.instruction, RUN_WEEK if only is None else RUN_ONE_MEAL
+    )
     request.app.state.run_engine(run_id, llm, only, replace_id)
+    return {"run_id": run_id}
+
+
+@router.post("/weeks/{week_id}/engine/review")
+def review_menu(week_id: int, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-MENU-12: the AI reads the menu as it is now and makes its remarks again, in the background. No dish changes.
+    409 when there is nothing to read, or when the engine already runs."""
+    week = services.load_week(db, week_id)
+    llm = request.app.state.llm_factory(services.get_config(db), services.get_secrets(db))
+    if not remarks.on_table(week):
+        raise HTTPException(409, "no dish to read")
+    run_id = engine.start_run(request.app.state.db.sessions, week.id, "", RUN_REVIEW)
+    request.app.state.run_review(run_id, llm)
     return {"run_id": run_id}
 
 
@@ -969,7 +1020,7 @@ def engine_trace(week_id: int, db: Session = DB) -> dict[str, Any]:
     services.load_week(db, week_id)
     run = db.scalar(
         select(EngineRun)
-        .where(EngineRun.week_id == week_id, EngineRun.status == "done")
+        .where(EngineRun.week_id == week_id, EngineRun.status == "done", EngineRun.requested != RUN_REVIEW)
         .order_by(EngineRun.id.desc())
         .limit(1)
     )

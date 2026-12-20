@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from itadaki.domain import equipment
+from itadaki.domain.timing import Effort
 
 Meal = Literal["lunch", "dinner"]
 DAY_KEYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -49,7 +50,41 @@ class Person(BaseModel):
         return v
 
 
-MealProfile = Literal["", "sport", "treat", "light"]
+PROFILE_ICONS = ("dumbbell", "ice-cream", "feather", "heart", "flame", "leaf", "fish", "baby", "party", "briefcase")
+
+
+class Profile(BaseModel):
+    """R-WEEK-07: a kind of meal (« Sport »), with what the menu AI is told about it."""
+
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+    name: str = Field(min_length=1, max_length=40)
+    icon: Literal[PROFILE_ICONS] = "heart"  # type: ignore[valid-type]
+    instruction: str = Field(default="", max_length=500)
+
+
+def default_profiles() -> list[Profile]:
+    return [
+        Profile(
+            id="sport",
+            name="Sport",
+            icon="dumbbell",
+            instruction="Avant ou après le sport : féculents et protéines, digeste, peu gras.",
+        ),
+        Profile(
+            id="treat",
+            name="Plaisir",
+            icon="ice-cream",
+            instruction="Repas plaisir : un plat généreux que la famille adore.",
+        ),
+        Profile(
+            id="light",
+            name="Léger",
+            icon="feather",
+            instruction="Repas léger : beaucoup de légumes, peu de gras, petites portions de féculents.",
+        ),
+    ]
+
+
 Season = Literal["winter", "spring", "summer", "autumn"]
 
 
@@ -59,7 +94,9 @@ class TypicalSlot(BaseModel):
     fixed: str = ""  # fixed meal, free text (« Raviolis »)
     fixed_recipe_id: int | None = None  # optional link: its ingredients then go to the shopping list
     max_minutes: int | None = Field(default=None, ge=1, le=1440)  # R-PLACE-02: preparation + cooking; None = no limit
-    profile: MealProfile = ""  # R-WEEK-07: what kind of dish the engine looks for
+    max_effort: Effort = "elaborate"  # R-PLACE-02; elaborate = no limit
+    leftovers: int = Field(default=0, ge=0, le=20)  # R-LEFT-01: people more to cook for
+    profile: str = ""  # R-WEEK-07: id of a profile; "" = normal
     fixed_seasons: list[Season] = []  # R-WEEK-08: seasons of the fixed meal; empty = all year
 
 
@@ -137,6 +174,7 @@ class AppConfig(BaseModel):
     week_start_meal: Meal = "dinner"
     slot_count: int = Field(default=14, ge=1, le=14)  # R-WEEK-02: consecutive meals in a week
     typical_week: list[TypicalSlot] = Field(default_factory=default_typical_week)
+    profiles: list[Profile] = Field(default_factory=default_profiles, max_length=20)  # R-WEEK-07
     people: list[Person] = Field(default_factory=list)
     equipment: list[str] = Field(default_factory=list)
     allergies: list[str] = Field(default_factory=list)
@@ -226,6 +264,20 @@ class AppConfig(BaseModel):
             if s.kind == "searxng" and not re.match(r"^https?://", s.url):
                 raise ValueError(f"search provider {s.id}: URL required (http:// or https://)")
         return self
+
+    @model_validator(mode="after")
+    def _profiles_consistent(self) -> AppConfig:
+        """R-WEEK-07: a profile deleted from the list leaves the typical week: its meals are normal again."""
+        ids = [p.id for p in self.profiles]
+        if len(ids) != len(set(ids)):
+            raise ValueError("profile ids must be unique")
+        for s in self.typical_week:
+            if s.profile not in ids:
+                s.profile = ""
+        return self
+
+    def profile(self, profile_id: str) -> Profile | None:
+        return next((p for p in self.profiles if p.id == profile_id), None)
 
     def ai_provider(self) -> AiProvider | None:
         return next((p for p in self.ai_providers if p.id == self.ai_model.provider_id), None)

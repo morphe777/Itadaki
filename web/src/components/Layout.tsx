@@ -3,6 +3,7 @@ import { Link, Outlet } from '@tanstack/react-router';
 import {
   BookOpen,
   CalendarDays,
+  Contrast,
   CookingPot,
   LogOut,
   Moon,
@@ -11,10 +12,8 @@ import {
   ShoppingBasket,
   Star,
   Sun,
-  SunMoon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Tip } from '@/components/ui/tooltip';
 import { useT } from '@/i18n';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -22,6 +21,7 @@ import { usePendingRatings } from '@/pages/Rate';
 import { Footer } from './Footer';
 import { SearchPalette } from './SearchPalette';
 import { Button } from './ui/button';
+import { Tip } from './ui/tooltip';
 
 const NAV = [
   { to: '/', key: 'nav.week', icon: CalendarDays },
@@ -31,6 +31,12 @@ const NAV = [
   { to: '/noter', key: 'nav.rate', icon: Star },
   { to: '/administration', key: 'nav.admin', icon: Settings },
 ] as const;
+
+const SHORTCUT = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl+K';
+
+/** A ghost button on the espresso menu bar. */
+const ON_BAR =
+  'text-bar-foreground hover:bg-white/10 hover:text-bar-active active:bg-white/15 [&_svg]:text-bar-icon';
 
 export function Layout() {
   const t = useT();
@@ -54,11 +60,11 @@ export function Layout() {
   };
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-40 border-b border-primary-border/40 bg-band/90 backdrop-blur print:hidden">
+      <header className="sticky top-0 z-40 border-b border-bar-border bg-bar print:hidden">
         <div className="mx-auto grid h-14 max-w-[1440px] grid-cols-[1fr_auto_1fr] items-center gap-4 px-6 pointer-coarse:h-16 pointer-coarse:px-4">
           <Link
             to="/"
-            className="flex items-center gap-2 justify-self-start text-[17px] font-bold tracking-[-0.02em] text-foreground"
+            className="flex items-center gap-2 justify-self-start text-[17px] font-bold tracking-[-0.02em] text-bar-active"
           >
             <img src="/icon.svg" alt="" className="size-8 rounded-lg" />
             Itadaki
@@ -68,15 +74,25 @@ export function Layout() {
               <Link
                 key={n.to}
                 to={n.to}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm font-medium whitespace-nowrap text-muted hover:bg-primary-soft/50 hover:text-foreground pointer-coarse:h-11"
-                activeProps={{ className: 'text-foreground! font-semibold' }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 max-lg:px-2.5 text-sm font-medium whitespace-nowrap text-bar-foreground hover:bg-white/10 hover:text-bar-active pointer-coarse:h-11"
+                activeProps={{ className: 'text-bar-active! font-bold' }}
                 activeOptions={{ exact: n.to === '/' }}
               >
                 {({ isActive }) => (
                   <>
-                    <n.icon className={cn('size-4', isActive && 'text-primary')} aria-hidden="true" />
-                    {/* The highlighter marks the active tab (charte: titles and active tab only). */}
-                    <span className={cn('max-md:sr-only', isActive && 'highlight')}>{t(n.key)}</span>
+                    <n.icon
+                      className={cn('size-4', isActive ? 'text-bar-active-icon' : 'text-bar-icon')}
+                      aria-hidden="true"
+                    />
+                    {/* The yellow line marks the active tab: as wide as the text, with a space. */}
+                    <span
+                      className={cn(
+                        'max-md:sr-only',
+                        isActive && 'underline decoration-bar-accent decoration-[3px] underline-offset-[6px]',
+                      )}
+                    >
+                      {t(n.key)}
+                    </span>
                     {n.to === '/noter' && toRate > 0 && (
                       <span
                         className="rounded-full bg-primary px-1.5 text-2xs font-semibold text-primary-foreground tabular"
@@ -90,23 +106,28 @@ export function Layout() {
               </Link>
             ))}
           </nav>
-          <div className="flex items-center gap-1 justify-self-end">
-            <Tip title={t('search.open')} label={t('tip.search')}>
+          <div className="flex items-center gap-1 justify-self-end max-lg:gap-0">
+            <Tip title={t('search.title')} label={t('tip.search', { keys: SHORTCUT })}>
               <Button
                 variant="ghost"
-                size="sm"
-                aria-label={t('search.open')}
+                size="icon"
+                className={ON_BAR}
+                aria-label={t('search.title')}
                 onClick={() => setSearching(true)}
               >
                 <Search />
-                <kbd className="text-2xs text-subtle max-lg:hidden">⌘K</kbd>
               </Button>
             </Tip>
             <ThemeToggle />
             <Tip title={t('nav.logout')}>
-              <Button variant="ghost" size="sm" onClick={logout}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className={ON_BAR}
+                aria-label={t('nav.logout')}
+                onClick={logout}
+              >
                 <LogOut />
-                <span className="max-lg:sr-only">{t('nav.logout')}</span>
               </Button>
             </Tip>
           </div>
@@ -123,7 +144,7 @@ export function Layout() {
 
 type Theme = 'auto' | 'light' | 'dark';
 const NEXT: Record<Theme, Theme> = { auto: 'light', light: 'dark', dark: 'auto' };
-const ICON = { auto: SunMoon, light: Sun, dark: Moon };
+const ICON = { auto: Contrast, light: Sun, dark: Moon };
 const night = window.matchMedia('(prefers-color-scheme: dark)');
 
 function applyTheme(theme: Theme) {
@@ -147,17 +168,16 @@ function ThemeToggle() {
     return () => night.removeEventListener('change', follow);
   }, [theme]);
   const Icon = ICON[theme];
-  const label = t('nav.theme', { current: t(`theme.${theme}`), next: t(`theme.${NEXT[theme]}`) });
   return (
     <Tip
-      title={t('tip.themeTitle')}
-      label={t('tip.theme', { current: t(`theme.${theme}`), next: t(`theme.${NEXT[theme]}`) })}
+      title={t('nav.theme', { current: t(`theme.${theme}`) })}
+      label={t('tip.theme', { next: t(`theme.${NEXT[theme]}`) })}
     >
       <Button
         variant="ghost"
-        size="icon-sm"
-        className="size-8"
-        aria-label={label}
+        size="icon"
+        className={ON_BAR}
+        aria-label={t('nav.theme', { current: t(`theme.${theme}`) })}
         onClick={() => {
           const next = NEXT[theme];
           if (next === 'auto') localStorage.removeItem('theme');

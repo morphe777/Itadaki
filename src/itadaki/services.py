@@ -36,6 +36,8 @@ from itadaki.domain.week import (
 )
 from itadaki.engine.schemas import RecipeOut
 from itadaki.models import (
+    RUN_ONE_MEAL,
+    RUN_REVIEW,
     Component,
     ComponentIngredient,
     Discovery,
@@ -144,6 +146,7 @@ def recipe_dict(r: Recipe) -> dict[str, Any]:
         "country": r.country,
         "prep_minutes": r.prep_minutes,
         "cook_minutes": r.cook_minutes,
+        "effort": r.effort,  # R-EFFORT-01
         "last_rating": r.last_rating,  # R-RATE-01
         "original_name": r.original_name,
         "main_starch": r.main_starch,  # R-FOOD-01: set by hand, "" = automatic
@@ -178,7 +181,7 @@ def _name_and_detail(i: dict[str, Any]) -> dict[str, str]:
 def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
     """catalog: the equipment list of Administration (R-EQUIP-01)."""
     plain = ("name", "base_servings", "steps", "tags", "status", "notes", "source_url", "original_name")
-    for key in (*plain, "main_starch", "main_protein"):
+    for key in (*plain, "main_starch", "main_protein", "effort"):
         if key in data and data[key] is not None:
             setattr(r, key, data[key])
     wanted_equipment = data["equipment"] if data.get("equipment") is not None else (r.equipment or [])
@@ -324,6 +327,7 @@ def discovery_dict(d: Discovery) -> dict[str, Any]:
         "rating": d.rating,
         "reviews": d.reviews,
         "minutes": timing.total_minutes(data.get("prep_minutes"), data.get("cook_minutes")),
+        "effort": data.get("effort") or "",
         "base_servings": data.get("base_servings"),
         "ingredients": data.get("ingredients", []),
         "steps": data.get("steps", []),
@@ -525,6 +529,25 @@ def proposal_minutes(p: Proposal) -> int | None:
     return timing.total_minutes(draft.get("prep_minutes"), draft.get("cook_minutes"))
 
 
+def proposal_effort(p: Proposal) -> str:
+    """R-EFFORT-01"""
+    if p.kind == "plate":
+        return timing.PLATE_EFFORT
+    if p.recipe:
+        return p.recipe.effort
+    return str((p.draft or {}).get("effort") or "")
+
+
+def slot_max_effort(cfg: AppConfig, s: Slot) -> str:
+    """R-PLACE-02: the maximum effort the typical week allows for this meal."""
+    return cfg.typical(slot_key(s.day.weekday(), s.meal)).max_effort
+
+
+def eaters(cfg: AppConfig, s: Slot) -> int:
+    """R-LEFT-01: the people a meal is cooked for: its guests, and those who eat the leftovers."""
+    return slot_guests(cfg, s.day, s.meal, s.guests) + s.leftovers
+
+
 def slot_max_minutes(cfg: AppConfig, s: Slot) -> int | None:
     """R-PLACE-02: the maximum time the typical week allows for this meal."""
     return cfg.typical(slot_key(s.day.weekday(), s.meal)).max_minutes
@@ -559,6 +582,7 @@ def load_typical_week(week: Week, cfg: AppConfig, keep_by_hand: bool = False) ->
         slot.by_hand = False
         slot.covered = bool(values["covered"])
         slot.profile = str(values["profile"])
+        slot.leftovers = cfg.typical(spec.key).leftovers
         if not keep_by_hand:
             slot.guests = None  # R-WEEK-05: back to automatic
         slot.fixed = str(values["fixed"])
@@ -577,7 +601,14 @@ def is_free(s: Slot) -> bool:
 
 def _fits(cfg: AppConfig, p: Proposal, s: Slot) -> bool:
     """R-PLACE-02 on a free meal."""
-    return is_free(s) and timing.fits(proposal_minutes(p), slot_max_minutes(cfg, s))
+    return is_free(s) and _under_limits(cfg, p, s)
+
+
+def _under_limits(cfg: AppConfig, p: Proposal, s: Slot) -> bool:
+    """R-PLACE-02: time and effort."""
+    return timing.fits(proposal_minutes(p), slot_max_minutes(cfg, s)) and timing.effort_fits(
+        proposal_effort(p), slot_max_effort(cfg, s)
+    )
 
 
 def place_one(week: Week, cfg: AppConfig, p: Proposal, planned_first: bool = True) -> bool:
@@ -598,8 +629,8 @@ def place_one(week: Week, cfg: AppConfig, p: Proposal, planned_first: bool = Tru
 def place_selected(week: Week, cfg: AppConfig) -> int:
     """R-PLACE-01/02: place every selected dish not placed yet: on the meal the engine planned for it when that meal
     is free and the dish fits its time, else on the first free meal, in time order, where it fits. The dishes left
-    for that second pass go longest first, so the short meals stay for the short dishes. A dish that fits nowhere
-    stays to place. Returns the number of dishes placed."""
+    for that second pass go hardest and longest first, so the short meals stay for the short dishes. A dish
+    that fits nowhere stays to place. Returns the number of dishes placed."""
     placed_ids = {s.proposal_id for s in week.slots if s.proposal_id}
     waiting = [p for p in week.proposals if p.status == "kept" and p.id not in placed_ids]
     count = 0
@@ -611,7 +642,7 @@ def place_selected(week: Week, cfg: AppConfig) -> int:
             count += 1
         else:
             later.append(p)
-    later.sort(key=lambda p: -(proposal_minutes(p) or 0))
+    later.sort(key=lambda p: (-timing.rank(proposal_effort(p)), -(proposal_minutes(p) or 0)))
     for p in later:
         count += place_one(week, cfg, p, planned_first=False)
     return count
@@ -629,18 +660,20 @@ def select_proposal(db: Session, week: Week, cfg: AppConfig, proposal_id: int) -
 
 def other_dish(db: Session, week: Week, cfg: AppConfig, proposal_id: int) -> Proposal:
     """R-PROP-02: « Other dish », without AI: the proposal is rejected and its planned meal gets the next unused
-    other idea (bonus dish still proposed, not placed) that fits that meal's time. 409 when there is none."""
+    other idea (bonus dish still proposed, not placed) that fits that meal (R-PLACE-02). 409 when there is none."""
     p = next((x for x in week.proposals if x.id == proposal_id), None)
     if p is None:
         raise not_found("proposal")
     meal = next((s for s in week.slots if s.position == p.planned_position), None)
-    limit = slot_max_minutes(cfg, meal) if meal is not None else None
     placed = {s.proposal_id for s in week.slots if s.proposal_id}
     spare = next(
         (
             x
             for x in week.proposals
-            if x.bonus and x.status == "proposed" and x.id not in placed and timing.fits(proposal_minutes(x), limit)
+            if x.bonus
+            and x.status == "proposed"
+            and x.id not in placed
+            and (meal is None or _under_limits(cfg, x, meal))
         ),
         None,
     )
@@ -726,20 +759,27 @@ def week_counter(week: Week) -> dict[str, int]:
     return {"covered": c.covered, "fixed": c.fixed, "to_find": c.to_find, "placed": c.placed}
 
 
-def _remark(r: dict[str, Any] | str) -> dict[str, Any]:
-    """R-MENU-09: a remark of a menu made before 0.7 is a plain sentence, without a short form."""
-    return {"position": None, "short": "", "text": r} if isinstance(r, str) else r
-
-
 def week_dict(db: Session, week: Week) -> dict[str, Any]:
+    from itadaki import remarks  # here: it is built on this module
+
     cfg = get_config(db)
-    run = db.scalar(select(EngineRun).where(EngineRun.week_id == week.id).order_by(EngineRun.id.desc()).limit(1))
+    runs = select(EngineRun).where(EngineRun.week_id == week.id).order_by(EngineRun.id.desc()).limit(1)
+    run = db.scalar(runs.where(EngineRun.requested != RUN_REVIEW))
+    review = db.scalar(runs.where(EngineRun.requested == RUN_REVIEW))
+    names = remarks.dish_names(db, week)
     kept = [p for p in week.proposals if p.status == "kept"]
     return {
         "id": week.id,
         "start_date": week.start_date,
         "checked_habits": week.checked_habits,
-        "engine_remarks": [_remark(r) for r in week.engine_remarks],
+        "engine_remarks": remarks.shown(db, week, cfg),  # R-MENU-11
+        "engine_review": {  # R-MENU-12: the menu read again by the AI, when asked
+            "id": review.id if review else None,
+            "possible": bool(remarks.on_table(week)),
+            "stale": names != week.reviewed,
+            "status": review.status if review else None,
+            "error": review.error if review else "",
+        },
         "counter": {**week_counter(week), "kept": len(kept)},
         "shopping_generated_at": week.shopping_generated_at,
         "slots": [
@@ -752,6 +792,9 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "profile": s.profile,
                 "guests": slot_guests(cfg, s.day, s.meal, s.guests),
                 "guests_auto": s.guests is None,
+                "leftovers": s.leftovers,  # R-LEFT-01
+                "max_minutes": slot_max_minutes(cfg, s),  # R-PLACE-02
+                "max_effort": slot_max_effort(cfg, s),
                 "event": s.event,
                 "fixed": s.fixed,
                 "fixed_recipe_id": s.fixed_recipe_id,
@@ -775,6 +818,7 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "label": proposal_label(db, p),
                 "country": proposal_country(p),
                 "minutes": proposal_minutes(p),
+                "effort": proposal_effort(p),
                 "source": p.source,
                 "bonus": p.bonus,
                 "status": p.status,
@@ -799,7 +843,7 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
             "step_started_at": run.step_started_at,
             "started_at": run.started_at,
             "finished_at": run.finished_at,
-            "one_meal": run.requested == 1,
+            "one_meal": run.requested == RUN_ONE_MEAL,
         },
     }
 
@@ -808,10 +852,12 @@ def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> 
     slot = next((s for s in week.slots if s.id == slot_id), None)
     if slot is None:
         raise not_found("slot")
-    for key in ("covered", "event", "fixed", "off_track", "profile"):
+    if data.get("profile") and get_config(db).profile(data["profile"]) is None:
+        raise HTTPException(422, "unknown profile")
+    for key in ("covered", "event", "fixed", "off_track", "profile", "leftovers"):
         if key in data and data[key] is not None:
             setattr(slot, key, data[key])
-    if any(data.get(key) is not None for key in ("covered", "fixed", "profile")):
+    if any(data.get(key) is not None for key in ("covered", "fixed", "profile", "leftovers")):
         slot.by_hand = True  # R-WEEK-06
     if "guests" in data:  # R-WEEK-05: null = back to automatic
         if data["guests"] is not None and data["guests"] < 0:
@@ -840,6 +886,12 @@ def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> 
     if not slot.covered:
         slot.proposal_id = None
         slot.off_track = ""
+
+
+def set_week_guests(week: Week, guests: int | None) -> None:
+    """R-WEEK-09: the same number of guests on every meal of the week, whatever was set on each; None = automatic."""
+    for slot in week.slots:
+        slot.guests = guests
 
 
 def set_proposal_status(db: Session, week: Week, proposal_id: int, status: str, by_user: bool = True) -> None:
@@ -894,12 +946,12 @@ def store_menu(
     week: Week,
     menu: dict[int, Choice],
     bonus: list[str],
-    remarks: list[dict[str, Any]],
     replace_id: int | None,
     one_meal: bool,
-) -> None:
+) -> dict[str, str]:
     """Persist the engine output: one proposal per meal, then the other ideas. A discovery stays a draft until kept
-    (R-PROP-01). one_meal: only this meal was asked, the other proposals stay."""
+    (R-PROP-01). one_meal: only this meal was asked, the other proposals stay.
+    Returns the dishes proposed, by position."""
     if one_meal:
         if replace_id is not None and menu:  # nothing found: the dish stays
             set_proposal_status(db, week, replace_id, "rejected", by_user=False)
@@ -930,9 +982,10 @@ def store_menu(
         add(choice, position)
     for ref in bonus:
         add(Choice(ref=ref), None)
-    week.engine_remarks = remarks
     db.flush()
     top_up_ideas(db, week, get_config(db))  # R-IDEAS-01
+    last = {p.planned_position: p for p in week.proposals if p.status == "proposed" and not p.bonus}
+    return {str(k): proposal_label(db, last[k]) for k in menu if k in last}
 
 
 # ---------------------------------------------------------------- shopping list
@@ -941,7 +994,7 @@ def store_menu(
 def _needs_of_slot(db: Session, week: Week, slot: Slot, cfg: AppConfig) -> tuple[str, list[shopping.Need]]:
     if not slot.covered or slot.off_track:  # R-SHOP-03: meals outside tracking have no impact
         return "", []
-    guests = slot_guests(cfg, slot.day, slot.meal, slot.guests)
+    guests = eaters(cfg, slot)
     recipe: Recipe | None = None
     if slot.proposal_id:
         p = next((x for x in week.proposals if x.id == slot.proposal_id), None)
@@ -1205,7 +1258,7 @@ def import_dataset(db: Session, data: dict[str, Any]) -> dict[str, int]:
 
 def footer_state(db: Session, fake_llm: bool) -> dict[str, Any]:
     """R-FOOT-01: the app's own state in the footer: the AI is ready or not, the last engine run of any week."""
-    run = db.scalar(select(EngineRun).order_by(EngineRun.id.desc()).limit(1))
+    run = db.scalar(select(EngineRun).where(EngineRun.requested != RUN_REVIEW).order_by(EngineRun.id.desc()).limit(1))
     last = None
     if run is not None:
         week = db.get(Week, run.week_id)

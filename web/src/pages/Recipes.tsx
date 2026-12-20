@@ -28,7 +28,7 @@ import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
 import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
-import { api, type Component, type Idea, PROTEINS, type Recipe, STARCHES } from '@/lib/api';
+import { api, type Component, EFFORTS, type Idea, PROTEINS, type Recipe, STARCHES } from '@/lib/api';
 import { useChanged, useConfig } from '@/lib/hooks';
 import { fetchPicture, shrink } from '@/lib/image';
 import { useRowKeys } from '@/lib/rowKeys';
@@ -233,6 +233,13 @@ function RecipeList({ openId }: { openId?: number }) {
               ),
           },
           {
+            key: 'effort',
+            label: t('recipes.effort'),
+            value: (r) => (r.effort ? EFFORTS.indexOf(r.effort) : -1),
+            className: 'w-24',
+            render: (r) => (r.effort ? t(`effort.${r.effort}`) : <span className="text-subtle">—</span>),
+          },
+          {
             key: 'servings',
             label: t('recipes.servings'),
             value: (r) => r.base_servings,
@@ -377,6 +384,7 @@ function RecipeEditor({
   const [country, setCountry] = useState(recipe?.country ?? '');
   const [prep, setPrep] = useState(minutesText(recipe?.prep_minutes));
   const [cook, setCook] = useState(minutesText(recipe?.cook_minutes));
+  const [effort, setEffort] = useState<Recipe['effort']>(recipe?.effort ?? '');
   const [originalName, setOriginalName] = useState(recipe?.original_name ?? '');
   const [starch, setStarch] = useState(recipe?.main_starch ?? '');
   const [protein, setProtein] = useState(recipe?.main_protein ?? '');
@@ -405,6 +413,7 @@ function RecipeEditor({
       country,
       prep_minutes: minutesValue(prep),
       cook_minutes: minutesValue(cook),
+      effort,
       original_name: originalName.trim(),
       main_starch: starch,
       main_protein: protein,
@@ -425,7 +434,7 @@ function RecipeEditor({
   // R-DIALOG-01: a click outside saves what was changed and closes; an invalid form stays open.
   const changed = useChanged([
     [name, servings, status, tags, equipment, ingredients, steps, notes, url],
-    [country, prep, cook, originalName, starch, protein],
+    [country, prep, cook, effort, originalName, starch, protein],
   ]);
   const form = useRef<HTMLFormElement>(null);
   return (
@@ -471,7 +480,7 @@ function RecipeEditor({
             </Select>
           </Field>
         </div>
-        <div className="grid gap-4 sm:grid-cols-[1fr_160px_160px]">
+        <div className="grid gap-4 sm:grid-cols-3">
           <Field label={t('recipes.country')} hint={t('hint.country')}>
             <Select value={country} onChange={(e) => setCountry(e.target.value)}>
               <option value="">—</option>
@@ -487,6 +496,16 @@ function RecipeEditor({
           </Field>
           <Field label={t('recipes.cookMinutes')} hint={t('hint.minutes')}>
             <Input type="number" min={0} max={1440} value={cook} onChange={(e) => setCook(e.target.value)} />
+          </Field>
+          <Field label={t('recipes.effort')} hint={t('hint.effort')}>
+            <Select value={effort} onChange={(e) => setEffort(e.target.value as Recipe['effort'])}>
+              <option value="">—</option>
+              {EFFORTS.map((x) => (
+                <option key={x} value={x}>
+                  {t(`effort.${x}`)}
+                </option>
+              ))}
+            </Select>
           </Field>
           <Field label={t('recipes.originalName')} hint={t('hint.originalName')}>
             <Input value={originalName} onChange={(e) => setOriginalName(e.target.value)} />
@@ -960,7 +979,6 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
               />
               <Input
                 aria-label={t('recipes.ingredientDetail')}
-                placeholder={t('recipes.ingredientDetailPlaceholder')}
                 value={ing.detail ?? ''}
                 onChange={(e) =>
                   setIngredients(ingredients.map((x, i) => (i === n ? { ...x, detail: e.target.value } : x)))

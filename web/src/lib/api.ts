@@ -66,6 +66,7 @@ export interface Recipe {
   /** R-TIME-01: minutes, null when unknown. */
   prep_minutes: number | null;
   cook_minutes: number | null;
+  effort: Effort | '';
   /** Title in its own language, empty when unknown. */
   original_name: string;
   /** R-FOOD-01: set by hand ("" = automatic, "none" = none), and the value in use. */
@@ -102,6 +103,7 @@ export interface Discovery {
   rating: number | null;
   reviews: number;
   minutes: number | null;
+  effort: Effort | '';
   base_servings: number;
   ingredients: Ingredient[];
   steps: string[];
@@ -212,8 +214,26 @@ export interface Idea {
   recipe_id: number | null;
 }
 
-export const PROFILES = ['', 'sport', 'treat', 'light'] as const;
-export type MealProfile = (typeof PROFILES)[number];
+/** R-EFFORT-01, from the least to the most work; '' = unknown. */
+export const EFFORTS = ['simple', 'normal', 'elaborate'] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+/** R-WEEK-07: a kind of meal, with what the menu AI is told about it. */
+export interface Profile {
+  id: string;
+  name: string;
+  icon: string;
+  instruction: string;
+}
+
+/** R-PLACE-02: a dish fits under the time and the effort of a meal; what is unknown does not fit under a limit. */
+export const fitsMeal = (
+  dish: { minutes: number | null; effort: Effort | '' },
+  meal: { max_minutes: number | null; max_effort: Effort },
+) =>
+  (meal.max_minutes === null || (dish.minutes !== null && dish.minutes <= meal.max_minutes)) &&
+  (meal.max_effort === 'elaborate' ||
+    (dish.effort !== '' && EFFORTS.indexOf(dish.effort) <= EFFORTS.indexOf(meal.max_effort)));
 export const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const;
 
 export interface Slot {
@@ -232,7 +252,12 @@ export interface Slot {
   proposal_id: number | null;
   off_track: string;
   /** R-WEEK-07 */
-  profile: MealProfile;
+  profile: string;
+  /** R-LEFT-01: people more to cook for. */
+  leftovers: number;
+  /** R-PLACE-02: what the typical week allows. */
+  max_minutes: number | null;
+  max_effort: Effort;
   /** R-PHOTO-01: photo of the recipe placed (or fixed) on this slot, empty when none. */
   photo_url: string;
   /** R-COUNTRY-01: country of the dish on this slot (placed or fixed), empty when unknown. */
@@ -252,6 +277,7 @@ export interface Proposal {
   country: string;
   /** R-TIME-01: preparation + cooking, null when unknown. */
   minutes: number | null;
+  effort: Effort | '';
   source: 'known' | 'plate' | 'new' | 'manual' | 'base';
   bonus: boolean;
   status: 'proposed' | 'kept' | 'rejected';
@@ -268,6 +294,8 @@ export interface EngineRemark {
   /** Empty for a menu made before 0.7. */
   short: string;
   text: string;
+  /** The explanation alone, read beside its day: neither the meal nor the dish, what matters between ** **. */
+  detail: string;
 }
 
 export interface Week {
@@ -275,6 +303,17 @@ export interface Week {
   start_date: string;
   checked_habits: string[];
   engine_remarks: EngineRemark[];
+  /** R-MENU-12: the menu read again by the AI, when asked. */
+  engine_review: {
+    /** Of the last reading, null when there is none. */
+    id: number | null;
+    /** There is a dish to read. */
+    possible: boolean;
+    /** The menu changed since the AI last read it. */
+    stale: boolean;
+    status: 'running' | 'done' | 'failed' | 'cancelled' | null;
+    error: string;
+  };
   counter: { covered: number; fixed: number; to_find: number; placed: number; kept: number };
   shopping_generated_at: string | null;
   slots: Slot[];
@@ -326,7 +365,11 @@ export interface TypicalSlot {
   fixed_recipe_id: number | null;
   /** R-PLACE-02: most minutes (preparation + cooking) for this meal, null = no limit. */
   max_minutes: number | null;
-  profile: MealProfile;
+  max_effort: Effort;
+  /** R-LEFT-01 */
+  leftovers: number;
+  /** R-WEEK-07: id of a profile, '' = normal. */
+  profile: string;
   /** R-WEEK-08: seasons of the fixed meal, empty = all year. */
   fixed_seasons: (typeof SEASONS)[number][];
 }
@@ -343,6 +386,7 @@ export interface AppConfig {
   week_start_meal: Meal;
   slot_count: number;
   typical_week: TypicalSlot[];
+  profiles: Profile[];
   people: Person[];
   equipment: string[];
   allergies: string[];

@@ -131,12 +131,51 @@ test('proposals: other dish, a card dropped on a filled meal, iPad portrait at n
   await page.getByTestId('run-engine').click();
   const pending = page.getByTestId('row-proposal');
   await expect(pending).toHaveCount(3);
-  // R-MENU-07: how the menu was made.
-  await page.getByRole('button', { name: 'Détail du calcul' }).click();
+  // R-MENU-07: how the menu was made, offered only when the engine has something to say.
+  const detail = page.getByRole('button', { name: 'Détail du calcul' });
+  await expect(detail).toHaveCount(0);
+  await page.route('**/api/weeks/by-date/**', async (route) => {
+    const response = await route.fetch();
+    const remark = { position: 0, short: 'Peu de légumes', text: 'Peu de légumes sur ce repas.' };
+    await route.fulfill({ response, json: { ...(await response.json()), engine_remarks: [remark] } });
+  });
+  await page.reload();
+  await expect(page.getByTestId('all-remarks')).toHaveCount(0); // a single remark: nothing more to see
+  await page.getByTestId('remark').click();
+  await detail.click();
   const trace = page.getByRole('dialog', { name: 'Détail du calcul' });
   await expect(trace.getByTestId('trace-turn')).toHaveCount(1);
   await expect(trace.getByText(/^Plats possibles : /)).toBeVisible();
   await page.keyboard.press('Escape');
+  await page.unroute('**/api/weeks/by-date/**');
+  await page.reload();
+  await expect(pending).toHaveCount(3);
+
+  // R-MENU-12: the AI has just read this menu; a dish rejected, and the icon asks for another reading.
+  const review = page.getByTestId('review');
+  await expect(review).toBeEnabled();
+  await expect(review).not.toHaveAttribute('data-stale');
+  const other = page.getByTestId('slot-4');
+  await other.getByRole('button', { name: 'Autre plat' }).click();
+  await expect(review).toHaveAttribute('data-stale');
+  if (process.env.SHOTS)
+    await page.getByTestId('engine-says').screenshot({ path: `${process.env.SHOTS}/says.png` });
+  const menu = await page.getByTestId('week-grid').textContent();
+  await review.click();
+  await expect(page.getByText("Menu relu par l'IA.")).toBeVisible();
+  await expect(review).not.toHaveAttribute('data-stale');
+  expect(await page.getByTestId('week-grid').textContent()).toBe(menu); // no dish changes
+
+  // R-PLACE-06: best days, then undone. The same dishes, whatever the days.
+  const dishes = async () => (await pending.allTextContents()).sort();
+  const same = await dishes();
+  await page.getByTestId('arrange').click();
+  const done = page.getByRole('status').filter({ hasText: /déjà aux meilleurs jours|plats déplacés/ });
+  await expect(done).toBeVisible();
+  expect(await dishes()).toEqual(same);
+  const undo = done.getByRole('button', { name: 'Annuler' });
+  if (await undo.count()) await undo.click();
+  await expect.poll(() => page.getByTestId('week-grid').textContent()).toBe(menu);
 
   // R-WEEK-07, R-MENU-01: a profile and an instruction for one meal; the two other proposals stay.
   const slot2 = page.getByTestId('slot-2');
@@ -154,6 +193,18 @@ test('proposals: other dish, a card dropped on a filled meal, iPad portrait at n
   await page.getByRole('dialog').getByRole('button', { name: 'Proposer' }).click();
   await expect(slot2.getByTestId('row-proposal')).not.toHaveText(old);
   expect(await Promise.all([0, 4].map((n) => page.getByTestId(`slot-${n}`).textContent()))).toEqual(others);
+
+  // R-LEFT-01: leftovers for two, on this meal only.
+  await slot2.hover();
+  await slot2.getByTestId('slot-menu').click();
+  await page.getByRole('menuitem', { name: /^Convives : / }).click();
+  const leftovers = page.getByTestId('leftovers-editor');
+  for (const n of ['1', '2']) {
+    await leftovers.getByRole('button', { name: 'Restes pour une personne de plus' }).click();
+    await expect(leftovers.getByTestId('guests')).toHaveText(n);
+  }
+  await page.keyboard.press('Escape');
+  await expect(slot2.getByText('Restes pour 2')).toBeVisible();
 
   // ↻ in a row: replaced by an extra idea that fits the meal, without the AI.
   const before = (await page.getByTestId('slot-4').getByTestId('row-proposal').textContent()) ?? '';

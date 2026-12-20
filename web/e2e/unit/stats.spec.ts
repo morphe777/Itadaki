@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
   carouselPage,
-  carouselRange,
   countries,
   discoveries,
   readiness,
@@ -9,6 +8,7 @@ import {
   rowProposal,
   type SlotLike,
   tone,
+  weekGuests,
 } from '../../src/pages/week/stats';
 
 const slot = (position: number, over: Partial<SlotLike> = {}): SlotLike => ({
@@ -110,16 +110,25 @@ test('discoveries count placed dishes still to test', () => {
   expect(discoveries([slot(0, { proposal_id: 1 }), slot(1, { proposal_id: 2 })], ps)).toBe(1);
 });
 
-test('carousel page and range', () => {
+test('carousel page', () => {
   expect(carouselPage(0, 800)).toBe(0);
   expect(carouselPage(810, 800)).toBe(1);
-  expect(carouselRange(0, 4, 16)).toEqual({ from: 1, to: 4 });
-  expect(carouselRange(3, 4, 14)).toEqual({ from: 13, to: 14 });
-  expect(carouselRange(0, 4, 0)).toEqual({ from: 0, to: 0 });
+});
+
+test('R-WEEK-09: guests of the week, the highest number of the meals at home', () => {
+  const meal = (guests: number, covered = true, guests_auto = true) => ({ guests, covered, guests_auto });
+  expect(weekGuests([meal(3), meal(3), meal(6, false)])).toEqual({ value: 3, varies: false, auto: true });
+  expect(weekGuests([meal(1), meal(3, true, false)])).toEqual({ value: 3, varies: true, auto: false });
+  expect(weekGuests([])).toEqual({ value: 0, varies: false, auto: true });
 });
 
 test('engine remarks: a plain sentence from an older server stays readable', () => {
-  expect(remarkOf('Trop de riz.')).toEqual({ position: null, short: '', text: 'Trop de riz.' });
+  expect(remarkOf('Trop de riz.')).toEqual({
+    position: null,
+    short: '',
+    text: 'Trop de riz.',
+    detail: 'Trop de riz.',
+  });
   const r = { position: 2, short: 'Riz', text: 'Trop de riz.' };
   expect(remarkOf(r)).toBe(r);
 });

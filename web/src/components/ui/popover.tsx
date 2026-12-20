@@ -11,6 +11,7 @@ export function PopoverContent({
   className,
   align = 'end',
   sideOffset = 6,
+  onOpenAutoFocus,
   ...props
 }: ComponentProps<typeof PopoverPrimitive.Content>) {
   return (
@@ -18,6 +19,16 @@ export function PopoverContent({
       <PopoverPrimitive.Content
         align={align}
         sideOffset={sideOffset}
+        // The window itself takes the focus, not its first button, often the « i » of a field, whose tooltip would
+        // open. A window that starts with a field still gives it the focus, ready to type.
+        onOpenAutoFocus={(e) => {
+          onOpenAutoFocus?.(e);
+          if (e.defaultPrevented) return;
+          const box = e.currentTarget as HTMLElement;
+          if (box.querySelector('input, textarea, button')?.matches('input, textarea')) return;
+          e.preventDefault();
+          box.focus();
+        }}
         className={cn(
           'z-50 rounded-xl border border-border bg-surface-raised p-3 text-foreground shadow-lg outline-none',
           className,

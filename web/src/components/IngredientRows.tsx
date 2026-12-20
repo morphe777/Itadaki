@@ -66,7 +66,6 @@ export function IngredientRows({
               />
               <Input
                 aria-label={t('recipes.ingredientDetail')}
-                placeholder={t('recipes.ingredientDetailPlaceholder')}
                 value={ing.detail}
                 onChange={(e) => set(n, { detail: e.target.value })}
               />

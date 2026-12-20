@@ -48,25 +48,29 @@ MESSAGES = {
 }
 
 
-def forbidden(d: Dish, ctx: CheckContext, language: str = "fr") -> list[str]:
-    """Why this dish may never be proposed, whatever the week (R-CHK-01, 02, 04); an empty list means it may."""
-    msg = MESSAGES.get(language, MESSAGES["fr"])
-    remarks: list[str] = []
+def reasons(d: Dish, ctx: CheckContext) -> list[tuple[str, dict[str, str]]]:
+    """Why this dish may never be proposed, whatever the week (R-CHK-01, 02, 04): key of MESSAGES, words."""
+    out: list[tuple[str, dict[str, str]]] = []
     # R-CHK-01: no excluded ingredient (allergies, dislikes), matched inside ingredient names and the dish name.
     haystack = [normalize_name(i) for i in [d.label, *d.ingredients]]
     for term in ctx.excluded_terms:
         key = normalize_name(term)
         if key and any(key in h for h in haystack):
-            remarks.append(msg["excluded"].format(dish=d.label, term=term))
+            out.append(("excluded", {"term": term}))
             break
     # R-CHK-02: every needed appliance is available (R-EQUIP-04: pans and utensils are not checked).
-    for item in equipment.missing(d.equipment, ctx.equipment):
-        remarks.append(msg["equipment"].format(dish=d.label, item=item))
+    out += [("equipment", {"item": item}) for item in equipment.missing(d.equipment, ctx.equipment)]
     # R-CHK-04: a failed recipe is never proposed again.
     # R-RATE-01: a composed plate rated Failed is never proposed again either.
     if d.status == "failed" or (bool(d.plate_key) and d.plate_key in ctx.failed_plates):
-        remarks.append(msg["failed"].format(dish=d.label))
-    return remarks
+        out.append(("failed", {}))
+    return out
+
+
+def forbidden(d: Dish, ctx: CheckContext, language: str = "fr") -> list[str]:
+    """The reasons as sentences; an empty list means the dish may be proposed."""
+    msg = MESSAGES.get(language, MESSAGES["fr"])
+    return [msg[key].format(dish=d.label, **kw) for key, kw in reasons(d, ctx)]
 
 
 def check(dishes: list[Dish], ctx: CheckContext, language: str = "fr") -> list[str]:

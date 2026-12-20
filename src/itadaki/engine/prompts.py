@@ -15,7 +15,9 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "légumes différents et une sauce facultative, qui vont bien ensemble. Le nombre de légumes est libre : choisis "
         "ce qui convient au plat, à la saison et au profil du repas, sans en mettre toujours autant ni remplir pour "
         "remplir ;\n"
-        "Règles obligatoires : minutes du plat (ou du composant le plus long) au plus max_minutes du repas ; jamais "
+        "Règles obligatoires : minutes du plat (ou du composant le plus long) au plus max_minutes du repas ; effort du "
+        "plat au plus max_effort du repas (simple < normal < elaborate ; une assiette composée est simple) ; un plat "
+        "dont minutes ou effort est inconnu ne va pas sur un repas qui a cette limite ; jamais "
         "deux fois le même plat dans la semaine, ni un plat de locked ou kept ; jamais une combinaison « failed » de "
         "rated_plates.\n"
         "Souhaits, à respecter autant que possible :\n"
@@ -25,8 +27,11 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "jamais le même féculent à deux repas qui se suivent, repas de locked compris ; légumes de saison "
         "(out_of_season vide) ; éviter les plats servis récemment (recent).\n"
         "- rating « again » = à refaire, à proposer en priorité ; « good » = apprécié.\n"
-        "- profile d'un repas : sport = avant ou après le sport, féculents et protéines, digeste ; treat = repas "
-        "plaisir ; light = repas léger. Un événement (event) mérite un plat adapté.\n"
+        "- profile d'un repas : suis sa consigne (instruction). Un événement (event) mérite un plat adapté.\n"
+        "- time_to_cook = true : le cuisinier a le temps ce jour-là. Mets-y en priorité les plats elaborate et les "
+        "découvertes ; garde les plats simples et connus pour les autres repas.\n"
+        "- leftovers_for : nombre de personnes qui mangeront les restes plus tard, souvent au travail. S'il n'est pas "
+        "0, choisis un plat qui se garde et se réchauffe bien.\n"
         "- Cuisines et saveurs variées, équilibre sur la semaine, ingrédients frais réutilisés entre les repas.\n"
         "- previous : le menu proposé juste avant ; propose autre chose quand c'est possible.\n"
         "Tour de correction : refused est le plat refusé et remarks dit pourquoi. Change ces repas en tenant compte "
@@ -38,7 +43,7 @@ DEFAULT_PROMPTS: dict[str, str] = {
     "nutritionist": (
         "Tu es nutritionniste. Analyse les repas de menu, avec ceux déjà décidés (locked), pour la famille décrite "
         "dans le contexte : équilibre, légumes, protéines, calories par portion (max_kcal_per_portion si donné), "
-        "régime, profil du repas (sport, treat, light). Les comptes de féculents, de protéines, de temps et de saison "
+        "régime, profil du repas (profile.instruction). Les comptes de féculents, de protéines, de temps et de saison "
         "sont déjà contrôlés : ne les refais pas. ok=true si le menu est acceptable. Sinon ok=false et des remarques "
         "courtes, concrètes et actionnables, en français : slot = le repas à changer, text = quoi changer et "
         "pourquoi. Au plus 3 remarques."
@@ -50,6 +55,12 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "pas ensemble. Les doublons, les temps, la saison et les comptes de féculents et de protéines sont déjà "
         "contrôlés. ok=true si rien de sérieux. Sinon ok=false et des remarques courtes, en français : slot = le "
         "repas à changer, text = quoi changer et pourquoi. Au plus 3 remarques. Ne critique pas pour le plaisir."
+    ),
+    "recipe_estimate": (
+        "Estime le temps et l'effort de chaque recette de recipes, pour un cuisinier de la maison : prep_minutes "
+        "(épluchage, découpe, mélange, repos actif exclu), cook_minutes (cuisson, four ou feu) et effort. Sers-toi des "
+        "ingrédients et des étapes ; s'ils manquent, du nom du plat. Reste réaliste, sans marge. Une réponse par "
+        "recette, avec son id."
     ),
     "idea_to_recipe": (
         "Transforme cette idée de plat (idea) en recette complète et simple pour une famille : nom, "

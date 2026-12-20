@@ -1,24 +1,24 @@
 import {
+  ChefHat,
   Clock,
-  Dumbbell,
-  Feather,
   Flower2,
   House,
-  IceCreamCone,
   Leaf,
   Lock,
   type LucideIcon,
   Pencil,
   Snowflake,
   Sun,
+  Users,
   UtensilsCrossed,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
+import { ProfileIcon } from '@/components/ProfileIcon';
 import { Field, GroupField, Input } from '@/components/ui/input';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
 import { useT } from '@/i18n';
-import { type AppConfig, DAY_KEYS, MEALS, type MealProfile, PROFILES, SEASONS } from '@/lib/api';
+import { type AppConfig, DAY_KEYS, EFFORTS, MEALS, type Person, type Profile, SEASONS } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
 type TypicalSlot = AppConfig['typical_week'][number];
@@ -30,20 +30,18 @@ const SEASON_ICONS: Record<Season, LucideIcon> = {
   summer: Sun,
   autumn: Leaf,
 };
-const PROFILE_ICONS: Record<MealProfile, LucideIcon> = {
-  '': UtensilsCrossed,
-  sport: Dumbbell,
-  treat: IceCreamCone,
-  light: Feather,
-};
 
-/** The typical week as a table: one row per day, one cell per meal that sums it up with icons. The house says whether
- * the meal is at home; a click on the cell opens its settings. */
+/** The typical week as a table: one row per day, one cell per meal that says everything the engine will follow, even
+ * the default values. The house says whether the meal is at home; a click on the cell opens its settings. */
 export function TypicalWeekTable({
   value,
+  people,
+  profiles,
   onChange,
 }: {
   value: TypicalSlot[];
+  people: Person[];
+  profiles: Profile[];
   onChange: (value: TypicalSlot[]) => void;
 }) {
   const t = useT();
@@ -53,7 +51,7 @@ export function TypicalWeekTable({
     <div className="overflow-x-auto rounded-xl border border-border">
       <table className="w-full min-w-[560px] table-fixed text-sm">
         <thead>
-          <tr className="bg-band text-left text-2xs tracking-[0.08em] text-muted uppercase">
+          <tr className="bg-band text-left text-2xs tracking-[0.08em] text-band-foreground uppercase">
             <th className="w-28 px-3 py-2 font-semibold">{t('admin.day')}</th>
             {MEALS.map((m) => (
               <th key={m} className="px-3 py-2 font-semibold">
@@ -78,6 +76,8 @@ export function TypicalWeekTable({
                     {slot && (
                       <MealCell
                         slot={slot}
+                        guests={people.filter((p) => p.presence.includes(slot.key)).length}
+                        profiles={profiles}
                         name={`${t(`day.${d}`)} ${t(`meal.${m}`).toLowerCase()}`}
                         onChange={(patch) => update(slot.key, patch)}
                       />
@@ -95,18 +95,23 @@ export function TypicalWeekTable({
 
 function MealCell({
   slot,
+  guests,
+  profiles,
   name,
   onChange,
 }: {
   slot: TypicalSlot;
+  /** The people present, set in Guests: shown, never changed here. */
+  guests: number;
+  profiles: Profile[];
   name: string;
   onChange: (patch: Partial<TypicalSlot>) => void;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  // A fixed meal all year round leaves nothing to find: neither a time limit nor a profile.
+  // A fixed meal all year round leaves nothing to find: neither a time, nor an effort, nor a profile.
   const toFind = !slot.fixed || slot.fixed_seasons.length > 0;
-  const Profile = PROFILE_ICONS[slot.profile];
+  const profile = profiles.find((p) => p.id === slot.profile);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
@@ -140,42 +145,59 @@ function MealCell({
               aria-label={`${t('common.edit')} : ${name}`}
               onClick={() => setOpen(true)}
               className={cn(
-                'group flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left hover:bg-primary-softer pointer-coarse:h-11',
+                'group flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-primary-softer pointer-coarse:min-h-11',
                 open && 'bg-primary-softer',
               )}
             >
-              {slot.fixed ? (
-                <>
-                  <Lock className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                  <span className="truncate font-medium">{slot.fixed}</span>
-                  {SEASONS.filter((s) => slot.fixed_seasons.includes(s)).map((s) => {
-                    const Icon = SEASON_ICONS[s];
-                    return (
-                      <Icon key={s} className="size-3.5 shrink-0 text-muted" aria-label={t(`season.${s}`)} />
-                    );
-                  })}
-                </>
-              ) : (
-                <span className="truncate text-muted">{t('admin.toFind')}</span>
-              )}
-              <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted">
-                {toFind && slot.profile && (
-                  <span className="flex items-center gap-1">
-                    <Profile className="size-3.5" aria-hidden="true" />
-                    {t(`profile.${slot.profile}`)}
-                  </span>
-                )}
-                {toFind && slot.max_minutes !== null && (
-                  <span className="flex items-center gap-1 tabular">
-                    <Clock className="size-3.5" aria-hidden="true" />
-                    {slot.max_minutes} min
-                  </span>
-                )}
-                <Pencil
-                  className="size-3.5 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100"
-                  aria-hidden="true"
-                />
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="flex min-w-0 items-center gap-2">
+                  {slot.fixed ? (
+                    <>
+                      <Lock className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                      <span className="truncate font-medium">{slot.fixed}</span>
+                      {SEASONS.filter((s) => slot.fixed_seasons.includes(s)).map((s) => {
+                        const Icon = SEASON_ICONS[s];
+                        return (
+                          <Icon
+                            key={s}
+                            className="size-3.5 shrink-0 text-muted"
+                            aria-label={t(`season.${s}`)}
+                          />
+                        );
+                      })}
+                    </>
+                  ) : (
+                    <span className="truncate text-muted">{t('admin.toFind')}</span>
+                  )}
+                </span>
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted">
+                  {toFind && (
+                    <>
+                      <Info icon={<Clock />} set={slot.max_minutes !== null}>
+                        {slot.max_minutes === null ? t('admin.noLimit') : `${slot.max_minutes} min`}
+                      </Info>
+                      <Info icon={<ChefHat />} set={slot.max_effort !== 'elaborate'}>
+                        {t(`effort.${slot.max_effort}`)}
+                      </Info>
+                      <Info
+                        icon={profile ? <ProfileIcon icon={profile.icon} /> : <UtensilsCrossed />}
+                        set={!!profile}
+                      >
+                        {profile?.name ?? t('profile.none')}
+                      </Info>
+                    </>
+                  )}
+                  <Info icon={<Users />} set={slot.leftovers > 0}>
+                    {slot.leftovers > 0
+                      ? t('admin.withLeftovers', { n: guests, left: slot.leftovers })
+                      : guests}
+                  </Info>
+                </span>
               </span>
+              <Pencil
+                className="size-3.5 shrink-0 text-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100"
+                aria-hidden="true"
+              />
             </button>
           ) : (
             <span className="px-2 text-subtle">{t('wk.notHome')}</span>
@@ -209,7 +231,7 @@ function MealCell({
                 {SEASONS.map((s) => (
                   <Choice
                     key={s}
-                    icon={SEASON_ICONS[s]}
+                    icon={seasonIcon(s)}
                     label={t(`season.${s}`)}
                     on={slot.fixed_seasons.includes(s)}
                     onClick={() =>
@@ -241,35 +263,100 @@ function MealCell({
                   }
                 />
               </Field>
-              <GroupField label={t('admin.profile')}>
+              <GroupField label={t('admin.maxEffort')} hint={t('hint.maxEffort')}>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {EFFORTS.map((x) => (
+                    <button
+                      key={x}
+                      type="button"
+                      aria-pressed={slot.max_effort === x}
+                      onClick={() => onChange({ max_effort: x })}
+                      className={cn('h-8 pointer-coarse:h-11', choiceClass(slot.max_effort === x))}
+                    >
+                      {t(`effort.${x}`)}
+                    </button>
+                  ))}
+                </div>
+              </GroupField>
+              <GroupField label={t('admin.profile')} hint={t('hint.profile')}>
                 <div className="grid grid-cols-4 gap-1.5">
-                  {PROFILES.map((p) => (
+                  <Choice
+                    icon={<UtensilsCrossed />}
+                    label={t('profile.none')}
+                    on={!profile}
+                    onClick={() => onChange({ profile: '' })}
+                  />
+                  {profiles.map((p) => (
                     <Choice
-                      key={p}
-                      icon={PROFILE_ICONS[p]}
-                      label={t(`profile.${p || 'none'}`)}
-                      on={slot.profile === p}
-                      onClick={() => onChange({ profile: p })}
+                      key={p.id}
+                      icon={<ProfileIcon icon={p.icon} />}
+                      label={p.name}
+                      on={slot.profile === p.id}
+                      onClick={() => onChange({ profile: p.id })}
                     />
                   ))}
                 </div>
               </GroupField>
             </>
           )}
+          <Field label={t('admin.leftovers')} hint={t('hint.leftovers')}>
+            <Input
+              type="number"
+              min={0}
+              max={20}
+              placeholder="0"
+              value={slot.leftovers || ''}
+              onChange={(e) =>
+                onChange({ leftovers: Math.min(20, Math.max(0, Math.round(Number(e.target.value)))) })
+              }
+            />
+          </Field>
+          <p className="flex items-center gap-2 border-t border-border pt-3 text-xs text-muted">
+            <Users className="size-3.5 shrink-0" aria-hidden="true" />
+            {t('admin.guestsInfo', { n: guests })}
+          </p>
         </div>
       </PopoverContent>
     </Popover>
   );
 }
 
+const seasonIcon = (s: Season) => {
+  const Icon = SEASON_ICONS[s];
+  return <Icon />;
+};
+
+/** One value of a meal: quiet when it is the default one. */
+function Info({ icon, set, children }: { icon: ReactNode; set: boolean; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        'flex items-center gap-1 whitespace-nowrap tabular [&_svg]:size-3.5 [&_svg]:shrink-0',
+        set && 'font-medium text-foreground',
+      )}
+    >
+      {icon}
+      {children}
+    </span>
+  );
+}
+
+const choiceClass = (on: boolean) =>
+  cn(
+    'rounded-lg border text-2xs transition-colors',
+    on
+      ? 'border-primary bg-primary-soft font-semibold text-primary'
+      : 'border-border-strong bg-surface text-muted hover:border-border-hover hover:bg-primary-softer',
+  );
+
 /** One choice drawn as an icon over its name. */
 function Choice({
-  icon: Icon,
+  icon,
   label,
   on,
   onClick,
 }: {
-  icon: LucideIcon;
+  icon: ReactNode;
   label: string;
   on: boolean;
   onClick: () => void;
@@ -280,14 +367,12 @@ function Choice({
       aria-pressed={on}
       onClick={onClick}
       className={cn(
-        'flex h-13 flex-col items-center justify-center gap-1 rounded-lg border text-2xs transition-colors',
-        on
-          ? 'border-primary bg-primary-soft font-semibold text-primary'
-          : 'border-border-strong bg-surface text-muted hover:border-border-hover hover:bg-primary-softer',
+        'flex h-13 min-w-0 flex-col items-center justify-center gap-1 px-1 [&_svg]:size-4',
+        choiceClass(on),
       )}
     >
-      <Icon className="size-4" aria-hidden="true" />
-      {label}
+      {icon}
+      <span className="max-w-full truncate">{label}</span>
     </button>
   );
 }

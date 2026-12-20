@@ -28,13 +28,13 @@ export function DiscoveryProgress({
   return (
     <section
       aria-label={t('disc.running')}
-      className="flex flex-col gap-4 rounded-[20px] bg-[#3b2a1a] p-5 text-[#fdf6e2] dark:bg-[#4a3826]"
+      className="flex flex-col gap-4 rounded-[20px] border border-espresso-border bg-espresso p-5 text-espresso-foreground"
       data-testid="discovery-progress"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <Loader2 className="size-4 text-[#ffb37a] motion-safe:animate-spin" aria-hidden="true" />
+        <Loader2 className="size-4 text-vivid-soft motion-safe:animate-spin" aria-hidden="true" />
         <span className="flex items-baseline gap-1.5" role="status">
-          <span className="font-display text-[34px] leading-none font-bold text-[#9fd4ae] tabular">
+          <span className="font-display text-[34px] leading-none font-bold text-espresso-success tabular">
             {run.added}
           </span>
           <span className="text-base font-semibold tabular">
@@ -84,9 +84,9 @@ export function DiscoveryProgress({
             return (
               <li key={l.title} className="flex items-center gap-2">
                 {kept ? (
-                  <Check className="size-3.5 shrink-0 text-[#9fd4ae]" aria-hidden="true" />
+                  <Check className="size-3.5 shrink-0 text-espresso-success" aria-hidden="true" />
                 ) : (
-                  <X className="size-3.5 shrink-0 text-[#ff8a80]" aria-hidden="true" />
+                  <X className="size-3.5 shrink-0 text-espresso-danger" aria-hidden="true" />
                 )}
                 <span className="min-w-0 truncate font-medium">{l.title}</span>
                 <Tip title={l.title} label={l.reason || t(`disc.result.${l.result}`)}>

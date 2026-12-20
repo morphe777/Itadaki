@@ -17,6 +17,8 @@ interface Kitchen {
   title: string;
   photo_url: string;
   guests: number;
+  /** R-LEFT-01: those of the guests above who eat the leftovers; absent for a recipe out of a week. */
+  leftovers?: number;
   base_servings: number | null;
   sections: {
     title: string;
@@ -213,6 +215,9 @@ function KitchenView({ source }: { source: string }) {
               <Plus />
             </Button>
           </div>
+          {guests === null && !!k.data.leftovers && (
+            <p className="text-muted">{t('cook.leftovers', { n: k.data.leftovers })}</p>
+          )}
           {k.data.sections.map((s) => (
             <div key={s.title} className="flex flex-col gap-1">
               {multi && <h3 className="font-semibold">{s.title}</h3>}

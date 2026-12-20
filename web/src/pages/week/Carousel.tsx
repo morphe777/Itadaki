@@ -1,11 +1,12 @@
 import { useDraggable } from '@dnd-kit/core';
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   GripVertical,
   RefreshCw,
+  Soup,
   Sparkles,
   WandSparkles,
   X,
@@ -20,7 +21,7 @@ import { useLang, useT } from '@/i18n';
 import type { Proposal, Slot, Week } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { mealLabel } from './shared';
-import { carouselPage, carouselRange } from './stats';
+import { carouselPage } from './stats';
 
 type Tab = 'all' | 'free' | 'ideas' | 'toPlace';
 const GAP = 14;
@@ -80,7 +81,7 @@ export function ProposalsSection({
   const hasFreeSlot = week.slots.some((s) => s.covered && !s.fixed && !s.proposal_id && !s.off_track);
 
   return (
-    <section className="flex flex-col gap-4" data-testid="proposals">
+    <section className="mt-6 flex flex-col gap-4" data-testid="proposals">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <SectionTitle>{t('wk.proposals')}</SectionTitle>
         <Tabs value={current} onValueChange={(v) => setTab(v as Tab)}>
@@ -159,7 +160,6 @@ function Carousel({
   const track = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(0);
   const pages = Math.max(1, Math.ceil(count / perPage));
-  const range = carouselRange(page, perPage, count);
   const scrollTo = (p: number) => {
     const el = track.current;
     if (el)
@@ -170,36 +170,37 @@ function Carousel({
       className={cn('flex flex-col gap-3', disabled && 'pointer-events-none opacity-35')}
       aria-busy={disabled}
     >
-      <div className="flex items-center justify-end gap-2 text-[13px] text-muted">
-        <span className="tabular" data-testid="carousel-range">
-          {t('wk.dragHint', { from: range.from, to: range.to, total: count })}
-        </span>
-        <Button
-          size="icon-sm"
-          aria-label={t('wk.prev')}
-          disabled={page === 0}
-          onClick={() => scrollTo(page - 1)}
-        >
-          <ChevronLeft />
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="primary"
-          className="bg-foreground text-background hover:bg-foreground/85"
-          aria-label={t('wk.next')}
-          disabled={page >= pages - 1}
-          onClick={() => scrollTo(page + 1)}
-        >
-          <ChevronRight />
-        </Button>
-      </div>
-      <div
-        ref={track}
-        onScroll={(e) => setPage(carouselPage(e.currentTarget.scrollLeft, e.currentTarget.clientWidth + GAP))}
-        className="grid snap-x snap-mandatory auto-cols-[calc((100%-14px)/2)] grid-flow-col gap-[14px] overflow-x-auto overscroll-x-contain [scrollbar-width:none] lg:auto-cols-[calc((100%-28px)/3)] xl:auto-cols-[calc((100%-42px)/4)] [&::-webkit-scrollbar]:hidden"
-        data-testid="carousel"
-      >
-        {children}
+      {/* The arrows ride on the edges: 12 px over the cards, 36 px outside. Where the page margin is narrower than that,
+          the cards give way. */}
+      <div className="px-[16px] pointer-coarse:px-[24px] min-[1470px]:px-0">
+        <div className="relative">
+          <div
+            ref={track}
+            onScroll={(e) =>
+              setPage(carouselPage(e.currentTarget.scrollLeft, e.currentTarget.clientWidth + GAP))
+            }
+            className="grid snap-x snap-mandatory auto-cols-[calc((100%-14px)/2)] grid-flow-col gap-[14px] overflow-x-auto overscroll-x-contain [scrollbar-width:none] lg:auto-cols-[calc((100%-28px)/3)] xl:auto-cols-[calc((100%-42px)/4)] [&::-webkit-scrollbar]:hidden"
+            data-testid="carousel"
+          >
+            {children}
+          </div>
+          {pages > 1 && (
+            <>
+              <Arrow
+                side="left"
+                label={t('wk.prev')}
+                disabled={page === 0}
+                onClick={() => scrollTo(page - 1)}
+              />
+              <Arrow
+                side="right"
+                label={t('wk.next')}
+                disabled={page >= pages - 1}
+                onClick={() => scrollTo(page + 1)}
+              />
+            </>
+          )}
+        </div>
       </div>
       {pages > 1 && (
         <div className="flex justify-center gap-1.5">
@@ -219,6 +220,35 @@ function Carousel({
         </div>
       )}
     </div>
+  );
+}
+
+/** Round arrow, centred on the whole card; faded when there is no page on its side. */
+function Arrow({
+  side,
+  label,
+  disabled,
+  onClick,
+}: {
+  side: 'left' | 'right';
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const Icon = side === 'left' ? ArrowLeft : ArrowRight;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        'absolute top-1/2 z-10 flex size-[48px] -translate-y-1/2 items-center justify-center rounded-full border-2 border-arrow-border bg-arrow text-arrow-foreground shadow-md transition-opacity disabled:opacity-35',
+        side === 'left' ? 'left-[-36px]' : 'right-[-36px]',
+      )}
+    >
+      <Icon className="size-[20px]" aria-hidden="true" />
+    </button>
   );
 }
 
@@ -269,8 +299,8 @@ function ProposalCard({
         {p.photo_url ? (
           <img src={p.photo_url} alt="" loading="lazy" className="size-full object-cover" />
         ) : (
-          <span className="flex size-full items-center justify-center" aria-hidden="true">
-            {p.country && <Flag code={p.country} className="text-4xl" />}
+          <span className="flex size-full items-center justify-center text-placeholder" aria-hidden="true">
+            <Soup className="size-12" />
           </span>
         )}
         {discovery && (
@@ -289,7 +319,7 @@ function ProposalCard({
           aria-hidden="true"
         />
       </button>
-      <div className="flex flex-1 flex-col gap-1 p-4">
+      <div className="flex flex-1 flex-col gap-1 p-[14px]">
         {p.country && (
           <span className="flex items-center gap-1.5 text-2xs font-semibold tracking-[0.08em] text-muted uppercase">
             <Flag code={p.country} />
@@ -306,10 +336,11 @@ function ProposalCard({
           <span className="mt-auto flex items-center gap-1 pt-1 text-xs text-muted">
             <Clock className="size-3.5" aria-hidden="true" />
             {p.minutes} min
+            {p.effort && ` · ${t(`effort.${p.effort}`)}`}
           </span>
         )}
       </div>
-      <div className="flex items-center gap-2 border-t border-border px-4 py-3">
+      <div className="flex items-center gap-2 border-t border-border px-[14px] py-3">
         {p.status === 'proposed' && (
           <>
             <Tip title={t('wk.select')} label={t('tip.select')}>

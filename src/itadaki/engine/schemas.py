@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+# R-EFFORT-01: the scale is described here, so that it holds with prompts rewritten in Administration.
+EFFORT = (
+    "effort for a home cook: simple = few steps, one cooking, hardly any watching; normal = an everyday recipe; "
+    "elaborate = several preparations or techniques, long or careful work"
+)
 
 
 class IngredientOut(BaseModel):
@@ -25,6 +33,20 @@ class RecipeOut(BaseModel):
     # R-TIME-01
     prep_minutes: int | None = Field(default=None, ge=0, le=1440, description="preparation time in minutes")
     cook_minutes: int | None = Field(default=None, ge=0, le=1440, description="cooking time in minutes")
+    effort: Literal["", "simple", "normal", "elaborate"] = Field(default="", description=EFFORT)
+
+
+class EstimateOut(BaseModel):
+    id: str = Field(description="recipes[].id")
+    prep_minutes: int = Field(ge=0, le=1440, description="preparation time in minutes")
+    cook_minutes: int = Field(ge=0, le=1440, description="cooking time in minutes, 0 when nothing is cooked")
+    effort: Literal["simple", "normal", "elaborate"] = Field(description=EFFORT)
+
+
+class EstimatesOut(BaseModel):
+    """R-ESTIM-01"""
+
+    recipes: list[EstimateOut]
 
 
 class DiscoveryRecipeOut(RecipeOut):
@@ -96,8 +118,15 @@ class ChefOut(BaseModel):
 
 
 class SlotRemarkOut(BaseModel):
+    # short has a default so that an answer without it still passes, but it is asked for: left optional, the models
+    # skip it.
+    model_config = ConfigDict(json_schema_extra={"required": ["slot", "text", "short"]})
+
     slot: int | None = Field(description="menu[].slot of the meal to change; null for the whole week")
-    text: str
+    text: str = Field(
+        description="one or two short sentences. Never the day, the meal nor the name of its dish: they are shown "
+        "beside it. The one or two most important words or groups of words between ** **"
+    )
     short: str = Field(
         default="",
         description="the same problem in 2 to 5 words, 40 characters at most, in the language of text; neither the "

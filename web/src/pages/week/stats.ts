@@ -61,7 +61,7 @@ export function countries(slots: SlotLike[]): { code: string; count: number }[] 
 
 /** A server before 0.7, still running behind this page, sends plain sentences. */
 export function remarkOf<R extends { text: string }>(r: R | string) {
-  return typeof r === 'string' ? { position: null, short: '', text: r } : r;
+  return typeof r === 'string' ? { position: null, short: '', text: r, detail: r } : r;
 }
 
 /** « Découvertes »: placed dishes still to test (discoveries and recipes « à tester »). */
@@ -75,8 +75,17 @@ export function carouselPage(scrollLeft: number, pageWidth: number): number {
   return pageWidth > 0 ? Math.round(scrollLeft / pageWidth) : 0;
 }
 
-export function carouselRange(page: number, perPage: number, total: number): { from: number; to: number } {
-  if (total === 0) return { from: 0, to: 0 };
-  const from = Math.min(page * perPage, Math.max(total - 1, 0)) + 1;
-  return { from, to: Math.min(from + perPage - 1, total) };
+/** R-WEEK-09: the guests shown for the whole week: the highest number of its meals at home, and whether they differ. */
+export function weekGuests(slots: { covered: boolean; guests: number; guests_auto: boolean }[]): {
+  value: number;
+  varies: boolean;
+  auto: boolean;
+} {
+  const home = slots.filter((s) => s.covered);
+  const counts = home.map((s) => s.guests);
+  return {
+    value: Math.max(0, ...counts),
+    varies: new Set(counts).size > 1,
+    auto: slots.every((s) => s.guests_auto),
+  };
 }

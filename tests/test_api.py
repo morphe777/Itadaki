@@ -433,6 +433,26 @@ def test_R_WEEK_02_slot_count_is_set_in_administration(client):
     assert client.put("/api/config", json={**client.get("/api/config").json(), "slot_count": 15}).status_code == 422
 
 
+def test_R_WEEK_09_guests_of_the_whole_week(client):
+    ids = seed(client)
+    keys = [s["key"] for s in client.get("/api/config").json()["typical_week"]]
+    configure(client, people=[{"name": n, "presence": keys} for n in ("A", "B", "C")])
+    w = open_week(client)
+    url = f"/api/weeks/{w['id']}"
+    client.patch(f"{url}/slots/{w['slots'][1]['id']}", json={"guests": 8})
+    w = client.patch(url, json={"guests": 4}).json()  # every meal, the one set by hand too
+    assert {(s["guests"], s["guests_auto"]) for s in w["slots"]} == {(4, False)}
+    w = client.post(f"{url}/proposals", json={"recipe_id": ids["Curry test"]}).json()
+    client.patch(f"{url}/slots/{w['slots'][0]['id']}", json={"proposal_id": w["proposals"][0]["id"]})
+    items = client.post(f"{url}/shopping").json()["items"]
+    assert next(i for i in items if i["name"] == "Poulet")["quantity"] == 600  # 600 g for 4
+    w = client.patch(url, json={"checked_habits": []}).json()  # nothing said about the guests: unchanged
+    assert {s["guests"] for s in w["slots"]} == {4}
+    w = client.patch(url, json={"guests": None}).json()
+    assert {(s["guests"], s["guests_auto"]) for s in w["slots"]} == {(3, True)}
+    assert client.patch(url, json={"guests": -1}).status_code == 422
+
+
 def test_R_WEEK_05_guests_follow_administration_until_set_by_hand(client):
     ids = seed(client)
     wid = open_week(client)["id"]  # opened before any guest is configured

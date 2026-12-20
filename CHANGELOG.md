@@ -1,8 +1,64 @@
 # Changelog
 
-Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: [SemVer](https://semver.org/).
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the complete menu generation.
 
 ## [Unreleased]
+
+## [0.8.2] - 2026-12-20
+### Added
+- « The engine notes », unfolded: the meals of the remark under the pointer light up in the table.
+
+### Changed
+- « The engine notes », unfolded: a remark gives its short day highlighted in yellow, then the explanation alone, without the name of the dish, with what matters in bold.
+- Scroll bars in the colours of the app, in light and dark.
+
+### Fixed
+- A menu finished at the very moment the page was reading the week could stay hidden until the page was loaded again.
+- A remark of the AI gave its day twice, and its whole sentence as title.
+
+## [0.8.1] - 2026-12-20
+### Added
+- « The engine notes » follows the menu: the remarks of the rules are computed again after every change of the week, without AI, also for the dishes placed by hand.
+- « The engine notes »: an icon has the AI read the menu again and make its remarks, without changing any dish. It is filled when the menu changed since the AI last read it.
+- Week: a button puts the dishes of the week, placed or proposed, on the days that suit them best (time, effort, starches, quiet evenings), without AI. « Undo » puts them back.
+
+### Changed
+- « The engine notes »: the remarks are grouped by type, each with its meals, always in the same order. Unfolded, they take the whole height of the column, in place of the other cards, instead of a window.
+- A remark of the AI goes away when the dish it is about leaves its meal.
+- Menu bar: search, theme and sign out are icons alone, as large as those of the menu, with their tooltips; a two-tone circle for the automatic theme.
+- Tooltips close as soon as the pointer leaves, and never cover what is under them for the pointer.
+- Ingredients: no more example text in the empty detail field.
+
+### Fixed
+- A tooltip opened by itself with the settings of a meal of the typical week.
+
+## [0.8.0] - 2026-12-20
+### Added
+- Effort of a recipe: simple, normal or elaborate. The typical week sets the most effort accepted on each meal, next to the most minutes.
+- The AI estimates the missing times and efforts of the recipes when a menu is made, once; what was given is never replaced.
+- Meals without any limit are the ones with time to cook: the engine puts its elaborate dishes and discoveries there first.
+- Leftovers: a number of people more to cook for, in the typical week and on each meal. The shopping list, the kitchen mode and the engine count them.
+- Meal profiles are set in Administration: name, icon and instruction for the AI; new ones can be created.
+
+### Changed
+- Typical week: every meal shows its time, effort, profile and guests, even the default values. The guests come from the presence of each person.
+- A dish of unknown time is no longer proposed on a meal with a time limit.
+- « The engine notes »: « + n more » takes the place of the detail of the computation, now at the bottom of the window of the remarks.
+
+## [0.7.1] - 2026-12-20
+### Changed
+- Week: more room between the table of meals and the proposals.
+- « The engine notes »: the detail of the computation is quieter than the remarks, and hidden when there is nothing to say.
+
+## [0.7.0] - 2026-12-20
+### Added
+- Week: a button sets the number of guests of every meal of the week in one go, and puts it back to automatic.
+
+### Changed
+- New « Espresso » theme on every page, day and night: dark brown menu bar, sand table headers and filters, cream cells. Yellow is now an accent only (titles, line under the active tab).
+- Week: a narrower column for the dates, centred; a cutlery icon for a dish without a photo.
+- Proposals: round arrows on both sides of the cards; the line « Drag a card onto a day » is gone, which saves height.
+- Menu bar: no more tooltips on search, theme and sign out.
 
 ## [0.6.2] - 2026-12-20
 ### Changed

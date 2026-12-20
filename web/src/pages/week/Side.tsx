@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Loader2, RotateCcw, ShoppingBasket, X } from 'lucide-react';
+import { AlertTriangle, Loader2, RefreshCw, RotateCcw, ShoppingBasket, X } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { countryName, Flag } from '@/components/Flag';
 import { StepBar } from '@/components/StepBar';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { SectionTitle } from '@/components/ui/heading';
+import { inline } from '@/components/ui/rich-text';
 import { Tip } from '@/components/ui/tooltip';
 import { useLang, useT } from '@/i18n';
 import { api, type EngineRemark, type EngineTrace, type Week } from '@/lib/api';
@@ -14,8 +15,12 @@ import { duration, mealLabel, useElapsed } from './shared';
 import { countries, discoveries, readiness, remarkOf, tone } from './stats';
 
 // On the brown card, the three colors are lightened so they keep AA contrast.
-const ON_BROWN = { danger: '#ff8a80', primary: '#ffb37a', success: '#9fd4ae' } as const;
-const BROWN = 'bg-[#3b2a1a] text-[#fdf6e2] dark:bg-[#4a3826]';
+const ON_BROWN = {
+  danger: 'var(--color-espresso-danger)',
+  primary: 'var(--color-vivid)',
+  success: 'var(--color-espresso-success)',
+} as const;
+const BROWN = 'border border-espresso-border bg-espresso text-espresso-foreground';
 
 export function ReadyCard({
   week,
@@ -66,7 +71,7 @@ export function ReadyCard({
       </p>
       <Button
         variant="primary"
-        className="w-full whitespace-normal"
+        className="w-full font-normal whitespace-normal"
         disabled={busy}
         onClick={onGo}
         data-testid="select-all"
@@ -107,7 +112,7 @@ export function EngineCard({
       data-testid="engine-card"
     >
       <div className="flex items-center gap-2 text-sm font-medium">
-        <Loader2 className="size-4 text-[#ffb37a] motion-safe:animate-spin" aria-hidden="true" />
+        <Loader2 className="size-4 text-vivid-soft motion-safe:animate-spin" aria-hidden="true" />
         {t('wk.engine')}
         {run.max_turns > 0 && (
           <span className="ml-auto text-xs opacity-80 tabular">
@@ -158,14 +163,14 @@ export function FailedCard({
       className={cn('flex flex-col gap-2 rounded-[20px] p-4', BROWN)}
       data-testid="engine-failed"
     >
-      <div className="flex items-center gap-2 text-sm font-semibold text-[#ff8a80]">
+      <div className="flex items-center gap-2 text-sm font-semibold text-espresso-danger">
         <AlertTriangle className="size-4" aria-hidden="true" />
         {t('wk.failed')}
         <button
           type="button"
           aria-label={t('common.close')}
           onClick={onClose}
-          className="ml-auto rounded-md p-1 text-[#fdf6e2] opacity-70 hover:opacity-100"
+          className="ml-auto rounded-md p-1 text-inherit opacity-70 hover:opacity-100"
         >
           <X className="size-4" />
         </button>
@@ -180,19 +185,19 @@ export function FailedCard({
 }
 
 // Segment colors of the world tour: warm, told apart by their order; « Autre » in grey.
-const WORLD = ['#b4460f', '#e9772e', '#3f6b4e', '#c99a2e', '#8a4f2a', '#6f8f5a', '#d9a07a', '#5a4632'];
+const WORLD = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `var(--color-world-${n})`);
 
 /** The three countries served most on one line; the others show when their colour is pointed at. */
 export function WorldTour({ week }: { week: Week }) {
   const t = useT();
   const lang = useLang();
   const list = countries(week.slots);
-  const color = (code: string, i: number) => (code ? WORLD[i % WORLD.length] : '#c9b9a0');
+  const color = (code: string, i: number) => (code ? WORLD[i % WORLD.length] : 'var(--color-world-other)');
   const name = (code: string) => (code ? countryName(code, lang) : t('wk.otherCountry'));
   const recipes = (n: number) => (n === 1 ? t('wk.recipeOne') : t('wk.recipes', { n }));
   return (
     <section
-      className="flex flex-col gap-2.5 rounded-[20px] border border-border bg-surface p-4"
+      className="flex flex-col gap-2.5 rounded-[20px] border border-border bg-surface-raised p-4"
       data-testid="world"
     >
       <SectionTitle small>{t('wk.world')}</SectionTitle>
@@ -208,7 +213,6 @@ export function WorldTour({ week }: { week: Week }) {
             {list.map((c, i) => (
               <Tip
                 key={c.code || 'other'}
-                still
                 title={
                   <span className="flex items-center gap-1.5">
                     {c.code && <Flag code={c.code} still />}
@@ -249,7 +253,7 @@ export function Discoveries({ week, goal }: { week: Week; goal: number }) {
   const segments = Math.max(goal, 1);
   return (
     <section
-      className="flex flex-col gap-2.5 rounded-[20px] border border-border bg-surface p-4"
+      className="flex flex-col gap-2.5 rounded-[20px] border border-border bg-surface-raised p-4"
       data-testid="discoveries"
     >
       <div className="flex items-baseline justify-between gap-2">
@@ -268,59 +272,137 @@ export function Discoveries({ week, goal }: { week: Week; goal: number }) {
   );
 }
 
-/** One sentence per line, without « Jeudi 24 soir : », which the title already says. */
-const sentences = (text: string) => {
-  const said = text.replace(/^[^:.]{0,40}\d{1,2} (midi|soir|lunch|dinner) ?: /, '');
-  return (said.charAt(0).toUpperCase() + said.slice(1)).replace(/([.!?]) (?=[A-ZÀ-Ü«])/g, '$1\n');
+const LINES = 3; // types shown; the others are behind « + n autres »
+
+interface RemarkType {
+  name: string;
+  remarks: EngineRemark[];
+}
+
+/** The remarks type by type, in the order of the server: the same type stays at the same place while the menu changes. */
+const byType = (remarks: EngineRemark[], unnamed: string): RemarkType[] => {
+  const types = new Map<string, EngineRemark[]>();
+  for (const r of remarks) {
+    const name = r.short || unnamed; // the AI did not say it in a few words
+    types.set(name, [...(types.get(name) ?? []), r]);
+  }
+  return [...types].map(([name, list]) => ({ name, remarks: list }));
 };
 
-const LINES = 3; // remarks shown; the others are behind « + n autres »
-
-/** « Le moteur signale »: three lines high, whatever there is to say. One remark = one line: pointed at, it
- * says everything; clicked, the window with all of them opens. */
-export function EngineSays({ week }: { week: Week }) {
+/** « Le moteur signale » (R-MENU-09, 11, 12): the remarks on the menu as it stands. Folded: three lines high, one per
+ * type with its meals. Unfolded: the whole height of the column, in place of the other cards. ↻ asks the AI to read the
+ * menu again: filled when the menu changed since it last did. onReview: absent while a menu is being made. */
+export function EngineSays({
+  week,
+  reviewing,
+  onReview,
+  open,
+  onOpen,
+  onPoint,
+}: {
+  week: Week;
+  reviewing: boolean;
+  onReview?: () => void;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  /** The meals (positions) of the remark under the pointer, to light up in the table; none when it leaves. */
+  onPoint: (positions: number[]) => void;
+}) {
   const t = useT();
   const lang = useLang();
-  const [all, setAll] = useState(false);
   const [trace, setTrace] = useState(false);
   const remarks: EngineRemark[] = week.engine_remarks.map(remarkOf);
-  const hidden = Math.max(0, remarks.length - LINES);
+  const types = byType(remarks, t('wk.aiRemarks'));
+  const { possible } = week.engine_review;
+  const stale = possible && week.engine_review.stale;
+  const hint = reviewing
+    ? 'tip.reviewing'
+    : !possible
+      ? 'tip.reviewNothing'
+      : stale
+        ? 'tip.reviewStale'
+        : 'tip.reviewFresh';
+  const hidden = types.slice(LINES).reduce((n, x) => n + x.remarks.length, 0);
   const meal = (r: EngineRemark) => {
     const slot = week.slots.find((s) => s.position === r.position);
-    return slot ? mealLabel(slot, lang, t) : '';
+    return slot ? mealLabel(slot, lang, t) : t('trace.week');
   };
-  const link = 'text-[13px] font-medium text-primary underline-offset-2 hover:underline';
+  const meals = (x: RemarkType) => [...new Set(x.remarks.map(meal))].join(', ');
+  const points = (list: EngineRemark[]) => ({
+    onMouseEnter: () => onPoint(list.flatMap((r) => r.position ?? [])),
+    onMouseLeave: () => onPoint([]),
+  });
+  const link = 'italic underline-offset-2 hover:underline';
   return (
     <section
-      className="flex flex-col gap-2 rounded-[20px] border border-primary-border bg-primary-softer p-4"
+      className={cn(
+        'flex flex-col gap-2 rounded-[20px] border border-primary-border bg-primary-softer p-4',
+        open && 'sm:col-span-2 lg:absolute lg:inset-0',
+      )}
       data-testid="engine-says"
     >
-      <h2 className="text-2xs font-semibold tracking-[0.08em] text-primary uppercase">
-        {t('wk.engineSays')}
-        {remarks.length > 0 && ` · ${remarks.length}`}
-      </h2>
-      <div className="h-[72px]">
+      <div className="-my-1.5 flex items-center justify-between gap-2">
+        <h2 className="text-2xs font-semibold tracking-[0.08em] text-primary uppercase">
+          {t('wk.engineSays')}
+          {remarks.length > 0 && ` · ${remarks.length}`}
+        </h2>
+        <Tip title={t('wk.review')} label={t(hint)} side="left">
+          <span>
+            <Button
+              size="icon-sm"
+              variant={stale && !reviewing ? 'primary' : 'ghost'}
+              className={cn('rounded-full', !stale && 'text-muted')}
+              aria-label={t('wk.review')}
+              data-testid="review"
+              data-stale={stale || undefined}
+              disabled={reviewing || !possible || !onReview}
+              onClick={onReview}
+            >
+              <RefreshCw className={cn(reviewing && 'motion-safe:animate-spin')} />
+            </Button>
+          </span>
+        </Tip>
+      </div>
+      <div className={open ? '-mr-2 min-h-0 flex-1 overflow-y-auto pt-1 pr-2' : 'h-[72px]'}>
         {remarks.length === 0 ? (
           <p className="text-[13px] text-muted">{t('wk.engineSaysNothing')}</p>
+        ) : open ? (
+          <ul className="flex flex-col gap-4 text-[13px] leading-5">
+            {types.map((x) => (
+              <li key={x.name} className="flex gap-2" data-testid="remark-type">
+                <AlertTriangle className="mt-[3px] size-3.5 shrink-0 text-danger" aria-hidden="true" />
+                <div className="flex min-w-0 flex-col gap-1">
+                  <h3 className="font-semibold text-primary" {...points(x.remarks)}>
+                    {x.name}
+                  </h3>
+                  {x.remarks.map((r) => (
+                    <p key={r.text} className="text-muted" data-testid="remark-line" {...points([r])}>
+                      {inline(`==${meal(r).replace('.', '')}== ${r.detail}`)}
+                    </p>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
         ) : (
           <ul className="text-[13px]">
-            {remarks.slice(0, LINES).map((r) => (
-              <li key={r.text}>
+            {types.slice(0, LINES).map((x) => (
+              <li key={x.name}>
                 <Tip
-                  title={[meal(r), r.short].filter(Boolean).join(' · ') || t('wk.engineSays')}
-                  label={meal(r) ? sentences(r.text) : r.text}
+                  title={x.name}
+                  label={x.remarks.map((r) => `- **${meal(r)}** : ${r.detail}`).join('\n')}
                   side="left"
                 >
                   <button
                     type="button"
                     data-testid="remark"
                     className="flex h-[24px] w-full items-center gap-2 rounded-md text-left hover:text-primary"
-                    onClick={() => setAll(true)}
+                    onClick={() => onOpen(true)}
                   >
                     <AlertTriangle className="size-3.5 shrink-0 text-danger" aria-hidden="true" />
                     <span className="truncate">
-                      {r.short && meal(r) && <span className="text-muted">{meal(r)} · </span>}
-                      {r.short || r.text}
+                      {x.name}
+                      <span className="text-muted"> · {meals(x)}</span>
                     </span>
                   </button>
                 </Tip>
@@ -329,40 +411,37 @@ export function EngineSays({ week }: { week: Week }) {
           </ul>
         )}
       </div>
-      <div className="flex items-center justify-between gap-3">
-        {remarks.length > 0 && (
-          <button type="button" className={link} onClick={() => setAll(true)} data-testid="all-remarks">
-            {hidden === 0
-              ? t('wk.allRemarks')
-              : hidden === 1
-                ? t('wk.hiddenRemark')
-                : t('wk.hiddenRemarks', { n: hidden })}
+      {open ? (
+        <div className="flex items-center justify-between gap-3">
+          {week.last_run?.status === 'done' ? (
+            <button type="button" className={cn('text-xs text-muted', link)} onClick={() => setTrace(true)}>
+              {t('wk.trace')}
+            </button>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            className={cn('text-[13px] text-primary', link)}
+            onClick={() => onOpen(false)}
+            data-testid="fold-remarks"
+          >
+            {t('wk.fold')}
           </button>
-        )}
-        {week.last_run?.status === 'done' && (
-          <button type="button" className={link} onClick={() => setTrace(true)}>
-            {t('wk.trace')}
+        </div>
+      ) : (
+        hidden > 0 && (
+          <button
+            type="button"
+            className={cn('self-end text-[13px] text-primary', link)}
+            onClick={() => onOpen(true)}
+            data-testid="all-remarks"
+          >
+            {hidden === 1 ? t('wk.hiddenRemark') : t('wk.hiddenRemarks', { n: hidden })}
           </button>
-        )}
-      </div>
+        )
+      )}
       {trace && <TraceDialog weekId={week.id} onClose={() => setTrace(false)} />}
-      <Dialog open={all} onClose={() => setAll(false)} title={t('wk.remarksTitle')}>
-        <ul className="flex flex-col gap-4 text-sm">
-          {remarks.map((r) => (
-            <li key={r.text} className="flex gap-2.5">
-              <span className="flex h-5 shrink-0 items-center">
-                <AlertTriangle className="size-4 text-danger" aria-hidden="true" />
-              </span>
-              <div className="flex flex-col gap-0.5">
-                {r.short && (
-                  <span className="font-semibold">{[meal(r), r.short].filter(Boolean).join(' · ')}</span>
-                )}
-                <span className="text-muted">{r.text}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </Dialog>
     </section>
   );
 }

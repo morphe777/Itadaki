@@ -28,7 +28,9 @@ export function PageHeader<K extends string>({
             aria-selected={value === tab.key}
             className={cn(
               'h-full rounded-md px-3 text-sm font-medium transition-colors pointer-coarse:px-4',
-              value === tab.key ? 'bg-surface text-foreground shadow-sm' : 'text-muted hover:text-foreground',
+              value === tab.key
+                ? 'bg-surface-raised text-foreground shadow-sm ring-1 ring-tab-border'
+                : 'text-muted hover:text-foreground',
             )}
             onClick={() => onChange(tab.key)}
           >

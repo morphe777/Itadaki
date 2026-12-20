@@ -95,7 +95,27 @@ export function useWeekActions(week: Week, start: string) {
     () => api.post<Week>(`${base}/typical`),
     () => toast(t('week.typicalLoaded')),
   );
-  const patchWeek = useWeekMutation(start, (data: { needs?: string }) => api.patch<Week>(base, data));
+  // R-PLACE-06: the best days for the dishes of the week, or (with their former meals) back to what they were.
+  const arrange = useWeekMutation(
+    start,
+    (meals: Record<string, number> | undefined) =>
+      api.post<
+        Week & {
+          moved: number;
+          before: Record<string, number>;
+          remarks: { before: number; after: number };
+        }
+      >(`${base}/arrange`, { meals }),
+    (w, undone) => {
+      if (undone) return;
+      if (w.moved === 0) toast(t('wk.arrangedNone'));
+      else
+        toast(t('wk.arranged', { n: w.moved, before: w.remarks.before, after: w.remarks.after }), {
+          action: { label: t('how.undo'), run: () => arrange.mutate(w.before) },
+        });
+    },
+  );
+  const patchWeek = useWeekMutation(start, (data: { guests: number | null }) => api.patch<Week>(base, data));
   const addRecipe = useWeekMutation(start, ({ recipeId }: { recipeId: number; slotId?: number }) =>
     api.post<Week>(`${base}/proposals`, { recipe_id: recipeId }),
   );
@@ -113,6 +133,12 @@ export function useWeekActions(week: Week, start: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['week', start] }),
     onError,
   });
+  // R-MENU-12
+  const review = useMutation({
+    mutationFn: () => api.post<{ run_id: number }>(`${base}/engine/review`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['week', start] }),
+    onError,
+  });
   const cancel = useMutation({
     mutationFn: () => api.post(`${base}/engine/cancel`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['week', start] }),
@@ -127,10 +153,12 @@ export function useWeekActions(week: Week, start: string) {
     place,
     loadTypical,
     patchWeek,
+    arrange,
     addRecipe,
     addPlate,
     changePlate,
     run,
+    review,
     cancel,
   };
 }

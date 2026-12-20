@@ -82,7 +82,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
         type="button"
         tabIndex={-1}
         aria-label={t('common.close')}
-        className="absolute inset-0 bg-[rgb(59_42_26/0.35)] backdrop-blur-[2px]"
+        className="absolute inset-0 bg-overlay backdrop-blur-[2px]"
         onClick={onClose}
       />
       <div

@@ -16,16 +16,18 @@ from sqlalchemy.orm import Session
 
 from itadaki import webpage
 from itadaki.config import Settings
-from itadaki.domain import checker, foods, menu, season, timing
+from itadaki.domain import checker, menu, season, timing
 from itadaki.domain.config import AiProvider, AppConfig, Secrets
 from itadaki.domain.shopping import normalize_name
 from itadaki.domain.week import slot_guests
 from itadaki.engine import websearch
-from itadaki.engine.graph import EngineInput, run_engine
+from itadaki.engine.graph import CRITICS, EngineInput, critics, describe, run_engine
 from itadaki.engine.llm import LLM, ClaudeLLM, OpenAICompatibleLLM
 from itadaki.engine.prompts import prompt
-from itadaki.engine.schemas import RecipeOut
-from itadaki.models import Component, Discovery, EngineRun, Idea, Proposal, Recipe, Slot, Week
+from itadaki.engine.schemas import EstimateOut, EstimatesOut, RecipeOut
+from itadaki.models import RUN_WEEK, Discovery, EngineRun, Idea, Proposal, Recipe, Slot, Week
+from itadaki.remarks import brief_of, dish_names, meal_label, note, pieces_of, rules_of, stored
+from itadaki.remarks import locked as locked_dish
 from itadaki.services import (
     check_context,
     get_config,
@@ -39,16 +41,12 @@ from itadaki.services import (
     recipe_protein,
     recipe_starch,
     served_before,
+    slot_max_effort,
     slot_max_minutes,
     store_menu,
 )
 
 log = logging.getLogger("itadaki.engine")
-
-DAY_NAMES = {
-    "fr": ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"],
-    "en": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-}
 
 
 def make_llm(settings: Settings, cfg: AppConfig, secrets: Secrets) -> LLM:
@@ -132,52 +130,6 @@ def list_models(provider: AiProvider, key: str) -> list[dict[str, str]]:
         raise HTTPException(502, f"provider unreachable: {exc}") from exc
 
 
-MEALS = {"fr": {"lunch": "midi", "dinner": "soir"}, "en": {"lunch": "lunch", "dinner": "dinner"}}
-
-
-def meal_label(cfg: AppConfig, s: Slot) -> str:
-    """« jeudi 24 soir »"""
-    days, meals = DAY_NAMES.get(cfg.language, DAY_NAMES["fr"]), MEALS.get(cfg.language, MEALS["fr"])
-    return f"{days[s.day.weekday()]} {s.day.day} {meals[s.meal]}"
-
-
-def _pieces(db: Session) -> list[menu.Piece]:
-    out = []
-    for c in db.scalars(select(Component).order_by(Component.id)):
-        items = [(i.name, i.quantity_per_person, i.unit) for i in c.ingredients] or [(c.name, None, "")]
-        out.append(
-            menu.Piece(
-                id=c.id,
-                name=c.name,
-                category=c.category,
-                ingredients=tuple(f"{i.name} {i.detail}".strip() for i in c.ingredients),
-                equipment=tuple(c.equipment),
-                minutes=c.minutes,
-                starch=foods.starch_of(items),
-                protein=foods.protein_of(items),
-                year_round=c.year_round,
-            )
-        )
-    return out
-
-
-def _locked(db: Session, position: int, name: str, recipe: Recipe | None, p: Proposal | None) -> menu.Locked:
-    """R-MENU-01: a dish that stays, with its main starch and protein (a fixed meal without recipe: from its name)."""
-    ids = tuple(p.component_ids) if p is not None and p.kind == "plate" else ()
-    if recipe is not None:
-        return menu.Locked(position, name, recipe_starch(recipe), recipe_protein(recipe))
-    if ids:
-        pieces = {x.id: x for x in _pieces(db)}
-        chosen = [pieces[i] for i in ids if i in pieces]
-        starch = next((x.starch for x in chosen if x.category == "starch"), "")
-        protein = next((x.protein for x in chosen if x.category == "protein"), "")
-        return menu.Locked(position, name, starch, protein, ids)
-    if p is not None and p.draft:
-        return menu.Locked(position, name, *main_foods(p.draft))
-    items: list[tuple[str, float | None, str]] = [(name, None, "")]
-    return menu.Locked(position, name, foods.starch_of(items), foods.protein_of(items))
-
-
 def _meals(
     db: Session, week: Week, cfg: AppConfig, only: int | None, replace_id: int | None
 ) -> tuple[list[Slot], list[menu.Locked], list[Proposal]]:
@@ -202,9 +154,9 @@ def _meals(
             continue
         if s.fixed:
             recipe = db.get(Recipe, s.fixed_recipe_id) if s.fixed_recipe_id else None
-            locked.append(_locked(db, s.position, s.fixed, recipe, None))
+            locked.append(locked_dish(db, s.position, s.fixed, recipe, None))
         elif (there := by_id.get(on_slot.get(s.position) or 0)) is not None and there.id != replace_id:
-            locked.append(_locked(db, s.position, proposal_label(db, there), there.recipe, there))
+            locked.append(locked_dish(db, s.position, proposal_label(db, there), there.recipe, there))
     return targets, locked, waiting
 
 
@@ -232,6 +184,109 @@ def target_of(week: Week, replace_id: int | None, slot_id: int | None) -> tuple[
     return position, p.id
 
 
+def _profile(cfg: AppConfig, s: Slot) -> dict[str, str] | None:
+    """R-WEEK-07: the profile of a meal as the AI reads it; None = normal."""
+    p = cfg.profile(s.profile)
+    return {"name": p.name, "instruction": p.instruction} if p is not None else None
+
+
+ESTIMATED_AT_ONCE = 25  # recipes in one AI call
+
+
+def estimate_missing(sessions: Callable[[], Any], llm: LLM) -> int:
+    """R-ESTIM-01: the AI gives the times and the effort nobody gave, for the recipes and the discoveries in stock.
+    Asked once: what is known is never asked nor replaced. A failure does not stop the menu. Returns how many."""
+    with sessions() as db, db.begin():
+        overrides = get_config(db).prompts
+        asked: list[dict[str, Any]] = []
+        for r in db.scalars(select(Recipe).where(Recipe.status != "failed").order_by(Recipe.id)):
+            if not r.effort or (r.prep_minutes is None and r.cook_minutes is None):
+                items = [f"{i.quantity or ''} {i.unit} {i.name} {i.detail}".strip() for i in r.ingredients]
+                asked.append({"id": f"r{r.id}", "name": r.name, "ingredients": items, "steps": r.steps})
+        for d in db.scalars(select(Discovery).where(Discovery.status == "ready").order_by(Discovery.id)):
+            data = d.recipe or {}
+            if data and not data.get("effort"):
+                names = [i["name"] for i in data.get("ingredients", [])]
+                asked.append({"id": f"d{d.id}", "name": d.name, "ingredients": names, "steps": data.get("steps", [])})
+    done = 0
+    for n in range(0, len(asked), ESTIMATED_AT_ONCE):
+        batch = asked[n : n + ESTIMATED_AT_ONCE]
+        try:
+            out = llm.structured(
+                task="recipe_estimate",
+                system=prompt(overrides, "recipe_estimate"),
+                payload={"recipes": batch},
+                schema=EstimatesOut,
+            )
+        except Exception:
+            log.exception("estimate_failed", extra={"recipes": len(batch)})
+            return done
+        wanted = {x["id"] for x in batch}
+        with sessions() as db, db.begin():
+            for e in out.recipes:
+                if e.id in wanted:
+                    done += _store_estimate(db, e)
+    log.info("recipes_estimated", extra={"asked": len(asked), "done": done})
+    return done
+
+
+def _store_estimate(db: Session, e: EstimateOut) -> int:
+    """Fills only what is still unknown: the family may have answered meanwhile."""
+    key = int(e.id[1:])
+    if e.id.startswith("d"):
+        d = db.get(Discovery, key)
+        if d is None or not d.recipe:
+            return 0
+        d.recipe = {**d.recipe, "effort": d.recipe.get("effort") or e.effort}
+        return 1
+    r = db.get(Recipe, key)
+    if r is None:
+        return 0
+    r.effort = r.effort or e.effort
+    if r.prep_minutes is None and r.cook_minutes is None:
+        r.prep_minutes, r.cook_minutes = e.prep_minutes, e.cook_minutes
+    return 1
+
+
+def _context(db: Session, week: Week, cfg: AppConfig, locked: list[menu.Locked]) -> dict[str, Any]:
+    """What every AI knows of the week and of the family."""
+    labels = {s.position: meal_label(cfg, s) for s in week.slots}
+    month = week.start_date.month
+    return {
+        "language": cfg.language,
+        "season": {"month": month, "vegetables": season.vegetables(month)},
+        "city": cfg.city,
+        "locked": [
+            {"slot": x.position, "meal": labels[x.position], "dish": x.name, "starch": x.starch, "protein": x.protein}
+            for x in locked
+        ],
+        "constraints": {
+            "excluded": cfg.excluded_terms(),
+            "diet": cfg.diet,
+            "budget_per_week": cfg.budget_per_week,
+            "max_kcal_per_portion": cfg.max_kcal_per_portion,
+            "people": [{"name": p.name, "dislikes": p.dislikes} for p in cfg.people],
+        },
+        "rules": asdict(rules_of(cfg)),
+        "rated_plates": rated_plates(db),
+    }
+
+
+def _facts(cfg: AppConfig, s: Slot) -> dict[str, Any]:
+    """What every AI knows of a meal."""
+    return {
+        "slot": s.position,
+        "meal": meal_label(cfg, s),
+        "guests": slot_guests(cfg, s.day, s.meal, s.guests),
+        "event": s.event,
+        "profile": _profile(cfg, s),  # R-WEEK-07
+        "leftovers_for": s.leftovers,  # R-LEFT-01
+        "max_minutes": slot_max_minutes(cfg, s),  # R-PLACE-02
+        "max_effort": slot_max_effort(cfg, s),
+        "time_to_cook": timing.quiet(slot_max_minutes(cfg, s), slot_max_effort(cfg, s)),  # R-MENU-10
+    }
+
+
 def build_input(
     db: Session, week: Week, cfg: AppConfig, only: int | None, replace_id: int | None, instruction: str
 ) -> EngineInput:
@@ -239,7 +294,10 @@ def build_input(
     slots, locked, waiting = _meals(db, week, cfg, only, replace_id)
     if not slots:
         raise HTTPException(409, "no meal to find")
-    meals = [menu.Meal(s.position, s.day, meal_label(cfg, s), slot_max_minutes(cfg, s)) for s in slots]
+    meals = [
+        menu.Meal(s.position, s.day, meal_label(cfg, s), slot_max_minutes(cfg, s), slot_max_effort(cfg, s))
+        for s in slots
+    ]
     ctx = check_context(db, cfg)
     last, since = served_before(db, week), recent_limit(week, cfg)
     rejected = [p for p in week.proposals if p.status == "rejected" or p.id == replace_id]
@@ -274,6 +332,7 @@ def build_input(
                 recent=r.id in last and last[r.id] >= since,
                 again=r.last_rating == "again",
                 last_served=last.get(r.id),
+                effort=r.effort,
             ),
             r.status,
             {"country": r.country, "tags": r.tags, "rating": r.last_rating, "status": r.status},
@@ -290,6 +349,7 @@ def build_input(
                 ingredients=tuple(f"{i['name']} {i.get('detail') or ''}".strip() for i in items),
                 equipment=tuple(data.get("equipment", [])),
                 minutes=timing.total_minutes(data.get("prep_minutes"), data.get("cook_minutes")),
+                effort=data.get("effort") or "",
                 starch=starch,
                 protein=protein,
             ),
@@ -297,7 +357,7 @@ def build_input(
             {"country": d.country, "tags": data.get("tags", []), "rating": "", "status": "to_test"},
         )
     pieces = []
-    for piece in _pieces(db):
+    for piece in pieces_of(db):
         reasons = checker.forbidden(
             checker.Dish(piece.name, list(piece.ingredients), list(piece.equipment)), ctx, cfg.language
         )
@@ -325,35 +385,17 @@ def build_input(
         options={o.ref: o for o in [*known, *new]},
         pieces={p.id: p for p in pieces},
         locked=locked,
-        rules=menu.Rules(
-            cfg.starch_per_week, cfg.protein_per_week, cfg.component_per_week, cfg.no_starch_in_a_row, cfg.in_season
-        ),
+        rules=rules_of(cfg),
         new_wanted=new_wanted,
         plates_wanted=plates_wanted,
         check=ctx,
         used_names=[proposal_label(db, p) for p in waiting],
         language=cfg.language,
     )
-    labels = {s.position: meal_label(cfg, s) for s in week.slots}
     month = week.start_date.month
-    payload: dict[str, Any] = {
-        "language": cfg.language,
-        "season": {"month": month, "vegetables": season.vegetables(month)},
-        "city": cfg.city,
-        "locked": [
-            {"slot": x.position, "meal": labels[x.position], "dish": x.name, "starch": x.starch, "protein": x.protein}
-            for x in locked
-        ],
+    payload = {
+        **_context(db, week, cfg, locked),
         "instruction": instruction,
-        "constraints": {
-            "excluded": cfg.excluded_terms(),
-            "diet": cfg.diet,
-            "budget_per_week": cfg.budget_per_week,
-            "max_kcal_per_portion": cfg.max_kcal_per_portion,
-            "people": [{"name": p.name, "dislikes": p.dislikes} for p in cfg.people],
-        },
-        "rules": asdict(brief.rules),
-        "rated_plates": rated_plates(db),
         "previous": [
             proposal_label(db, p) for p in week.proposals if p.status == "proposed" and not p.bonus and only is None
         ],
@@ -361,17 +403,7 @@ def build_input(
     return EngineInput(
         brief=brief,
         payload=payload,
-        meals={
-            s.position: {
-                "slot": s.position,
-                "meal": meal_label(cfg, s),
-                "guests": slot_guests(cfg, s.day, s.meal, s.guests),
-                "event": s.event,
-                "profile": s.profile,  # R-WEEK-07
-                "max_minutes": slot_max_minutes(cfg, s),  # R-PLACE-02
-            }
-            for s in slots
-        },
+        meals={s.position: _facts(cfg, s) for s in slots},
         dishes=[
             {
                 "ref": o.ref,
@@ -379,6 +411,7 @@ def build_input(
                 "name": o.name,
                 "ingredients": list(o.ingredients),
                 "minutes": o.minutes,
+                "effort": o.effort,
                 "starch": o.starch,
                 "protein": o.protein,
                 "recent": o.recent,
@@ -414,22 +447,28 @@ NO_STOCK_SHORT = {"fr": "Stock de découvertes vide", "en": "No discovery in sto
 
 
 def remark_notes(inp: EngineInput, remarks: list[menu.Remark]) -> list[dict[str, Any]]:
-    """R-MENU-09: the remarks shown to the family: the meal, a few words, and the full text with its meal."""
+    """R-MENU-09: the remarks left at the end of a run, with who made them."""
     labels = {m.position: m.label for m in inp.brief.meals}
     out: dict[str, dict[str, Any]] = {}
     for r in remarks:
-        text = f"{labels[r.position].capitalize()} : {r.text}" if r.position in labels else r.text
-        out.setdefault(text, {"position": r.position, "short": r.short, "text": text})
+        one = {**note(r, labels), "by": r.by}
+        out.setdefault(one["text"], one)
     return list(out.values())
 
 
-def start_run(sessions: Callable[[], Any], week_id: int, instruction: str, one_meal: bool = False) -> int:
+def _keep(notes: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, Any]]:
+    """R-MENU-12: the remarks to store, each with the dish it is about. Those of the rules are computed again at each
+    reading (R-MENU-11)."""
+    return [{**n, "dish": names.get(str(n["position"]), "")} for n in notes if n["by"] != "check"]
+
+
+def start_run(sessions: Callable[[], Any], week_id: int, instruction: str, kind: int = RUN_WEEK) -> int:
     """Record the run in its own transaction, committed before the background job starts."""
     with sessions() as db, db.begin():
         running = db.scalar(select(EngineRun).where(EngineRun.week_id == week_id, EngineRun.status == "running"))
         if running is not None:
             raise HTTPException(409, "the engine is already running for this week")
-        run = EngineRun(week_id=week_id, instruction=instruction, requested=1 if one_meal else 0)
+        run = EngineRun(week_id=week_id, instruction=instruction, requested=kind)
         db.add(run)
         db.flush()
         run_id: int = run.id
@@ -463,11 +502,17 @@ def execute_run(
             if run.cancel_requested:
                 raise RunCancelled
             run.step, run.step_started_at = "prepare", datetime.now(UTC)
+        estimate_missing(sessions, llm)  # R-ESTIM-01
+        with sessions() as db, db.begin():
+            run = db.get(EngineRun, run_id)
+            if run.cancel_requested:
+                raise RunCancelled
             week = db.get(Week, run.week_id)
             cfg = get_config(db)
             inp = build_input(db, week, cfg, only, replace_id, run.instruction)
             run.max_turns = cfg.max_iterations
             stock = db.scalar(select(Discovery.id).where(Discovery.status == "ready").limit(1))
+            seen = dish_names(db, week)  # R-MENU-12: the dishes the AI reads around those it chooses
 
         def on_step(step: str, turn: int) -> None:
             """R-ENG-02: each step in its own short transaction, read by the week page while the run goes on."""
@@ -485,7 +530,7 @@ def execute_run(
         notes = remark_notes(inp, result.remarks)
         if only is None and cfg.new_per_week and stock is None:
             text, short = (x.get(cfg.language, x["fr"]) for x in (NO_STOCK, NO_STOCK_SHORT))
-            notes.append({"position": None, "short": short, "text": text})
+            notes.append({"position": None, "short": short, "text": text, "by": "finish"})
         lines = [n["text"] for n in notes]
         b = inp.brief
         trace = {  # R-MENU-07
@@ -505,7 +550,11 @@ def execute_run(
         with sessions() as db, db.begin():
             run = db.get(EngineRun, run_id)
             week = db.get(Week, run.week_id)
-            store_menu(db, week, result.menu, result.bonus, notes, replace_id, only is not None)
+            others = [] if only is None else [r for r in stored(week, seen) if r["position"] != only]
+            names = seen | store_menu(db, week, result.menu, result.bonus, replace_id, only is not None)
+            week.engine_remarks = [*others, *_keep(notes, names)]
+            if result.reviewed:
+                week.reviewed = names
             run.status = "done"
             run.iterations = result.iterations
             run.remarks, run.trace = lines, trace
@@ -517,13 +566,46 @@ def execute_run(
             run.status = "cancelled"
             run.finished_at = datetime.now(UTC)
     except Exception as exc:
-        detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
-        log.exception("engine_run_failed", extra={"run_id": run_id})
+        _failed(sessions, run_id, exc)
+
+
+def _failed(sessions: Callable[[], Any], run_id: int, exc: Exception) -> None:
+    detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+    log.exception("engine_run_failed", extra={"run_id": run_id})
+    with sessions() as db, db.begin():
+        run = db.get(EngineRun, run_id)
+        run.status = "failed"
+        run.error = str(detail)[:2000]
+        run.finished_at = datetime.now(UTC)
+
+
+def execute_review(sessions: Callable[[], Any], run_id: int, llm: LLM) -> None:
+    """R-MENU-12, background job: the two critics read the menu on the table; no dish changes. The family goes on
+    changing the week meanwhile: each remark keeps the dish it is about, and is shown only if it is still there."""
+    try:
         with sessions() as db, db.begin():
             run = db.get(EngineRun, run_id)
-            run.status = "failed"
-            run.error = str(detail)[:2000]
+            run.step, run.step_started_at = "critique", datetime.now(UTC)
+            week = db.get(Week, run.week_id)
+            cfg = get_config(db)
+            brief, chosen = brief_of(db, week, cfg)
+            names = dish_names(db, week)
+            payload = _context(db, week, cfg, brief.locked)
+            facts = {s.position: _facts(cfg, s) for s in week.slots}
+            table = [x for x in describe(brief, chosen, facts) if x["dish"] is not None]
+        found = critics(llm, cfg.prompts, payload, table)
+        labels = {m.position: m.label for m in brief.meals}
+        notes = [{**note(r, labels), "by": r.by} for r in found]
+        with sessions() as db, db.begin():
+            run = db.get(EngineRun, run_id)
+            week = db.get(Week, run.week_id)
+            others = [r for r in week.engine_remarks if isinstance(r, dict) and r.get("by") not in (None, *CRITICS)]
+            week.engine_remarks = [*others, *_keep(notes, names)]
+            week.reviewed = names
+            run.status, run.remarks = "done", [n["text"] for n in notes]
             run.finished_at = datetime.now(UTC)
+    except Exception as exc:
+        _failed(sessions, run_id, exc)
 
 
 def interrupt_stale_runs(db: Session) -> None:

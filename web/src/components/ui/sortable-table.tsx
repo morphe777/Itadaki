@@ -86,7 +86,7 @@ export function SortableTable<T>({
                   key={c.key}
                   aria-sort={active ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}
                   className={cn(
-                    'h-9 border-b border-border px-3 text-left text-2xs font-semibold tracking-[0.06em] text-muted uppercase',
+                    'h-9 border-b border-border px-3 text-left text-2xs font-semibold tracking-[0.06em] text-band-foreground uppercase',
                     c.className,
                   )}
                 >

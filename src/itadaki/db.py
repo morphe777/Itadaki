@@ -7,7 +7,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
@@ -25,6 +25,13 @@ def make_engine(db_path: Path) -> Engine:
         cur.close()
 
     return engine
+
+
+def one_moment(db: Session) -> None:
+    """Everything read after this comes from the same moment. The sqlite3 module opens a transaction only to write:
+    without it, two reads of one call may see the database before and after what the engine writes."""
+    if not db.connection().connection.driver_connection.in_transaction:  # type: ignore[union-attr]
+        db.execute(text("BEGIN"))
 
 
 def migrate(engine: Engine) -> None:

@@ -1,12 +1,12 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import {
   Check,
-  Dumbbell,
   GripVertical,
   Loader2,
   Lock,
   MoreHorizontal,
   NotebookPen,
+  Package,
   PartyPopper,
   Pencil,
   Plus,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { countryName, Flag } from '@/components/Flag';
+import { ProfileIcon } from '@/components/ProfileIcon';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -34,7 +35,8 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
 import { useLang, useT } from '@/i18n';
-import { PROFILES, type Proposal, type Slot, type Week } from '@/lib/api';
+import type { Proposal, Slot, Week } from '@/lib/api';
+import { useConfig } from '@/lib/hooks';
 import { cn, parseIsoDate } from '@/lib/utils';
 import { GuestsEditor } from './Guests';
 import type { SlotPatch } from './shared';
@@ -46,6 +48,8 @@ const ENGINE_SOURCES = new Set(['known', 'new', 'plate', 'base']);
 export interface GridProps {
   week: Week;
   byId: Map<number, Proposal>;
+  /** The meals (positions) to light up: those of the remark under the pointer. */
+  pointed: number[];
   running: boolean;
   /** The engine runs, for the week or for one meal: no other run. */
   busy: boolean;
@@ -73,7 +77,7 @@ export function WeekGrid(props: GridProps) {
       className="flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-border bg-surface"
       data-testid="week-grid"
     >
-      <div className="grid grid-cols-[72px_minmax(0,1fr)_minmax(0,1fr)] bg-band text-2xs font-semibold tracking-[0.08em] text-muted uppercase sm:grid-cols-[96px_minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-[64px_minmax(0,1fr)_minmax(0,1fr)] bg-band text-2xs font-semibold tracking-[0.08em] text-band-foreground uppercase">
         <div />
         <div className="px-3 py-2">{t('meal.lunch')}</div>
         <div className="px-3 py-2">{t('meal.dinner')}</div>
@@ -84,9 +88,9 @@ export function WeekGrid(props: GridProps) {
         return (
           <div
             key={d}
-            className="grid min-h-[68px] shrink-0 grow grid-cols-[72px_minmax(0,1fr)_minmax(0,1fr)] border-t border-border sm:grid-cols-[96px_minmax(0,1fr)_minmax(0,1fr)]"
+            className="grid min-h-[68px] shrink-0 grow grid-cols-[64px_minmax(0,1fr)_minmax(0,1fr)] border-t border-border"
           >
-            <div className={cn('flex flex-col justify-center px-3 py-2', weekend && 'text-primary')}>
+            <div className={cn('flex flex-col items-center justify-center py-2', weekend && 'text-primary')}>
               <span
                 className={cn('text-2xs font-semibold tracking-wider uppercase', weekend ? '' : 'text-muted')}
               >
@@ -120,6 +124,7 @@ function SlotCell({
   slot,
   week,
   byId,
+  pointed,
   running,
   onPatch,
   onSelect,
@@ -143,13 +148,20 @@ function SlotCell({
   const placed = slot.proposal_id ? byId.get(slot.proposal_id) : undefined;
   const pending = rowProposal(slot, week.proposals);
   const isFree = free(slot);
+  const profile = useConfig().data?.profiles.find((p) => p.id === slot.profile);
   // Like tags: on the line of the country and the guests, never on a line of their own.
-  const tags = slot.covered && ((!slot.fixed && slot.profile) || slot.event) && (
+  const tags = slot.covered && ((!slot.fixed && profile) || slot.leftovers > 0 || slot.event) && (
     <>
-      {!slot.fixed && slot.profile && (
+      {!slot.fixed && profile && (
         <span className="flex shrink-0 items-center gap-1">
-          <Dumbbell className="size-3.5 shrink-0" aria-hidden="true" />
-          {t(`profile.${slot.profile}`)}
+          <ProfileIcon icon={profile.icon} className="size-3.5 shrink-0" />
+          {profile.name}
+        </span>
+      )}
+      {slot.leftovers > 0 && (
+        <span className="flex shrink-0 items-center gap-1">
+          <Package className="size-3.5 shrink-0" aria-hidden="true" />
+          {t('wk.leftovers', { n: slot.leftovers })}
         </span>
       )}
       {slot.event && (
@@ -232,6 +244,7 @@ function SlotCell({
       data-testid={`slot-${slot.position}`}
       data-drop={`s-${slot.id}`}
       data-free={isFree || undefined}
+      data-pointed={pointed.includes(slot.position) || undefined}
       onContextMenu={(e) => {
         // Not from a window opened by the cell, nor from a long press, which drags the dish.
         const touch = (e.nativeEvent as PointerEvent).pointerType === 'touch';
@@ -241,6 +254,8 @@ function SlotCell({
       }}
       className={cn(
         'group relative flex min-w-0 flex-col justify-center gap-1 border-l border-border px-3 py-2 transition-[outline-color]',
+        pointed.includes(slot.position) &&
+          'z-10 rounded-xl bg-primary-soft outline-2 outline-offset-[-3px] outline-primary',
         isOver && 'z-10 rounded-xl outline-2 outline-offset-[-3px] outline-primary',
       )}
     >
@@ -273,7 +288,11 @@ function SlotCell({
             onFocusOutside={(e) => e.preventDefault()} // the menu that opened it gives the focus back: not a click
           >
             {editing === 'guests' && (
-              <GuestsEditor slot={slot} onChange={(guests) => onPatch(slot, { guests })} />
+              <GuestsEditor
+                slot={slot}
+                onChange={(guests) => onPatch(slot, { guests })}
+                onLeftovers={(leftovers) => onPatch(slot, { leftovers })}
+              />
             )}
             {editing === 'note' && (
               <NoteEditor
@@ -290,7 +309,7 @@ function SlotCell({
   );
 }
 
-/** Photo (or tinted square with the flag), name, flag + country · guests. */
+/** Photo (or a sand tile with cutlery), name, flag + country · guests. */
 function Dish({
   photo,
   country,
@@ -317,9 +336,9 @@ function Dish({
       ) : (
         <span
           aria-hidden="true"
-          className="inline-flex h-12 w-[64px] shrink-0 items-center justify-center rounded-lg bg-surface-sunken"
+          className="inline-flex h-12 w-[64px] shrink-0 items-center justify-center rounded-lg bg-surface-sunken text-placeholder"
         >
-          {country ? <Flag code={country} className="text-base" /> : null}
+          <UtensilsCrossed className="size-5" />
         </span>
       )}
       <span className="flex min-w-0 flex-col">
@@ -476,6 +495,8 @@ function SlotMenu({
   onEdit: (what: 'guests' | 'note') => void;
 }) {
   const t = useT();
+  const profiles = useConfig().data?.profiles ?? [];
+  const current = profiles.find((p) => p.id === slot.profile);
   const editing = useRef(false); // a small window opens: the focus goes to it, not back to the menu button
   const edit = (what: 'guests' | 'note') => {
     editing.current = true;
@@ -497,7 +518,7 @@ function SlotMenu({
         <>
           <DropdownMenuItem onSelect={() => edit('guests')}>
             <Users />
-            {t('wk.guests', { n: slot.guests })}
+            {t('wk.guests', { n: slot.leftovers ? `${slot.guests} + ${slot.leftovers}` : slot.guests })}
           </DropdownMenuItem>
           {!slot.fixed && (
             <DropdownMenuItem onSelect={() => edit('note')}>
@@ -508,14 +529,14 @@ function SlotMenu({
           {!slot.fixed && (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
-                <Dumbbell />
-                {t('wk.profile', { name: t(`profile.${slot.profile || 'none'}`) })}
+                {current ? <ProfileIcon icon={current.icon} /> : <UtensilsCrossed />}
+                {t('wk.profile', { name: current?.name ?? t('profile.none') })}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
-                {PROFILES.map((p) => (
-                  <DropdownMenuItem key={p} onSelect={() => onPatch({ profile: p })}>
-                    {p === slot.profile ? <Check /> : <span className="size-4" />}
-                    {t(`profile.${p || 'none'}`)}
+                {[{ id: '', name: t('profile.none') }, ...profiles].map((p) => (
+                  <DropdownMenuItem key={p.id} onSelect={() => onPatch({ profile: p.id })}>
+                    {p.id === (current?.id ?? '') ? <Check /> : <span className="size-4" />}
+                    {p.name}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuSubContent>

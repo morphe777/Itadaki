@@ -16,6 +16,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
   CalendarRange,
+  CalendarSync,
   ChevronLeft,
   ChevronRight,
   Info,
@@ -35,17 +36,16 @@ import { Field, Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
-import { type AppConfig, api, type Proposal, type Recipe, type Slot, type Week } from '@/lib/api';
+import { type AppConfig, api, fitsMeal, type Proposal, type Recipe, type Slot, type Week } from '@/lib/api';
 import { addDays, cn, parseIsoDate } from '@/lib/utils';
 import { ProposalsSection } from './week/Carousel';
 import { DragPreview, WeekGrid } from './week/Grid';
+import { WeekGuests } from './week/Guests';
 import { HowItWorks } from './week/HowItWorks';
 import { PlateDialog } from './week/Plate';
 import { Discoveries, EngineCard, EngineSays, FailedCard, ReadyCard, WorldTour } from './week/Side';
 import { dayMeal, mealLabel, shortDate, useWeekActions } from './week/shared';
 import { rowProposal } from './week/stats';
-
-const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 /** The meal under the pointer or the finger receives the dish (read in the page, never from rects measured
  * earlier, which go stale when the table moves); with the keyboard, the meal the dish covers most. */
@@ -76,7 +76,10 @@ export function useWeek(start: string | undefined) {
     queryKey: ['week', start],
     queryFn: () => api.post<Week>(`/weeks/by-date/${start}`),
     enabled: !!start,
-    refetchInterval: (q) => (q.state.data?.last_run?.status === 'running' ? 2000 : false),
+    refetchInterval: (q) =>
+      q.state.data?.last_run?.status === 'running' || q.state.data?.engine_review.status === 'running'
+        ? 2000
+        : false,
   });
 }
 
@@ -115,6 +118,8 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
   };
   const [help, setHelp] = useState(false);
   const [redo, setRedo] = useState<Slot | null>(null);
+  const [remarksOpen, setRemarksOpen] = useState(false);
+  const [pointed, setPointed] = useState<number[]>([]); // meals of the remark under the pointer
   const [failedSeen, setFailedSeen] = useState<number | null>(null);
 
   const byId = new Map(w.proposals.map((p) => [p.id, p]));
@@ -131,18 +136,21 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
     wasRunning.current = running;
   }, [running, w.last_run?.status, w.proposals, toast, t]);
 
+  // R-MENU-12: the end of the reading asked here, however fast it was.
+  const reviewing = w.engine_review.status === 'running';
+  const asked = a.review.data?.run_id;
+  const told = useRef<number | null>(null);
+  useEffect(() => {
+    const { id, status, error } = w.engine_review;
+    if (!asked || id !== asked || status === 'running' || told.current === id) return;
+    told.current = id;
+    if (status === 'failed') toast(errorText(lang, new Error(error)), { tone: 'error' });
+    else toast(t('wk.reviewed'));
+  }, [w.engine_review, asked, toast, t, lang]);
+
   /** R-IDEAS-01: « Autre plat » takes the next extra idea still proposed, never placed, that fits the meal. */
-  const hasOther = (slot: Slot) => {
-    const key = `${DAY_KEYS[(parseIsoDate(slot.day).getDay() + 6) % 7]}-${slot.meal}`;
-    const max = config.typical_week.find((x) => x.key === key)?.max_minutes ?? null;
-    return w.proposals.some(
-      (p) =>
-        p.bonus &&
-        p.status === 'proposed' &&
-        !placedIds.has(p.id) &&
-        (max === null || p.minutes === null || p.minutes <= max),
-    );
-  };
+  const hasOther = (slot: Slot) =>
+    w.proposals.some((p) => p.bonus && p.status === 'proposed' && !placedIds.has(p.id) && fitsMeal(p, slot));
 
   // « Sélectionner les n et faire la liste »: every row proposal is selected and placed, then the list is made.
   const selectAll = useMutation({
@@ -215,7 +223,24 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
   const last = w.slots[w.slots.length - 1];
   const failed = w.last_run?.status === 'failed' && failedSeen !== w.last_run.id ? w.last_run : null;
 
-  const side = (
+  const says = (open: boolean) => (
+    <EngineSays
+      week={w}
+      reviewing={reviewing || a.review.isPending}
+      onReview={running ? undefined : () => a.review.mutate()}
+      open={open}
+      onOpen={(o) => {
+        setPointed([]); // the line under the pointer goes away without a word
+        setRemarksOpen(o);
+      }}
+      onPoint={setPointed}
+    />
+  );
+  // Unfolded, the remarks take the place of the other cards; what the engine is doing, or its failure, comes first.
+  const remarksAlone = remarksOpen && !running && !failed;
+  const side = remarksAlone ? (
+    says(true)
+  ) : (
     <>
       {running && w.last_run ? (
         <EngineCard
@@ -239,7 +264,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
       )}
       <WorldTour week={w} />
       <Discoveries week={w} goal={config.new_per_week} />
-      <EngineSays week={w} />
+      {says(false)}
     </>
   );
 
@@ -292,6 +317,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
                 <CalendarRange />
               </Button>
             </Tip>
+            <WeekGuests week={w} onChange={(guests) => a.patchWeek.mutate({ guests })} />
             <Tip title={t('week.print')} label={t('tip.print')}>
               <Button size="icon" aria-label={t('week.print')} onClick={() => window.print()}>
                 <Printer />
@@ -307,9 +333,24 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
                 <Info />
               </Button>
             </Tip>
+            <Tip title={t('wk.arrange')} label={t('tip.arrange')}>
+              <span>
+                <Button
+                  size="icon"
+                  variant="primary"
+                  className="rounded-full"
+                  aria-label={t('wk.arrange')}
+                  data-testid="arrange"
+                  disabled={running || reviewing || a.arrange.isPending || !w.engine_review.possible}
+                  onClick={() => a.arrange.mutate(undefined)}
+                >
+                  <CalendarSync />
+                </Button>
+              </span>
+            </Tip>
             <Button
               variant="primary"
-              disabled={running || a.run.isPending}
+              disabled={running || reviewing || a.run.isPending}
               className={cn(running && 'bg-primary-soft text-primary disabled:opacity-100')}
               onClick={() => a.run.mutate(undefined)}
               data-testid="run-engine"
@@ -323,8 +364,9 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
           <WeekGrid
             week={w}
             byId={byId}
+            pointed={pointed}
             running={running && !w.last_run?.one_meal}
-            busy={running}
+            busy={running || reviewing}
             onPatch={(slot, data) => a.patchSlot.mutate({ id: slot.id, data })}
             onSelect={(p) => a.select.mutate(p)}
             onOther={(p) => a.other.mutate(p)}
@@ -353,7 +395,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
               />
             )}
           />
-          <aside className="grid gap-4 sm:grid-cols-2 lg:flex lg:flex-col lg:[&>section]:justify-between lg:[&>section:not(:last-child)]:grow">
+          <aside className="relative grid gap-4 sm:grid-cols-2 lg:flex lg:flex-col lg:[&>section]:justify-between lg:[&>section:not(:last-child)]:grow">
             {side}
           </aside>
         </div>

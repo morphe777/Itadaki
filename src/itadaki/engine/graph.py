@@ -48,6 +48,7 @@ class EngineResult:
     remarks: list[Remark]
     iterations: int
     turns: list[dict[str, Any]]  # R-MENU-07: menu and remarks of each turn
+    reviewed: bool = True  # R-MENU-12: the critics read this very menu
 
 
 class State(TypedDict, total=False):
@@ -73,11 +74,36 @@ def describe(b: Brief, menu: Menu, meals: dict[int, dict[str, Any]]) -> list[dic
                 "kind": s.kind,
                 "ingredients": s.dish.ingredients,
                 "minutes": s.minutes,
+                "effort": s.effort,
                 "starch": s.starch,
                 "protein": s.protein,
             }
         out.append({**meals[m.position], "dish": dish})
     return out
+
+
+def critics(llm: LLM, prompts: dict[str, str], payload: dict[str, Any], menu: list[dict[str, Any]]) -> list[Remark]:
+    """The nutritionist and the red team read a menu (describe), at the same time (R-ENG-01)."""
+    positions = {m["slot"] for m in menu}
+
+    def one(key: str) -> list[Remark]:
+        out = llm.structured(
+            task=key, system=prompt(prompts, key), payload={**payload, "menu": menu}, schema=MenuCritiqueOut
+        )
+        found = [] if out.ok else out.remarks
+        return [
+            Remark(
+                r.slot if r.slot in positions else None,
+                r.text.replace("**", ""),
+                by=key,
+                short=r.short.strip(),
+                detail=r.text,
+            )
+            for r in found
+        ]
+
+    with ThreadPoolExecutor(max_workers=len(CRITICS)) as pool:
+        return [r for remarks in pool.map(one, CRITICS) for r in remarks]
 
 
 def build_graph(inp: EngineInput, llm: LLM) -> Any:
@@ -129,22 +155,7 @@ def build_graph(inp: EngineInput, llm: LLM) -> Any:
 
     def critique(state: State) -> State:
         step("critique", state["iteration"])
-        menu = describe(b, state["menu"], inp.meals)
-
-        def one(key: str) -> list[Remark]:
-            out = llm.structured(
-                task=key,
-                system=prompt(inp.prompts, key),
-                payload={**inp.payload, "menu": menu},
-                schema=MenuCritiqueOut,
-            )
-            found = [] if out.ok else out.remarks
-            return [
-                Remark(r.slot if r.slot in positions else None, r.text, by=key, short=r.short.strip()) for r in found
-            ]
-
-        with ThreadPoolExecutor(max_workers=len(CRITICS)) as pool:  # R-ENG-01: at the same time
-            found = [r for remarks in pool.map(one, CRITICS) for r in remarks]
+        found = critics(llm, inp.prompts, inp.payload, describe(b, state["menu"], inp.meals))
         return {"remarks": [*state["remarks"], *found]}
 
     def decide(state: State) -> State:
@@ -191,4 +202,6 @@ def run_engine(inp: EngineInput, llm: LLM) -> EngineResult:
     left = [r for r in final["best_remarks"] if not r.blocking and r.position not in changed]
     used = {c.ref for c in menu.values() if c.ref}
     bonus = [ref for ref in dict.fromkeys(final.get("bonus", [])) if ref in inp.brief.options and ref not in used]
-    return EngineResult(menu, bonus[: inp.bonus_count], [*notes, *left], final["iteration"], final["turns"])
+    # The critics never read a menu that breaks a blocking rule; the one kept is then changed by code.
+    reviewed = not any(r.blocking for r in final["best_remarks"])
+    return EngineResult(menu, bonus[: inp.bonus_count], [*notes, *left], final["iteration"], final["turns"], reviewed)

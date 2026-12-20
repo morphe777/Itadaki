@@ -128,6 +128,12 @@ def create_app(
         threading.Thread(target=job, name=f"engine-run-{run_id}", daemon=True).start()
 
     api.state.run_engine = run_engine_job
+
+    def run_review_job(run_id: int, llm: LLM) -> None:
+        job = partial(engine.execute_review, db.sessions, run_id, llm)
+        threading.Thread(target=job, name=f"engine-review-{run_id}", daemon=True).start()
+
+    api.state.run_review = run_review_job
     if web_factory is None:
         web_factory = (lambda cfg, secrets, llm: FakeWeb()) if settings.fake_llm else discovery.make_web
     api.state.web_factory = web_factory

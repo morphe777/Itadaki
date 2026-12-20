@@ -1,18 +1,23 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
-/** **bold** parts of a line. */
-function inline(text: string): ReactNode[] {
-  return text.split('**').map((part, i) =>
-    i % 2 ? (
-      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of a fixed text never move
-      <strong key={i} className="font-semibold text-foreground">
-        {part}
+/** The marks of a line: **bold**, ==highlighted in yellow== (the day of a remark). */
+export function inline(text: string): ReactNode[] {
+  return text.split(/(\*\*.+?\*\*|==.+?==)/).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const yellow = part.startsWith('==');
+    return (
+      <strong
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of a fixed text never move
+        key={i}
+        className={
+          yellow ? 'highlight font-medium whitespace-nowrap text-foreground' : 'font-semibold text-foreground'
+        }
+      >
+        {part.slice(2, -2)}
       </strong>
-    ) : (
-      part
-    ),
-  );
+    );
+  });
 }
 
 const DEFAULT = /^(Défaut|Default) ?: (.+)$/;
@@ -67,6 +72,6 @@ export function RichText({ text, className }: { text: string; className?: string
 /** The same text without its marks, for screen readers. */
 export const plainText = (text: string) =>
   text
-    .replaceAll('**', '')
+    .replace(/\*\*|==/g, '')
     .replace(/\n(- )?/g, ' ')
     .replace(/^- /, '');
