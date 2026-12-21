@@ -710,3 +710,10 @@ def test_R_ING_01_migration_splits_existing_ingredient_names(tmp_path):
     db = sqlite3.connect(tmp_path / "m.db")
     rows = db.execute("SELECT name, detail FROM recipe_ingredients ORDER BY position").fetchall()
     assert rows == [("Carotte", "en fines lamelles"), ("Riz", "")]
+
+
+def test_an_idea_is_renamed(client):
+    i = client.post("/api/ideas", json={"name": "Tajine"}).json()
+    r = client.put(f"/api/ideas/{i['id']}", json={"name": "Tajine de légumes", "note": "hiver"})
+    assert r.json() == {"id": i["id"], "name": "Tajine de légumes", "note": "hiver", "recipe_id": None}
+    assert client.put("/api/ideas/999", json={"name": "x"}).status_code == 404

@@ -677,6 +677,16 @@ def create_idea(body: IdeaIn, db: Session = DB) -> dict[str, Any]:
     return _idea_dict(i)
 
 
+@router.put("/ideas/{idea_id}")
+def put_idea(idea_id: int, body: IdeaIn, db: Session = DB) -> dict[str, Any]:
+    i = db.get(Idea, idea_id)
+    if i is None:
+        raise services.not_found("idea")
+    i.name, i.note = body.name, body.note
+    db.flush()
+    return _idea_dict(i)
+
+
 @router.delete("/ideas/{idea_id}")
 def delete_idea(idea_id: int, db: Session = DB) -> dict[str, bool]:
     i = db.get(Idea, idea_id)

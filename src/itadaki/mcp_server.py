@@ -1,26 +1,46 @@
-"""Read-only MCP server. Each tool calls the HTTP API with the caller's own bearer token (API first)."""
+"""MCP server. Each tool calls the HTTP API with the caller's own bearer token (API first): the API checks the
+token's rights, so writing needs a « write » token. No tool deletes anything."""
 
 from __future__ import annotations
 
 import contextvars
 import json
+from collections.abc import Callable
 from typing import Any
 
 import httpx
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ToolAnnotations
+from pydantic import BaseModel, Field, create_model
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from itadaki import __version__
+from itadaki.api.routes import ComponentIn, IdeaIn, RecipeIn
 
 _token: contextvars.ContextVar[str] = contextvars.ContextVar("itadaki_mcp_token", default="")
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+ADD = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
+# An update replaces the whole item: what is left out is lost, hence destructive.
+REPLACE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False)
+
+
+def _full(model: type[BaseModel]) -> type[BaseModel]:
+    """The same fields as the API body, all required: an update must send the whole item, read just before."""
+    fields: Any = {n: (f.annotation, Field(..., description=f.description)) for n, f in model.model_fields.items()}
+    return create_model(f"{model.__name__}Full", **fields)
+
+
+RecipeFull = _full(RecipeIn)
+ComponentFull = _full(ComponentIn)
 
 INSTRUCTIONS = (
-    "Itadaki manages a family's weekly menus and shopping lists. Read-only tools: search recipes, read a "
-    "recipe, read the menu of a week, read the shopping list of a week. Weeks are identified by any date "
-    "inside them (YYYY-MM-DD). Quantities of a recipe are for its base_servings."
+    "Itadaki manages a family's weekly menus and shopping lists. Read: recipes, plate components, dish ideas, "
+    "the menu and the shopping list of a week. Write (needs a « write » token): add or update recipes, plate "
+    "components and dish ideas; nothing can be deleted. An update replaces the whole item: read it first, then "
+    "send every field back, changed or not. Weeks are identified by any date inside them (YYYY-MM-DD). "
+    "Quantities of a recipe are for its base_servings, those of a component are per person."
 )
 
 
@@ -52,12 +72,15 @@ class McpGate:
 def build_mcp(api_app: ASGIApp) -> MCPServer:
     mcp = MCPServer(name="itadaki", title="Itadaki", version=__version__, instructions=INSTRUCTIONS)
 
-    async def call(path: str, params: dict[str, str] | None = None) -> Any:
+    async def call(path: str, params: dict[str, str] | None = None, method: str = "GET", body: Any = None) -> Any:
         transport = httpx.ASGITransport(app=api_app)
         async with httpx.AsyncClient(transport=transport, base_url="http://itadaki.local") as client:
-            r = await client.get(path, params=params, headers={"authorization": f"Bearer {_token.get()}"})
+            r = await client.request(
+                method, path, params=params, json=body, headers={"authorization": f"Bearer {_token.get()}"}
+            )
         if r.status_code >= 400:
-            raise ValueError(f"API error {r.status_code}: {r.text[:300]}")
+            # ToolError: the reason of the API reaches the AI (a refused right, a wrong field…).
+            raise ToolError(f"API error {r.status_code}: {r.text[:300]}")
         return r.json()
 
     async def week(date: str) -> dict[str, Any] | None:
@@ -104,8 +127,50 @@ def build_mcp(api_app: ASGIApp) -> MCPServer:
         lst = await call(f"/api/weeks/{data['id']}/shopping")
         return json.dumps(lst, ensure_ascii=False, default=str)
 
-    for fn in (search_recipes, get_recipe, get_week_menu, get_shopping_list):
-        mcp.add_tool(fn, name=fn.__name__, description=fn.__doc__, annotations=READ_ONLY)
+    def dumps(data: Any) -> str:
+        return json.dumps(data, ensure_ascii=False, default=str)
+
+    async def add_recipe(recipe: RecipeIn) -> str:
+        """Add a recipe (status to_test by default). Equipment must be among the appliances of the house."""
+        return dumps(await call("/api/recipes", method="POST", body=recipe.model_dump()))
+
+    async def update_recipe(recipe_id: int, recipe: RecipeFull) -> str:  # type: ignore[valid-type]
+        """Replace a whole recipe: read it with get_recipe first, then send every field back, changed or not."""
+        return dumps(await call(f"/api/recipes/{recipe_id}", method="PUT", body=recipe.model_dump()))  # type: ignore[attr-defined]
+
+    async def list_components() -> str:
+        """Plate components (protein, starch, vegetable, sauce) with their ingredients per person."""
+        return dumps(await call("/api/components"))
+
+    async def add_component(component: ComponentIn) -> str:
+        """Add a plate component. Quantities are per person; equipment must be among the appliances of the house."""
+        return dumps(await call("/api/components", method="POST", body=component.model_dump()))
+
+    async def update_component(component_id: int, component: ComponentFull) -> str:  # type: ignore[valid-type]
+        """Replace a whole component: read it with list_components first, then send every field back."""
+        body = component.model_dump()  # type: ignore[attr-defined]
+        return dumps(await call(f"/api/components/{component_id}", method="PUT", body=body))
+
+    async def list_ideas() -> str:
+        """Dish ideas: a name and a note; recipe_id is set once the idea became a recipe."""
+        return dumps(await call("/api/ideas"))
+
+    async def add_idea(name: str, note: str = "") -> str:
+        """Add a dish idea: a name only (« Tajine de légumes »), with an optional note."""
+        return dumps(await call("/api/ideas", method="POST", body=IdeaIn(name=name, note=note).model_dump()))
+
+    async def update_idea(idea_id: int, name: str, note: str) -> str:
+        """Replace the name and the note of a dish idea."""
+        return dumps(await call(f"/api/ideas/{idea_id}", method="PUT", body=IdeaIn(name=name, note=note).model_dump()))
+
+    tools: list[tuple[Callable[..., Any], ToolAnnotations]] = [
+        *((fn, READ_ONLY) for fn in (search_recipes, get_recipe, get_week_menu, get_shopping_list)),
+        *((fn, READ_ONLY) for fn in (list_components, list_ideas)),
+        *((fn, ADD) for fn in (add_recipe, add_component, add_idea)),
+        *((fn, REPLACE) for fn in (update_recipe, update_component, update_idea)),
+    ]
+    for fn, hints in tools:
+        mcp.add_tool(fn, name=fn.__name__, description=fn.__doc__, annotations=hints)
     return mcp
 
 

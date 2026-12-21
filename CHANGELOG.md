@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-21
+### Added
+- MCP server: an AI can add and update recipes, plate components and dish ideas (with a « write » token), and read the components and the ideas. No tool deletes anything; an update replaces the whole item, so the tool asks for every field.
+- API: `PUT /api/ideas/{id}` renames an idea or changes its note.
+
+### Fixed
+- MCP server: an error of the API (a refused right, a wrong field) reaches the AI with its reason, instead of a bare « error ».
+
 ## [0.8.3] - 2026-12-21
 ### Changed
 - Printed menu (A5): pure black on white, without the header and footer of the browser. Every day shows its date, its noon and its evening, empty when there is no meal; five lines for notes at the bottom.
