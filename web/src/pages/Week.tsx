@@ -44,7 +44,7 @@ import { WeekGuests } from './week/Guests';
 import { HowItWorks } from './week/HowItWorks';
 import { PlateDialog } from './week/Plate';
 import { Discoveries, EngineCard, EngineSays, FailedCard, ReadyCard, WorldTour } from './week/Side';
-import { dayMeal, mealLabel, shortDate, useWeekActions } from './week/shared';
+import { dateLocale, dayMeal, mealLabel, shortDate, useWeekActions } from './week/shared';
 import { rowProposal } from './week/stats';
 
 /** The meal under the pointer or the finger receives the dish (read in the page, never from rects measured
@@ -395,9 +395,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
               />
             )}
           />
-          <aside className="relative grid gap-4 sm:grid-cols-2 lg:flex lg:flex-col lg:[&>section]:justify-between lg:[&>section:not(:last-child)]:grow">
-            {side}
-          </aside>
+          <aside className="relative grid gap-4 sm:grid-cols-2 lg:flex lg:flex-col">{side}</aside>
         </div>
         <ProposalsSection
           week={w}
@@ -634,60 +632,85 @@ function AddRecipe({ existing, onChoose }: { existing: Set<number | null>; onCho
   );
 }
 
-/** A5 portrait menu for the kitchen wall, filling the page: one block per day (its name marked like the page
- * titles), then one full line per covered meal; a thin grey rule between days. Colors are fixed: the night theme
- * never reaches the paper. */
+/** A5 portrait menu for the kitchen wall, in pure black to save ink. One block per day, always with its noon and its
+ * evening, empty when there is no meal, so that the gaps show; lines for notes at the bottom. The last noon of the
+ * week, on the day it starts again, gets its block only when a meal is planned on it. */
 function PrintMenu({ week, byId }: { week: Week; byId: Map<number, Proposal> }) {
   const t = useT();
   const lang = useLang();
-  const locale = lang === 'en' ? 'en-GB' : 'fr-FR';
-  const days = [...new Set(week.slots.map((s) => s.day))];
+  const meals = week.slots.filter((s) => s.covered);
+  const whole = [...Array(7).keys()].map((n) => addDays(week.start_date, n));
+  const days = [...new Set([...whole, ...meals.map((s) => s.day)])].sort();
   const dish = (s: Slot) => {
     if (s.fixed) return s.fixed;
-    if (s.proposal_id) return byId.get(s.proposal_id)?.label ?? '';
+    const p = s.proposal_id ? byId.get(s.proposal_id) : undefined;
+    if (p) return p.kind === 'plate' ? p.label.replaceAll(' + ', ' · ') : p.label;
     return s.off_track;
   };
-  const short = (iso: string) =>
-    parseIsoDate(iso).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
-  const weekday = (iso: string) => parseIsoDate(iso).toLocaleDateString(locale, { weekday: 'long' });
-  const meals = days
-    .map((d) => ({ day: d, slots: week.slots.filter((s) => s.day === d && s.covered) }))
-    .filter((d) => d.slots.length > 0);
+  // Many dishes on two lines: smaller, so that the week stays on one page.
+  const compact = meals.filter((s) => dish(s).length + s.event.length > 40).length > 4;
+  const label = 'text-[9pt] font-bold tracking-[0.06em] uppercase';
   return (
-    <div className="print-area hidden h-[196mm] flex-col text-black print:flex">
-      <header className="mb-[4mm] flex items-baseline justify-between">
-        <h1 className="text-[20pt] font-semibold tracking-tight">
-          <span className="page-title">{t('print.title')}</span>
-        </h1>
-        {days.length > 0 && (
-          <p className="text-[9pt] text-[#7a6a50]">
-            {t('print.range', { from: short(days[0]), to: short(days[days.length - 1]) })}
-          </p>
-        )}
+    <div className="print-area hidden h-[209mm] flex-col px-[11.5mm] pt-[8mm] pb-[8mm] text-[#000] print:flex">
+      <header className="flex flex-col gap-[1mm] border-b-2 border-[#000] pb-[3mm]">
+        <h1 className="text-[21pt] leading-[1.15] font-bold tracking-[-0.01em]">{t('print.title')}</h1>
+        <p className="text-[10pt] text-[#555] italic">
+          {t('print.range', printRange(days[0], days[days.length - 1], lang))}
+        </p>
       </header>
-      <ol className="flex flex-1 flex-col">
-        {meals.map(({ day, slots }) => (
+      <ol className="mt-[1mm] flex shrink-0 flex-col">
+        {days.map((day) => (
           <li
             key={day}
-            className="flex flex-1 flex-col justify-center gap-[1.5mm] border-t border-[#d9d9d9] py-[1.5mm] first:border-t-0"
+            data-testid="print-day"
+            className={cn(
+              'grid grid-cols-[25mm_minmax(0,1fr)] border-b border-[#000] last:border-b-0',
+              compact ? 'py-[1.2mm]' : 'py-[2.2mm]',
+            )}
           >
-            <h2 className="text-[14pt] font-semibold capitalize">
-              <span className="page-title">{weekday(day)}</span>
-            </h2>
-            {slots.map((s) => (
-              <p key={s.id} className="flex gap-[4mm] text-[13pt] leading-snug">
-                <span className="w-[13mm] shrink-0 pt-[1mm] text-[8.5pt] font-semibold tracking-[0.08em] text-[#7a6a50] uppercase">
-                  {t(`meal.${s.meal}`)}
-                </span>
-                <span>
-                  {dish(s)}
-                  {s.event && <span className="text-[10pt] text-[#7a6a50] italic"> · {s.event}</span>}
-                </span>
-              </p>
-            ))}
+            <div className="flex flex-col leading-[1.3]">
+              <h2 className="text-[11.5pt] font-bold capitalize">
+                {parseIsoDate(day).toLocaleDateString(dateLocale(lang), { weekday: 'long' })}
+              </h2>
+              <span className="text-[9pt]">{shortDate(day, lang)}</span>
+            </div>
+            <div className={cn('flex flex-col', compact ? 'gap-[0.5mm]' : 'gap-[1mm]')}>
+              {(['lunch', 'dinner'] as const).map((meal) => {
+                const s = meals.find((x) => x.day === day && x.meal === meal);
+                return (
+                  <p key={meal} className="grid grid-cols-[12mm_minmax(0,1fr)] items-baseline">
+                    <span className={label}>{t(`meal.${meal}`)}</span>
+                    <span className={compact ? 'text-[9pt] leading-[1.25]' : 'text-[10.5pt] leading-[1.35]'}>
+                      {(s && dish(s)) || '\u00a0'}
+                      {s?.event && <i> · {s.event}</i>}
+                    </span>
+                  </p>
+                );
+              })}
+            </div>
           </li>
         ))}
       </ol>
+      {/* Long dishes take their room from the lines of the notes, never from a second page. */}
+      <section className="mt-auto flex min-h-0 flex-col pt-[5mm]" data-testid="print-notes">
+        <h2 className={label}>{t('print.notes')}</h2>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <div key={n} className="min-h-[3mm] shrink basis-[7mm] border-b border-dashed border-[#000]" />
+        ))}
+      </section>
     </div>
   );
+}
+
+/** « mardi 22 » and « lundi 28 décembre 2026 »: the month and the year are said once when they are the same. */
+function printRange(first: string, last: string, lang: string): { from: string; to: string } {
+  const say = (iso: string, parts: Intl.DateTimeFormatOptions) =>
+    parseIsoDate(iso).toLocaleDateString(dateLocale(lang), { weekday: 'long', day: 'numeric', ...parts });
+  return {
+    from: say(first, {
+      month: first.slice(0, 7) === last.slice(0, 7) ? undefined : 'long',
+      year: first.slice(0, 4) === last.slice(0, 4) ? undefined : 'numeric',
+    }),
+    to: say(last, { month: 'long', year: 'numeric' }),
+  };
 }

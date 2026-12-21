@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-21
+### Changed
+- Printed menu (A5): pure black on white, without the header and footer of the browser. Every day shows its date, its noon and its evening, empty when there is no meal; five lines for notes at the bottom.
+- Week: each card on the right is as high as its content, whatever the height of the table.
+- Typical week: the help of « Fixed meal » tells where to choose its seasons.
+
+### Fixed
+- The printed menu gave the day after the end of the week as its last day.
+
 ## [0.8.2] - 2026-12-20
 ### Added
 - « The engine notes », unfolded: the meals of the remark under the pointer light up in the table.

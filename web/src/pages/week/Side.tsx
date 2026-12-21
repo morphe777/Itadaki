@@ -289,7 +289,7 @@ const byType = (remarks: EngineRemark[], unnamed: string): RemarkType[] => {
   return [...types].map(([name, list]) => ({ name, remarks: list }));
 };
 
-/** « Le moteur signale » (R-MENU-09, 11, 12): the remarks on the menu as it stands. Folded: three lines high, one per
+/** « Le moteur signale » (R-MENU-09, 11, 12): the remarks on the menu as it stands. Folded: three lines at most, one per
  * type with its meals. Unfolded: the whole height of the column, in place of the other cards. ↻ asks the AI to read the
  * menu again: filled when the menu changed since it last did. onReview: absent while a menu is being made. */
 export function EngineSays({
@@ -363,7 +363,7 @@ export function EngineSays({
           </span>
         </Tip>
       </div>
-      <div className={open ? '-mr-2 min-h-0 flex-1 overflow-y-auto pt-1 pr-2' : 'h-[72px]'}>
+      <div className={open ? '-mr-2 min-h-0 flex-1 overflow-y-auto pt-1 pr-2' : undefined}>
         {remarks.length === 0 ? (
           <p className="text-[13px] text-muted">{t('wk.engineSaysNothing')}</p>
         ) : open ? (

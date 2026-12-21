@@ -11,7 +11,7 @@ async function changeWeek(page: Page, change: (week: Record<string, unknown>) =>
   });
 }
 
-test('R-MENU-09: one short line per remark, the details on hover and in place; cards as high as the table', async ({
+test('R-MENU-09: one short line per remark, the details on hover and in place; each card as high as its content', async ({
   page,
 }) => {
   const remarks = [...Array(30).keys()].map((i) => ({
@@ -31,18 +31,21 @@ test('R-MENU-09: one short line per remark, the details on hover and in place; c
     await page.setViewportSize({ width, height: 1000 });
     const table = await page.getByTestId('week-grid').boundingBox();
     const first = await page.getByTestId('ready-card').boundingBox();
-    const last = await card.boundingBox();
-    if (!table || !first || !last) throw new Error('not visible');
+    if (!table || !first) throw new Error('not visible');
     expect(Math.abs(first.y - table.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(last.y + last.height - table.y - table.height)).toBeLessThanOrEqual(1);
-    // The same room between the cards, which share out the height left.
-    const boxes = await page
-      .locator('aside > section')
-      .evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map((r) => [r.top, r.bottom]));
-    const gaps = boxes.slice(1).map(([top], i) => top - boxes[i][1]);
-    expect(Math.min(...gaps)).toBeGreaterThan(10);
-    expect(Math.max(...gaps)).toBeLessThan(20); // neither stuck together nor scattered
-    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(1);
+    // The same room between the cards, and none left over inside them, whatever the height of the table.
+    const boxes = await page.locator('aside > section').evaluateAll((all) =>
+      all.map((e) => {
+        const r = e.getBoundingClientRect();
+        const content = (e.lastElementChild as Element).getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, spare: r.bottom - content.bottom };
+      }),
+    );
+    expect(boxes).toHaveLength(4);
+    for (const [i, x] of boxes.entries()) {
+      expect(x.spare).toBeLessThan(20); // its padding
+      if (i > 0) expect(Math.abs(x.top - boxes[i - 1].bottom - 14)).toBeLessThan(1);
+    }
   }
   await expect(lines).toHaveCount(3);
   await expect(card.getByTestId('all-remarks')).toHaveText('+ 27 autres');
@@ -506,11 +509,6 @@ test('Espresso: the week, day and night', async ({ page }) => {
     if (process.env.SHOTS)
       await page.screenshot({ path: `${process.env.SHOTS}/${theme}.png`, fullPage: true });
   }
-  // The printed menu keeps its own colours, the night theme on.
-  await page.emulateMedia({ media: 'print' });
-  const marker = () =>
-    getComputedStyle(document.documentElement).getPropertyValue('--color-highlight').trim();
-  expect(await page.evaluate(marker)).toBe('#fff1c7');
 });
 
 test('the menu bar: three icons as large as those of the menu, with their tooltips', async ({ page }) => {
@@ -558,4 +556,74 @@ test('R-WEEK-09: the guests of every meal of the week changed in one go, then ba
   await box.getByRole('button', { name: "Revenir à l'automatique" }).click();
   await expect(box.getByTestId('guests')).toHaveText(String(before));
   await expect(box.getByRole('button', { name: "Revenir à l'automatique" })).toHaveCount(0);
+});
+
+test('D-37: the A5 menu in black, noon and evening of every day, lines for notes, on one page', async ({
+  page,
+}) => {
+  const long =
+    'Filet de cabillaud rôti au citron, écrasé de pommes de terre et fenouil braisé aux olives noires';
+  let lastNoon = false;
+  let short = true;
+  await changeWeek(page, (w) => {
+    const rest = { recipe_id: null, country: '', minutes: 30, draft: null, source: 'known', bonus: false };
+    const more = { reason: '', photo_url: '', component_ids: [], recipe_status: '', status: 'kept' };
+    w.proposals = [...Array(14).keys()].map((i) => ({
+      ...{ ...rest, ...more, id: 9000 + i, planned_position: i },
+      ...(i === 4
+        ? { kind: 'plate', label: 'Steak haché + Pâtes + Brocolis' }
+        : { kind: 'recipe', label: short ? 'Ravioli' : long }),
+    }));
+    (w.slots as Record<string, unknown>[]).forEach((s, i) => {
+      const covered = i !== 3 && (i !== 13 || lastNoon); // Thursday noon is free
+      Object.assign(s, {
+        covered,
+        fixed: '',
+        off_track: '',
+        event: '',
+        proposal_id: covered ? 9000 + i : null,
+      });
+    });
+  });
+  await login(page);
+  await page.evaluate(() => localStorage.setItem('theme', 'dark'));
+  for ([short, lastNoon] of [
+    [true, false],
+    [false, false],
+    [false, true],
+  ]) {
+    await page.emulateMedia({ media: 'screen' });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.reload();
+    await page.getByTestId('week-grid').waitFor();
+    await page.setViewportSize({ width: 559, height: 794 }); // A5
+    await page.emulateMedia({ media: 'print' });
+    const menu = page.locator('.print-area');
+    const days = menu.getByTestId('print-day');
+    // Monday 28 ends the week, unless a meal is planned on the noon of Tuesday 29.
+    await expect(days).toHaveCount(lastNoon ? 8 : 7);
+    await expect(menu.getByText(/^Du mardi 22 au/)).toHaveText(
+      `Du mardi 22 au ${lastNoon ? 'mardi 29' : 'lundi 28'} décembre 2026`,
+    );
+    await expect(days.nth(0)).toHaveText(`mardi22 déc.Midi\u00a0Soir${short ? 'Ravioli' : long}`); // before the first meal: an empty noon
+    await expect(days.nth(2)).toHaveText('jeudi24 déc.Midi\u00a0SoirSteak haché · Pâtes · Brocolis');
+    const colours = await menu.evaluate((root) => {
+      const all = [...root.querySelectorAll('*')].map((e) => getComputedStyle(e));
+      return {
+        text: [...new Set(all.map((c) => c.color))].sort(),
+        back: [...new Set(all.map((c) => c.backgroundColor + c.backgroundImage))],
+      };
+    });
+    expect(colours.text).toEqual(['rgb(0, 0, 0)', 'rgb(85, 85, 85)']);
+    expect(colours.back).toEqual(['rgba(0, 0, 0, 0)none']);
+    const notes = menu.getByTestId('print-notes').locator('div');
+    await expect(notes).toHaveCount(5);
+    const pdf = await page.pdf({ preferCSSPageSize: true });
+    if (process.env.SHOTS) {
+      const { writeFileSync } = await import('node:fs');
+      writeFileSync(`${process.env.SHOTS}/menu-${short ? 'short' : lastNoon ? 8 : 7}.pdf`, pdf);
+      await page.screenshot({ path: `${process.env.SHOTS}/menu-${short ? 'short' : lastNoon ? 8 : 7}.png` });
+    }
+    expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+  }
 });

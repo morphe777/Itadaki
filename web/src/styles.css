@@ -254,14 +254,16 @@ input[type="number"]::-webkit-outer-spin-button {
   }
 }
 
-/* A5 print of the menu: only the element marked .print-area. */
+/* A5 print of the menu: only the element marked .print-area, in black on white. No margin on the page itself: the
+   browser then has no room for its own header and footer (date, address, page number). */
 @media print {
-  :root {
-    --color-highlight: #fff1c7; /* the printed menu keeps its own colours */
-  }
   @page {
     size: A5 portrait;
-    margin: 7mm;
+    margin: 0;
+  }
+  html,
+  body {
+    background: #fff;
   }
   body * {
     visibility: hidden;
@@ -273,8 +275,6 @@ input[type="number"]::-webkit-outer-spin-button {
   .print-area {
     position: absolute;
     inset: 0;
-    print-color-adjust: exact; /* the yellow day bands */
-    -webkit-print-color-adjust: exact;
   }
 }
 

@@ -7,23 +7,23 @@ import { parseIsoDate } from '@/lib/utils';
 
 export type SlotPatch = Partial<Omit<Slot, 'guests'>> & { guests?: number | null };
 
-const locale = (lang: string) => (lang === 'en' ? 'en-GB' : 'fr-FR');
+export const dateLocale = (lang: string) => (lang === 'en' ? 'en-GB' : 'fr-FR');
 
 /** « Jeu. 31 soir »: the meal a dish is planned for. */
 export function mealLabel(slot: Pick<Slot, 'day' | 'meal'>, lang: string, t: (k: string) => string): string {
   const d = parseIsoDate(slot.day);
-  const day = d.toLocaleDateString(locale(lang), { weekday: 'short' });
+  const day = d.toLocaleDateString(dateLocale(lang), { weekday: 'short' });
   return `${day.charAt(0).toUpperCase()}${day.slice(1)} ${d.getDate()} ${t(`meal.${slot.meal}`).toLowerCase()}`;
 }
 
 /** « Mardi soir »: a day and a meal, for the line above the title. */
 export function dayMeal(slot: Pick<Slot, 'day' | 'meal'>, lang: string, t: (k: string) => string): string {
-  const day = parseIsoDate(slot.day).toLocaleDateString(locale(lang), { weekday: 'long' });
+  const day = parseIsoDate(slot.day).toLocaleDateString(dateLocale(lang), { weekday: 'long' });
   return `${day.charAt(0).toUpperCase()}${day.slice(1)} ${t(`meal.${slot.meal}`).toLowerCase()}`;
 }
 
 export function shortDate(iso: string, lang: string): string {
-  return parseIsoDate(iso).toLocaleDateString(locale(lang), { day: 'numeric', month: 'short' });
+  return parseIsoDate(iso).toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short' });
 }
 
 /** Seconds since an ISO date (UTC from the API), refreshed every second. */
