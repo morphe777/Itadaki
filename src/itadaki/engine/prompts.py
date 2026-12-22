@@ -39,7 +39,9 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "- previous : le menu proposé juste avant ; propose autre chose quand c'est possible.\n"
         "Tour de correction : refused est le plat refusé et remarks dit pourquoi. Change ces repas en tenant compte "
         "de chaque remarque.\n"
-        "instruction, si elle n'est pas vide, passe avant tous les souhaits.\n"
+        "instruction, si elle n'est pas vide, passe avant tous les souhaits. replaces, s'il n'est pas vide, est le "
+        "plat que la famille ne veut pas pour ce repas : instruction dit ce qu'elle veut à la place (« plus léger » = "
+        "plus léger que replaces).\n"
         "reason : une phrase courte, en français, qui dit pourquoi ce plat sur ce repas."
     ),
     "nutritionist": (
@@ -59,10 +61,12 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "repas à changer, text = quoi changer et pourquoi. Au plus 3 remarques. Ne critique pas pour le plaisir."
     ),
     "recipe_estimate": (
-        "Estime le temps et l'effort de chaque recette de recipes, pour un cuisinier de la maison : prep_minutes "
+        "Estime le temps et l'effort de chaque recette de recipes, pour un cuisinier de la maison, et décris le plat : "
+        "prep_minutes "
         "(épluchage, découpe, mélange, repos actif exclu), cook_minutes (cuisson, four ou feu) et effort. Sers-toi des "
-        "ingrédients et des étapes ; s'ils manquent, du nom du plat. Reste réaliste, sans marge. Une réponse par "
-        "recette, avec son id."
+        "ingrédients et des étapes ; s'ils manquent, du nom du plat. Reste réaliste, sans marge. "
+        "description : une ou deux phrases courtes, en français, pour quelqu'un qui ne connaît pas ce nom de plat : "
+        "ingrédients principaux, cuisson, goût ; aucun compliment. Une réponse par recette, avec son id."
     ),
     "idea_to_recipe": (
         "Transforme cette idée de plat (idea) en recette complète et simple pour une famille : nom, "

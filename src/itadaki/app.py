@@ -31,7 +31,7 @@ from itadaki.engine.fake import FakeWeb
 from itadaki.engine.llm import LLM
 from itadaki.mcp_server import build_mcp, mcp_asgi
 from itadaki.security import SetupCode, has_password
-from itadaki.services import get_config, get_secrets, unrated_labels_of_day
+from itadaki.services import get_config, get_secrets, lighten_photos, unrated_labels_of_day
 
 log = logging.getLogger("itadaki")
 _STD_ATTRS = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime"}
@@ -108,6 +108,7 @@ def create_app(
         discovery.interrupt_stale_runs(s)
         push.ensure_keys(s)  # R-PUSH-01: VAPID keys, created once
         needs_setup = not has_password(s)
+    lighten_photos(db.sessions, settings.data_dir)
 
     setup_code = SetupCode()
     if needs_setup:

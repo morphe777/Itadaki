@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { DishPreview } from '@/components/DishPreview';
 import { countryName, Flag } from '@/components/Flag';
 import { Button } from '@/components/ui/button';
 import { SectionTitle } from '@/components/ui/heading';
@@ -288,13 +289,15 @@ function ProposalCard({
         {...attributes}
         aria-label={t('wk.drag', { dish: p.label })}
       >
-        {p.photo_url ? (
-          <img src={p.photo_url} alt="" loading="lazy" className="size-full object-cover" />
-        ) : (
-          <span className="flex size-full items-center justify-center text-placeholder" aria-hidden="true">
-            <Soup className="size-12" />
-          </span>
-        )}
+        <DishPreview dish={{ ...p, name: p.label }} className="block size-full">
+          {p.photo_url ? (
+            <img src={p.photo_url} alt="" loading="lazy" className="size-full object-cover" />
+          ) : (
+            <span className="flex size-full items-center justify-center text-placeholder" aria-hidden="true">
+              <Soup className="size-12" />
+            </span>
+          )}
+        </DishPreview>
         {discovery && (
           <span
             className={cn(pill, 'absolute top-2.5 left-2.5 inline-flex items-center gap-1 bg-primary/90')}

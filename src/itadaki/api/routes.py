@@ -5,12 +5,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from pydantic import AfterValidator, BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from itadaki import __version__, arrange, photos, push, remarks, search, security, services, webpage
@@ -18,7 +18,7 @@ from itadaki.api.access import enforce
 from itadaki.config import Settings
 from itadaki.db import one_moment
 from itadaki.domain import discovery as rules
-from itadaki.domain import equipment, foods
+from itadaki.domain import equipment, foods, units
 from itadaki.domain.config import AppConfig, Word
 from itadaki.domain.rating import DISCOVERY
 from itadaki.domain.week import today_paris, upcoming_week_start
@@ -35,7 +35,6 @@ from itadaki.models import (
     EngineRun,
     Idea,
     Plate,
-    Proposal,
     Recipe,
     RecipeVersion,
     ShoppingItem,
@@ -221,10 +220,24 @@ def search_everywhere(q: str = Query(default="", max_length=200), db: Session = 
 # ---------------------------------------------------------------- recipes
 
 
+def _known_unit(unit: str) -> str:
+    """R-UNIT-01: any unit outside the list is refused, with the right spelling when there is one."""
+    if reason := units.refusal(unit):
+        raise ValueError(reason)
+    return unit.strip()
+
+
+UNIT = Annotated[
+    str,
+    AfterValidator(_known_unit),
+    Field(description="one of the list", json_schema_extra={"enum": ["", *units.UNITS]}),
+]
+
+
 class IngredientIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     quantity: float | None = None
-    unit: str = ""
+    unit: UNIT = ""
     detail: str = Field(default="", max_length=160)  # R-ING-01
 
 
@@ -240,6 +253,9 @@ class RecipeIn(BaseModel):
     to_change: str | None = Field(
         default=None, max_length=2000
     )  # what to change, status improve only; None = unchanged
+    description: str | None = Field(
+        default=None, max_length=500, description="what the dish is, in one or two short sentences; None = unchanged"
+    )  # R-DESC-01
     notes: str = ""
     source_url: str = ""
     country: str = Field(default="", pattern=r"^([A-Z]{2})?$")  # R-COUNTRY-01: ISO code, "" = unknown
@@ -297,10 +313,7 @@ def put_recipe(recipe_id: int, body: RecipeUpdate, db: Session = DB) -> dict[str
 def delete_recipe(recipe_id: int, request: Request, db: Session = DB) -> dict[str, bool]:
     r = _recipe(db, recipe_id)
     photo = r.photo
-    # R-RECIPE-01: a deleted recipe leaves every week (its proposals; the meals it was placed on become free).
-    db.execute(delete(Proposal).where(Proposal.recipe_id == r.id))
-    db.delete(r)
-    db.flush()
+    services.delete_recipe(db, r)
     photos.remove(settings_of(request).data_dir, photo)
     return {"ok": True}
 
@@ -427,7 +440,8 @@ def import_recipe(body: RecipeImportIn, request: Request, db: Session = DB) -> d
 def put_photo(
     recipe_id: int, request: Request, data: bytes = Body(media_type="image/jpeg"), db: Session = DB
 ) -> dict[str, Any]:
-    """The photo itself as the request body (JPEG, PNG or WebP). Replaces the previous one."""
+    """The photo itself as the request body (JPEG, PNG or WebP), made lighter when it is too big. Replaces the previous
+    one."""
     r = _recipe(db, recipe_id)
     data_dir = settings_of(request).data_dir
     old = r.photo
@@ -648,7 +662,7 @@ def delete_plate_photo(plate_id: int, request: Request, db: Session = DB) -> dic
 class ComponentIngredientIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     quantity_per_person: float | None = None
-    unit: str = ""
+    unit: UNIT = ""
     detail: str = Field(default="", max_length=160)  # R-ING-01
 
 
@@ -727,6 +741,39 @@ def delete_component(component_id: int, request: Request, db: Session = DB) -> d
     for photo in pictures:
         photos.remove(settings_of(request).data_dir, photo)
     return {"ok": True}
+
+
+@router.get("/units")
+def list_units() -> list[str]:
+    """R-UNIT-01: the only units of the ingredients of a recipe or a component."""
+    return list(units.UNITS)
+
+
+# ---------------------------------------------------------------- tags (R-TAG-02)
+
+
+@router.get("/tags")
+def list_tags(db: Session = DB) -> list[dict[str, Any]]:
+    return services.list_tags(db)
+
+
+@router.get("/tags/alike")
+def alike_tags(db: Session = DB) -> list[list[dict[str, Any]]]:
+    """R-TAG-02: the groups of tags that look alike (case, accents, plural), the most used first in each."""
+    return services.alike_tags(db)
+
+
+class MergeTagsIn(BaseModel):
+    tags: list[str] = Field(min_length=1, max_length=100)
+    keep: str = Field(min_length=1, max_length=60)
+
+
+@router.post("/tags/merge")
+def merge_tags(body: MergeTagsIn, db: Session = DB) -> dict[str, int]:
+    """R-TAG-02: « keep » takes the place of the tags given, in every recipe and component."""
+    if not body.keep.strip():
+        raise HTTPException(422, "a tag cannot be empty")
+    return {"changed": services.merge_tags(db, body.tags, body.keep)}
 
 
 # ---------------------------------------------------------------- ideas

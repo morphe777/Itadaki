@@ -151,6 +151,7 @@ RECIPE_FIELDS = (
     "main_starch",
     "main_protein",
     "to_change",
+    "description",
     "updated_at",
 )
 

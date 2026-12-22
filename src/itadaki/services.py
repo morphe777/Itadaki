@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import logging
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, object_session
 
 from itadaki import photos, starter
@@ -23,7 +25,9 @@ from itadaki.domain import (
     rating,
     season,
     shopping,
+    tags,
     timing,
+    units,
     versions,
 )
 from itadaki.domain.config import AppConfig, Secrets, secret_hint, slot_key
@@ -43,6 +47,7 @@ from itadaki.models import (
     RUN_REVIEW,
     Component,
     ComponentIngredient,
+    Discovery,
     DiscoveryRun,
     EngineRun,
     Idea,
@@ -59,6 +64,7 @@ from itadaki.models import (
     Week,
 )
 
+log = logging.getLogger("itadaki.services")
 CONFIG_KEY = "app_config"
 COMPONENT_CATEGORIES = plate.CATEGORIES
 # R-IMPORT-01: the statuses of a dataset written before 0.8.5.
@@ -152,6 +158,7 @@ def recipe_dict(r: Recipe) -> dict[str, Any]:
         "cook_minutes": r.cook_minutes,
         "effort": r.effort,  # R-EFFORT-01
         "to_change": r.to_change,  # R-RATE-01
+        "description": r.description,  # R-DESC-01
         "minutes": recipe_minutes(r),
         "source_rating": r.source_rating,  # R-DISC-03: of the page it comes from
         "source_reviews": r.source_reviews,
@@ -205,10 +212,15 @@ def _name_and_detail(i: dict[str, Any]) -> dict[str, str]:
     return {"name": name, "detail": ", ".join(x for x in (detail, found) if x)}
 
 
+def _unit(i: dict[str, Any], quantity: str = "quantity") -> str:
+    """R-UNIT-01"""
+    return units.tidy(str(i.get("unit") or ""), i.get(quantity))
+
+
 def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
     """catalog: the equipment list of Administration (R-EQUIP-01)."""
     plain = ("name", "base_servings", "steps", "tags", "status", "notes", "source_url", "original_name")
-    for key in (*plain, "main_starch", "main_protein", "effort", "to_change"):
+    for key in (*plain, "main_starch", "main_protein", "effort", "to_change", "description"):
         if key in data and data[key] is not None:
             setattr(r, key, data[key])
     wanted_equipment = data["equipment"] if data.get("equipment") is not None else (r.equipment or [])
@@ -217,14 +229,15 @@ def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
         if key in data:
             setattr(r, key, data[key])
     wanted = data["country"] if data.get("country") is not None else (r.country or "")
-    r.country, r.tags = country.split_country(wanted, r.tags or [])  # R-COUNTRY-01
+    r.country, rest = country.split_country(wanted, r.tags or [])  # R-COUNTRY-01
+    r.tags = tags.tidy(rest)  # R-TAG-01
     if r.status not in rating.STATUSES:
         raise HTTPException(422, "unknown recipe status")
     if r.status != "improve":
         r.to_change = ""
     if "ingredients" in data and data["ingredients"] is not None:
         r.ingredients = [
-            RecipeIngredient(position=n, quantity=i.get("quantity"), unit=i.get("unit") or "", **_name_and_detail(i))
+            RecipeIngredient(position=n, quantity=i.get("quantity"), unit=_unit(i), **_name_and_detail(i))
             for n, i in enumerate(data["ingredients"])
         ]
     r.updated_at = datetime.now(UTC)  # even when only its ingredients changed
@@ -296,8 +309,7 @@ def apply_version(v: RecipeVersion, data: dict[str, Any]) -> None:
         v.rating = data["rating"]
     if data.get("ingredients") is not None:
         v.ingredients = [
-            {"quantity": i.get("quantity"), "unit": i.get("unit") or "", **_name_and_detail(i)}
-            for i in data["ingredients"]
+            {"quantity": i.get("quantity"), "unit": _unit(i), **_name_and_detail(i)} for i in data["ingredients"]
         ]
 
 
@@ -343,6 +355,79 @@ def reject_discovery(r: Recipe) -> None:
     r.status = "failed"
 
 
+PHOTOS_KEY = "photos_lightened"
+
+
+def lighten_photos(sessions: Callable[[], Any], data_dir: Path) -> int:
+    """R-PHOTO-04: the photos stored before 0.8.6 are made lighter, once. A former file is removed only when the base
+    points to the new one: stopped halfway, no photo is lost and the next start goes on."""
+    with sessions() as db:
+        if db.get(Setting, PHOTOS_KEY) is not None:
+            return 0
+        rows = [(kind, i) for kind in (Recipe, Plate) for i in db.scalars(select(kind.id).where(kind.photo != ""))]
+    done = 0
+    for kind, item_id in rows:
+        with sessions() as db, db.begin():
+            item = db.get(kind, item_id)
+            old = item.photo
+            new = photos.lighten_stored(data_dir, old)
+            if new is not None:
+                # Not a change of the recipe: its date stays.
+                db.execute(update(kind).where(kind.id == item_id).values(photo=new, updated_at=item.updated_at))
+        if new is not None:
+            photos.remove(data_dir, old)
+            done += 1
+    with sessions() as db, db.begin():
+        db.merge(Setting(key=PHOTOS_KEY, value={"done": done}))
+    log.info("photos_lightened", extra={"done": done, "seen": len(rows)})
+    return done
+
+
+def delete_recipe(db: Session, r: Recipe) -> None:
+    """R-RECIPE-01: a deleted recipe leaves every week (its proposals; the meals it was placed on become free).
+    R-DISC-13: its title is forgotten too: unlike a rejected dish, the discovery engine may find it again."""
+    db.execute(delete(Proposal).where(Proposal.recipe_id == r.id))
+    db.execute(delete(Discovery).where(Discovery.recipe_id == r.id))
+    db.delete(r)
+    db.flush()
+
+
+# ---------------------------------------------------------------- tags (R-TAG-02)
+
+
+def _tagged(db: Session) -> list[Recipe | Component]:
+    return [*db.scalars(select(Recipe).order_by(Recipe.name)), *db.scalars(select(Component).order_by(Component.name))]
+
+
+def list_tags(db: Session) -> list[dict[str, Any]]:
+    """Every tag in use, with the recipes and components that have it."""
+    found: dict[str, dict[str, Any]] = {}
+    for item in _tagged(db):
+        kind = "recipes" if isinstance(item, Recipe) else "components"
+        for name in item.tags:
+            found.setdefault(name, {"name": name, "recipes": [], "components": []})[kind].append(item.name)
+    return sorted(found.values(), key=lambda x: shopping.normalize_name(x["name"]))
+
+
+def alike_tags(db: Session) -> list[list[dict[str, Any]]]:
+    """R-TAG-02: the groups of tags that look alike, the most used first in each: the name proposed to keep."""
+    by_name = {x["name"]: x for x in list_tags(db)}
+    uses = {n: len(x["recipes"]) + len(x["components"]) for n, x in by_name.items()}
+    return [[by_name[n] for n in sorted(g, key=lambda n: -uses[n])] for g in tags.alike(by_name)]
+
+
+def merge_tags(db: Session, gone: list[str], kept: str) -> int:
+    """R-TAG-02: ``kept`` takes the place of the others everywhere. Returns how many items changed."""
+    changed = 0
+    for item in _tagged(db):
+        merged = tags.merge(item.tags, gone, kept)
+        if merged != item.tags:
+            item.tags = merged
+            changed += 1
+    db.flush()
+    return changed
+
+
 # ---------------------------------------------------------------- components
 
 
@@ -370,7 +455,8 @@ def apply_component(c: Component, data: dict[str, Any], catalog: list[str]) -> C
         if key in data and data[key] is not None:
             setattr(c, key, data[key])
     wanted_equipment = data["equipment"] if data.get("equipment") is not None else (c.equipment or [])
-    c.equipment, c.tags = equipment.split_tags(wanted_equipment, c.tags or [], catalog)  # R-EQUIP-01/03
+    c.equipment, rest = equipment.split_tags(wanted_equipment, c.tags or [], catalog)  # R-EQUIP-01/03
+    c.tags = tags.tidy(rest)  # R-TAG-01
     if "minutes" in data:  # R-TIME-02: None clears (unknown)
         c.minutes = data["minutes"]
     if c.category not in COMPONENT_CATEGORIES:
@@ -380,7 +466,7 @@ def apply_component(c: Component, data: dict[str, Any], catalog: list[str]) -> C
             ComponentIngredient(
                 position=n,
                 quantity_per_person=i.get("quantity_per_person"),
-                unit=i.get("unit") or "",
+                unit=_unit(i, "quantity_per_person"),
                 **_name_and_detail(i),
             )
             for n, i in enumerate(data["ingredients"])
@@ -467,6 +553,20 @@ def slot_country(db: Session, s: Slot) -> str:
 def proposal_country(p: Proposal) -> str:
     """R-COUNTRY-01"""
     return p.recipe.country if p.recipe else ""
+
+
+def proposal_description(p: Proposal) -> str:
+    """R-DESC-01: a composed plate has none: its name already lists what is in it."""
+    return p.recipe.description if p.recipe else ""
+
+
+def slot_description(db: Session, s: Slot) -> str:
+    """R-DESC-01: of the dish placed, else of its fixed recipe."""
+    proposal = db.get(Proposal, s.proposal_id) if s.proposal_id else None
+    if proposal is not None:
+        return proposal_description(proposal)
+    recipe = db.get(Recipe, s.fixed_recipe_id) if s.fixed_recipe_id else None
+    return recipe.description if recipe is not None else ""
 
 
 def known_plate_of(db: Session, p: Proposal) -> Plate | None:
@@ -719,6 +819,7 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "off_track": s.off_track,
                 "photo_url": slot_photo(db, s),
                 "country": slot_country(db, s),  # R-COUNTRY-01: for the world tour
+                "description": slot_description(db, s),
                 "rating": s.rating,  # R-RATE-01
                 "rating_comment": s.rating_comment,
             }
@@ -741,6 +842,7 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "reason": p.reason,
                 "planned_position": p.planned_position,  # R-PLACE-01: the meal planned by the engine
                 "photo_url": proposal_photo(db, p),
+                "description": proposal_description(p),
                 "original_name": p.recipe.original_name if p.recipe else "",
             }
             for p in week.proposals

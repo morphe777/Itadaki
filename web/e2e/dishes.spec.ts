@@ -38,13 +38,13 @@ test('recipes: filters add up, thumbnails kept from one tab to the other, failed
   page,
 }) => {
   await login(page);
-  const base = { status: 'again', tags: ['filtre'], prep_minutes: 10, effort: 'simple' };
+  const base = { status: 'again', tags: ['Filtre'], prep_minutes: 10, effort: 'simple' };
   await post(page, '/recipes', { ...base, name: 'Soba filtre', country: 'JP' });
   await post(page, '/recipes', { ...base, name: 'Ragoût filtre', country: 'JP', prep_minutes: 80 });
   await post(page, '/recipes', { ...base, name: 'Quiche filtre', country: 'FR' });
   await post(page, '/recipes', { ...base, name: 'Raté filtre', country: 'FR', status: 'failed' });
   await page.goto('/recettes');
-  await page.getByLabel('Tag', { exact: true }).selectOption('filtre');
+  await page.getByLabel('Tag', { exact: true }).selectOption('Filtre');
   await expect(page.getByTestId('dish-count')).toHaveText('3 plats');
   await page.getByLabel('Pays', { exact: true }).selectOption('JP');
   await page.getByLabel('Temps max').selectOption('30');

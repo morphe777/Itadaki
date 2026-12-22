@@ -11,7 +11,6 @@ import {
   PartyPopper,
   Pencil,
   Plus,
-  RefreshCw,
   Sparkles,
   Trash2,
   Users,
@@ -19,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { DishPreview, type PreviewDish } from '@/components/DishPreview';
 import { countryName, Flag } from '@/components/Flag';
 import { ProfileIcon } from '@/components/ProfileIcon';
 import { Button } from '@/components/ui/button';
@@ -40,6 +40,7 @@ import type { Proposal, Slot, Week } from '@/lib/api';
 import { useConfig } from '@/lib/hooks';
 import { cn, parseIsoDate } from '@/lib/utils';
 import { GuestsEditor } from './Guests';
+import { OtherDish } from './OtherDish';
 import type { SlotPatch } from './shared';
 import { free, rowProposal } from './stats';
 
@@ -58,7 +59,8 @@ export interface GridProps {
   onRedo: (slot: Slot) => void;
   onPatch: (slot: Slot, data: SlotPatch) => void;
   onSelect: (p: Proposal) => void;
-  onOther: (p: Proposal) => void;
+  /** wish: what the family would rather have, '' = any other dish. */
+  onOther: (p: Proposal, wish: string) => void;
   onReject: (p: Proposal) => void;
   /** R-PLATE-01 */
   onEditPlate: (p: Proposal) => void;
@@ -180,6 +182,7 @@ function SlotCell({
   } else if (slot.fixed) {
     body = (
       <Dish
+        about={{ description: slot.description }}
         photo={slot.photo_url}
         country={slot.country}
         name={slot.fixed}
@@ -213,6 +216,7 @@ function SlotCell({
         onSelect={onSelect}
         onOther={onOther}
         onReject={onReject}
+        busy={busy}
       />
     );
   } else {
@@ -289,7 +293,7 @@ function SlotCell({
         )}
         <Popover open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
           <PopoverAnchor asChild>
-            <span className="self-start">
+            <span className="flex">
               <SlotMenu
                 at={menuAt}
                 onAtClose={() => setMenuAt(null)}
@@ -332,8 +336,9 @@ function SlotCell({
   );
 }
 
-/** Photo (or a sand tile with cutlery), name, flag + country · guests. */
+/** Photo (or a sand tile with cutlery), name, flag + country · guests. The photo opens a preview of the dish. */
 function Dish({
+  about,
   photo,
   country,
   name,
@@ -342,6 +347,7 @@ function Dish({
   icon,
   badge,
 }: {
+  about: Omit<PreviewDish, 'name' | 'photo_url' | 'country'>;
   photo: string;
   country: string;
   name: string;
@@ -354,16 +360,18 @@ function Dish({
   const lang = useLang();
   return (
     <span className="flex min-w-0 items-center gap-3">
-      {photo ? (
-        <img src={photo} alt="" loading="lazy" className="h-12 w-[64px] shrink-0 rounded-lg object-cover" />
-      ) : (
-        <span
-          aria-hidden="true"
-          className="inline-flex h-12 w-[64px] shrink-0 items-center justify-center rounded-lg bg-surface-sunken text-placeholder"
-        >
-          <UtensilsCrossed className="size-5" />
-        </span>
-      )}
+      <DishPreview dish={{ ...about, name, photo_url: photo, country }} className="flex shrink-0">
+        {photo ? (
+          <img src={photo} alt="" loading="lazy" className="h-12 w-[64px] shrink-0 rounded-lg object-cover" />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="inline-flex h-12 w-[64px] shrink-0 items-center justify-center rounded-lg bg-surface-sunken text-placeholder"
+          >
+            <UtensilsCrossed className="size-5" />
+          </span>
+        )}
+      </DishPreview>
       <span className="flex min-w-0 flex-col">
         <span className="flex items-center gap-1.5 text-sm leading-5 font-semibold">
           {icon}
@@ -404,6 +412,7 @@ function PlacedDish({ proposal, slot, tags }: { proposal: Proposal; slot: Slot; 
       data-testid="placed"
     >
       <Dish
+        about={proposal}
         photo={slot.photo_url || proposal.photo_url}
         country={proposal.country}
         name={proposal.label}
@@ -429,14 +438,17 @@ function PendingRow({
   onSelect,
   onOther,
   onReject,
+  busy,
 }: {
   p: Proposal;
   tags: ReactNode;
   /** Only for a composed plate. */
   onEdit?: () => void;
   onSelect: (p: Proposal) => void;
-  onOther: (p: Proposal) => void;
+  onOther: (p: Proposal, wish: string) => void;
   onReject: (p: Proposal) => void;
+  /** The engine runs: it cannot be asked for something else. */
+  busy: boolean;
 }) {
   const t = useT();
   return (
@@ -451,10 +463,13 @@ function PendingRow({
           </span>
           {tags}
         </span>
-        <span className="flex items-center gap-1.5 text-sm font-semibold">
+        <DishPreview
+          dish={{ ...p, name: p.label }}
+          className="flex items-center gap-1.5 self-start text-sm font-semibold"
+        >
           <Flag code={p.country} />
           <span className="break-words">{p.label}</span>
-        </span>
+        </DishPreview>
       </div>
       <Tip title={t('wk.select')} label={t('tip.select')}>
         <Button size="icon-sm" variant="primary" aria-label={t('wk.select')} onClick={() => onSelect(p)}>
@@ -468,11 +483,7 @@ function PendingRow({
           </Button>
         </Tip>
       )}
-      <Tip title={t('wk.other')} label={t('tip.other')}>
-        <Button size="icon-sm" variant="ghost" aria-label={t('wk.other')} onClick={() => onOther(p)}>
-          <RefreshCw />
-        </Button>
-      </Tip>
+      <OtherDish busy={busy} onOther={(wish) => onOther(p, wish)} />
       <Tip title={t('wk.reject')} label={t('tip.reject')}>
         <Button size="icon-sm" variant="danger-ghost" aria-label={t('wk.reject')} onClick={() => onReject(p)}>
           <X />

@@ -3,7 +3,9 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { BookOpen, Globe, Loader2, Plus, Sparkles, Sprout, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { EquipmentPicker } from '@/components/Equipment';
+import { fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
 import { PageHeader } from '@/components/PageHeader';
+import { TagsInput } from '@/components/TagsInput';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
@@ -11,15 +13,15 @@ import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
+import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Component, type Idea, type Recipe } from '@/lib/api';
 import { useChanged, useConfig } from '@/lib/hooks';
-import { useRowKeys } from '@/lib/rowKeys';
-import { formatQty } from '@/lib/utils';
 import { DiscoveryList } from './Discoveries';
 import { DishList, recipeDish, useRecipes } from './recipes/DishList';
 import { PlateList } from './recipes/PlateList';
-import { minutesText, minutesValue, RecipeEditor, splitList } from './recipes/RecipeEditor';
+import { minutesText, minutesValue, RecipeEditor } from './recipes/RecipeEditor';
+import { useDeleteRecipe } from './recipes/useDeleteRecipe';
 
 const TABS = ['recipes', 'discoveries', 'plates', 'components', 'ideas'] as const;
 type Tab = (typeof TABS)[number];
@@ -82,6 +84,7 @@ function RecipeList({ openId, onTab }: { openId?: number; onTab: (tab: Tab) => v
   const [importing, setImporting] = useState(false);
   const [suggested, setSuggested] = useState('');
   useOpenFromSearch(openId, loadRecipe, setEditing);
+  const askDelete = useDeleteRecipe();
   const recipes = useRecipes(q);
   const rated = recipes.filter((r) => r.status !== 'discovery');
   const unrated = recipes.length - rated.length;
@@ -93,16 +96,24 @@ function RecipeList({ openId, onTab }: { openId?: number; onTab: (tab: Tab) => v
         q={q}
         onSearch={setQ}
         onOpen={(d) => setEditing(rated.find((r) => r.id === d.id) ?? null)}
+        onDelete={askDelete}
         empty={{
           icon: <BookOpen />,
           text: q.trim() ? t('recipes.noResult', { q: q.trim() }) : t('recipes.emptyBase'),
         }}
         actions={
           <>
-            <Button variant="ghost" className="text-primary" onClick={() => setImporting(true)}>
-              <Globe />
-              {t('recipes.import')}
-            </Button>
+            <Tip title={t('recipes.import')}>
+              <Button
+                variant="ghost"
+                className="text-primary"
+                aria-label={t('recipes.import')}
+                onClick={() => setImporting(true)}
+              >
+                <Globe />
+                {t('recipes.importShort')}
+              </Button>
+            </Tip>
             <Button variant="primary" onClick={() => setEditing('new')}>
               <Plus />
               {t('recipes.new')}
@@ -437,6 +448,7 @@ function ComponentList({ openId }: { openId?: number }) {
           onClose={() => {
             setEditing(null);
             setTicked(new Set()); // the component may have been deleted
+            qc.invalidateQueries({ queryKey: ['tags'] });
             qc.invalidateQueries({ queryKey: ['components'] });
           }}
         />
@@ -451,33 +463,28 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
   const [name, setName] = useState(component?.name ?? '');
   const [category, setCategory] = useState<Component['category']>(component?.category ?? 'protein');
   const [preparation, setPreparation] = useState(component?.preparation ?? '');
-  const [tags, setTags] = useState(component?.tags.join(', ') ?? '');
+  const [tags, setTags] = useState(component?.tags ?? []);
   const [equipment, setEquipment] = useState(component?.equipment ?? []);
   const [minutes, setMinutes] = useState(minutesText(component?.minutes));
   const [yearRound, setYearRound] = useState(component?.year_round ?? false);
   const catalog = useConfig().data?.equipment ?? [];
   const [ingredients, setIngredients] = useState(
-    (component?.ingredients ?? []).map((i) => ({ ...i, q: formatQty(i.quantity_per_person) })),
+    toRows((component?.ingredients ?? []).map((i) => ({ ...i, quantity: i.quantity_per_person }))),
   );
-  const rows = useRowKeys(ingredients.length);
   const save = useMutation({
     mutationFn: () => {
       const body = {
         name,
         category,
         preparation,
-        tags: splitList(tags),
+        tags,
         equipment,
         minutes: minutesValue(minutes),
         year_round: yearRound,
-        ingredients: ingredients
-          .filter((i) => i.name.trim())
-          .map((i) => ({
-            name: i.name.trim(),
-            quantity_per_person: i.q.trim() === '' ? null : Number(i.q.replace(',', '.')),
-            unit: i.unit,
-            detail: (i.detail ?? '').trim(),
-          })),
+        ingredients: fromRows(ingredients).map(({ quantity, ...i }) => ({
+          ...i,
+          quantity_per_person: quantity,
+        })),
       };
       return component ? api.put(`/components/${component.id}`, body) : api.post('/components', body);
     },
@@ -523,8 +530,8 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t('recipes.tagsHelp')}>
-            <Input value={tags} onChange={(e) => setTags(e.target.value)} />
+          <Field label={t('recipes.tags')} hint={t('hint.tags')}>
+            <TagsInput items={tags} onChange={setTags} />
           </Field>
           <Field label={t('components.minutes')} hint={t('hint.minutes')}>
             <Input
@@ -543,72 +550,11 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
             <EquipmentPicker catalog={catalog} value={equipment} onChange={setEquipment} />
           </GroupField>
         </div>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium text-muted">
-            {t('components.ingredientsPerPerson')}
-          </legend>
-          {ingredients.map((ing, n) => (
-            <div
-              key={rows.keys[n]}
-              className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_72px_88px_auto] items-center gap-2"
-            >
-              <Input
-                aria-label={t('recipes.ingredient')}
-                value={ing.name}
-                onChange={(e) =>
-                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, name: e.target.value } : x)))
-                }
-              />
-              <Input
-                aria-label={t('recipes.ingredientDetail')}
-                value={ing.detail ?? ''}
-                onChange={(e) =>
-                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, detail: e.target.value } : x)))
-                }
-              />
-              <Input
-                aria-label={t('shopping.quantity')}
-                inputMode="decimal"
-                value={ing.q}
-                onChange={(e) =>
-                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, q: e.target.value } : x)))
-                }
-              />
-              <Input
-                aria-label={t('shopping.unit')}
-                value={ing.unit}
-                onChange={(e) =>
-                  setIngredients(ingredients.map((x, i) => (i === n ? { ...x, unit: e.target.value } : x)))
-                }
-              />
-              <Button
-                size="icon-sm"
-                variant="danger-ghost"
-                aria-label={t('common.delete')}
-                onClick={() => {
-                  rows.remove(n);
-                  setIngredients(ingredients.filter((_, i) => i !== n));
-                }}
-              >
-                <Trash2 />
-              </Button>
-            </div>
-          ))}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="self-start text-primary"
-            onClick={() =>
-              setIngredients([
-                ...ingredients,
-                { name: '', quantity_per_person: null, unit: '', detail: '', q: '' },
-              ])
-            }
-          >
-            <Plus />
-            {t('recipes.addIngredient')}
-          </Button>
-        </fieldset>
+        <IngredientRows
+          legend={t('components.ingredientsPerPerson')}
+          value={ingredients}
+          onChange={setIngredients}
+        />
         <Field label={t('components.preparation')}>
           <Textarea rows={4} value={preparation} onChange={(e) => setPreparation(e.target.value)} />
         </Field>

@@ -2,6 +2,27 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the complete menu generation.
 
+## [0.8.6] - 2026-12-22
+Before updating: copy the whole `/data` folder, database and photos. This version rewrites the units and the tags, and makes the big photos smaller; there is no way back without the copy.
+
+### Added
+- Units of the ingredients: a closed list, chosen or completed while typing. A unit out of the list is refused by the form, the API and the MCP server, which name the right one when they know it. One already stored that is not known is kept, and reported at the next change of the recipe.
+- Tags: labels in the field, those in use offered while typing.
+- Administration: finds the tags that look alike (accents, plural), shows the dishes it would change, and merges them.
+- Description of a dish, in a sentence or two, shown with its photo by pointing at the picture in the menu (a tap on a tablet). Written once by the AI at the start of a menu, or by hand.
+- « Other dish » takes a wish (« lighter », « without meat »…): the AI then looks for a dish for this meal alone. Empty: at once and without AI, as before.
+- Recipes and discoveries: « Delete » by a right click. A rejected dish never comes back; a deleted one may be found again.
+
+### Changed
+- Printed menu: A5 on the left half of an A4 sheet in landscape, to fold in two.
+- Photos: the longest side is 1600 px at most (1024 before for those sent from the browser), and those already stored are made lighter once. None is ever enlarged.
+- Tags are written with a capital, then in lower case.
+- Recipes: the search is on the line of the filters.
+- Recipe and component forms: a title above each column of the ingredients.
+
+### Fixed
+- Week: the ⋯ button stays in the middle of its cell.
+
 ## [0.8.5] - 2026-12-22
 Before updating: copy the database. This version turns it into its new form, and there is no way back without the copy.
 

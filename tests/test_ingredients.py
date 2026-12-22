@@ -1,6 +1,7 @@
 import pytest
 
-from itadaki.domain.ingredients import key, split_detail, unit_of
+from itadaki.domain.ingredients import key, split_detail
+from itadaki.domain.units import same as unit_of
 
 
 @pytest.mark.parametrize(
@@ -43,7 +44,7 @@ def test_R_SHOP_02_key_ignores_case_accents_ligatures_plural():
 
 def test_R_SHOP_02_unit_spellings():
     assert unit_of("") == unit_of("pièce(s)") == unit_of("pièces") == "pièce"
-    assert unit_of("c. à s.") == unit_of("c. à soupe") == unit_of("cs") == "c. à soupe"
-    assert unit_of("c. à c.") == unit_of("c. à café") == "c. à café"
+    assert unit_of("c. à s.") == unit_of("c. à soupe") == unit_of("cs") == "c. à s."
+    assert unit_of("c. à c.") == unit_of("c. à café") == "c. à c."
     assert unit_of("gousse(s)") == unit_of("gousses") == "gousse"
     assert unit_of("g") == "g" and unit_of("bouquet") == "bouquet"

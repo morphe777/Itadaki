@@ -369,8 +369,8 @@ class _Run:
         for url in urls:
             try:
                 data, media = self.web.picture(url)
-                if media in photos.EXTENSIONS and len(data) <= photos.MAX_UPLOAD:
-                    return photos.save(self.data_dir, 0, data)
+                if media in photos.EXTENSIONS:
+                    return photos.save(self.data_dir, 0, data, photos.MAX_DOWNLOAD)  # R-PHOTO-04
             except Exception as exc:  # this picture cannot be read: the next one
                 log.info("discovery_photo_failed", extra={"url": url, "error": str(exc)})
         raise NoPage("photo introuvable")

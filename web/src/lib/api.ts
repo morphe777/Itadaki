@@ -58,6 +58,8 @@ export interface Recipe {
   status: Status;
   /** R-RATE-01: what to change next time, for « to improve ». */
   to_change: string;
+  /** R-DESC-01: what the dish is, in a sentence or two; written by the AI when empty. */
+  description: string;
   notes: string;
   source_url: string;
   origin: string;
@@ -83,6 +85,13 @@ export interface Recipe {
   /** R-DISH-01: neither starch nor vegetable: the side is probably missing. */
   side_missing: boolean;
   updated_at: string;
+}
+
+/** R-TAG-02: a tag and what has it. */
+export interface TagUse {
+  name: string;
+  recipes: string[];
+  components: string[];
 }
 
 export const STARCHES = ['rice', 'pasta', 'noodles', 'potato', 'bread', 'semolina', 'grain', 'pulses'];
@@ -272,6 +281,8 @@ export interface Slot {
   photo_url: string;
   /** R-COUNTRY-01: country of the dish on this slot (placed or fixed), empty when unknown. */
   country: string;
+  /** R-DESC-01 */
+  description: string;
 }
 
 export interface Proposal {
@@ -295,6 +306,9 @@ export interface Proposal {
   planned_position: number | null;
   /** R-PHOTO-01: photo of the recipe or of the known plate, empty when none. */
   photo_url: string;
+  /** R-DESC-01: empty for a plate, whose name says it all. */
+  description: string;
+  original_name: string;
 }
 
 /** R-MENU-09: a few words for its line, the whole sentence behind it. */

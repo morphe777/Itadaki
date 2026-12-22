@@ -17,6 +17,7 @@ import { EquipmentListEditor } from '@/components/Equipment';
 import { countryName, countryOptions, Flag } from '@/components/Flag';
 import { PageHeader } from '@/components/PageHeader';
 import { PROFILE_ICONS, ProfileIcon } from '@/components/ProfileIcon';
+import { TagMerge } from '@/components/TagMerge';
 import { TypicalWeekTable } from '@/components/TypicalWeekTable';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState } from '@/components/ui/card';
@@ -581,6 +582,9 @@ function Constraints({ draft, set }: SectionProps) {
         <EquipmentListEditor items={draft.equipment} onChange={(equipment) => set({ equipment })} />
       </GroupField>
       <MissingAppliances />
+      <GroupField label={t('recipes.tags')} hint={t('hint.tagMerge')}>
+        <TagMerge />
+      </GroupField>
       <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
         <Field label={t('admin.allergies')} hint={t('hint.allergies')}>
           <Input

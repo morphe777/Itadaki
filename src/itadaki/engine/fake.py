@@ -56,7 +56,10 @@ class FakeLLM:
             return MenuCritiqueOut(ok=True, remarks=[])  # type: ignore[return-value]
         if task == "recipe_estimate":
             found = [
-                EstimateOut(id=r["id"], prep_minutes=10, cook_minutes=15, effort="simple") for r in payload["recipes"]
+                EstimateOut(
+                    id=r["id"], prep_minutes=10, cook_minutes=15, effort="simple", description=f"{r['name']} : test."
+                )
+                for r in payload["recipes"]
             ]
             return EstimatesOut(recipes=found)  # type: ignore[return-value]
         if task == "idea_to_recipe":

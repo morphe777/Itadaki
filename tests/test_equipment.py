@@ -73,7 +73,7 @@ def test_R_EQUIP_03_a_tag_naming_equipment_becomes_equipment(client):
             "steps": [],
         },
     ).json()
-    assert r["tags"] == ["plat familial"]
+    assert r["tags"] == ["Plat familial"]
     assert r["equipment"] == ["Four", "Wok"]
     # still found by « four », now through its equipment
     assert [x["name"] for x in client.get("/api/recipes", params={"q": "four"}).json()] == ["Gratin"]
@@ -88,7 +88,7 @@ def test_R_EQUIP_03_adding_an_item_to_the_list_moves_existing_tags(client):
     cfg["equipment"] = [*cfg["equipment"], "Plancha"]
     client.put("/api/config", json=cfg)
     r = client.get(f"/api/recipes/{rid}").json()
-    assert (r["tags"], r["equipment"]) == (["rapide"], ["Plancha"])
+    assert (r["tags"], r["equipment"]) == (["Rapide"], ["Plancha"])
 
 
 def test_R_EQUIP_03_migration_moves_equipment_tags(tmp_path):
@@ -114,7 +114,7 @@ def test_R_EQUIP_03_migration_moves_equipment_tags(tmp_path):
         )
         command.upgrade(cfg, "head")
     row = sqlite3.connect(tmp_path / "m.db").execute("SELECT tags, equipment FROM recipes").fetchone()
-    assert (json.loads(row[0]), json.loads(row[1])) == (["plat familial"], ["Four"])
+    assert (json.loads(row[0]), json.loads(row[1])) == (["Plat familial"], ["Four"])
 
 
 # ---------------------------------------------------------------- appliances (R-EQUIP-04..06)

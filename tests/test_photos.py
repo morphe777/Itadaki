@@ -2,17 +2,37 @@
 
 from __future__ import annotations
 
+import io
+import random
 import socket
+import sqlite3
 
 import pytest
+from PIL import Image
 
-from itadaki import photos
+from itadaki import photos, services
 from itadaki.engine import websearch
-from tests.conftest import seed
+from tests.conftest import seed, stock
 from tests.test_api import configure, open_week
 
-JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 200
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 200
+
+def picture(width=64, height=48, kind="JPEG", noise=False, **options):
+    """A real picture; noise: heavy, like a photo full of detail."""
+    if noise:
+        im = Image.frombytes("RGB", (width, height), random.Random(1).randbytes(width * height * 3))
+    else:
+        im = Image.new("RGB", (width, height), "orange")
+    out = io.BytesIO()
+    im.save(out, kind, **options)
+    return out.getvalue()
+
+
+JPEG = picture()
+PNG = picture(kind="PNG")
+
+
+def size(data):
+    return Image.open(io.BytesIO(data)).size
 
 
 def put_photo(client, recipe_id, data, media="image/jpeg"):
@@ -237,3 +257,65 @@ def test_R_PHOTO_03_provider_answers_are_read(monkeypatch):
         "https://i.example.test/z.jpg",
         "https://i.example.test/w.jpg",
     ]
+
+
+def test_R_PHOTO_04_a_light_photo_is_never_touched():
+    small, limit = picture(800, 600), picture(1600, 1200)
+    assert photos.lighten(small) is small  # neither enlarged nor saved again: no quality lost
+    assert photos.lighten(limit) is limit
+
+
+def test_R_PHOTO_04_a_big_photo_is_made_smaller_and_keeps_its_proportions():
+    big = picture(4000, 3000)
+    out = photos.lighten(big)
+    assert size(out) == (1600, 1200) and photos.sniff(out) == "image/jpeg"
+    assert size(photos.lighten(picture(900, 3200))) == (450, 1600)
+    # Heavy but not wide: same size in pixels, only lighter.
+    heavy = picture(1000, 800, "PNG", noise=True)
+    out = photos.lighten(heavy)
+    assert size(out) == (1000, 800) and len(out) < len(heavy)
+    assert photos.lighten(out) == out  # done once, not again and again
+
+
+def test_R_PHOTO_04_rotation_and_transparency_are_kept():
+    exif = Image.Exif()
+    exif[0x0112] = 6  # taken upright: the camera stores it lying down
+    assert size(photos.lighten(picture(2000, 1000, exif=exif))) == (800, 1600)
+    out = io.BytesIO()
+    Image.new("RGBA", (2000, 1000), (0, 0, 0, 0)).save(out, "PNG")
+    shown = Image.open(io.BytesIO(photos.lighten(out.getvalue())))
+    assert shown.getpixel((5, 5)) == (255, 255, 255)  # white behind, not black
+
+
+def test_R_PHOTO_04_every_way_in_is_covered(client, box, app):
+    rid = seed(client)["Curry test"]
+    url = put_photo(client, rid, picture(3000, 1500)).json()["photo_url"]
+    assert size(client.get(url).content) == (1600, 800)
+    assert put_photo(client, rid, JPEG[:60]).status_code == 415  # cut on the way: the former photo stays
+    assert client.get(url).status_code == 200
+    box.web.picture = lambda url: (picture(2400, 2400), "image/jpeg")
+    found = stock(client, 1)["items"][0]
+    assert size(client.get(found["photo_url"]).content) == (1600, 1600)
+
+
+def test_R_PHOTO_04_photos_already_stored_are_made_lighter_once(client, app):
+    ids = seed(client)
+    for name in ("Curry test", "Hachis test"):
+        put_photo(client, ids[name], JPEG)
+    before = {r["name"]: r for r in client.get("/api/recipes").json()}
+    folder = app.state.settings.data_dir / "photos"
+    heavy = before["Curry test"]["photo_url"].rsplit("/", 1)[1]
+    (folder / heavy).write_bytes(picture(3200, 1600))  # as an older version stored it
+    db = sqlite3.connect(app.state.settings.db_path)
+    db.execute("DELETE FROM settings WHERE key = 'photos_lightened'")
+    db.commit()
+    db.close()
+    sessions, data_dir = app.state.db.sessions, app.state.settings.data_dir
+    assert services.lighten_photos(sessions, data_dir) == 1
+    after = {r["name"]: r for r in client.get("/api/recipes").json()}
+    assert size(client.get(after["Curry test"]["photo_url"]).content) == (1600, 800)
+    assert after["Curry test"]["photo_url"] != before["Curry test"]["photo_url"]  # browsers keep a name forever
+    assert after["Curry test"]["updated_at"] == before["Curry test"]["updated_at"]
+    assert after["Hachis test"] == before["Hachis test"]
+    assert len(files(app)) == 2 and heavy not in files(app)
+    assert services.lighten_photos(sessions, data_dir) == 0

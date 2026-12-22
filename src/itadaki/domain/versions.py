@@ -6,7 +6,7 @@ import re
 from difflib import SequenceMatcher
 from typing import Any
 
-from itadaki.domain import ingredients
+from itadaki.domain import ingredients, units
 
 # R-RATE-01: three levels. failed = never proposed again; improve = proposed after the others; again = proposed first.
 RATINGS = ("failed", "improve", "again")
@@ -14,7 +14,7 @@ RATINGS = ("failed", "improve", "again")
 
 def _amount(i: dict[str, Any]) -> str:
     q = i.get("quantity")
-    unit = str(i.get("unit") or "").strip()
+    unit = units.tidy(str(i.get("unit") or ""), q)  # R-UNIT-01: another spelling is not a change
     if q is None:
         return unit
     return f"{q:g} {unit}".strip()

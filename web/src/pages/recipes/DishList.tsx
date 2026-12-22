@@ -83,6 +83,16 @@ function useView(): [View, (v: View) => void] {
   ];
 }
 
+/** Each filter is as wide as its name: they all hold on the line of the search. */
+const WIDTH: Record<keyof Filters, string> = {
+  country: 'w-24',
+  status: 'w-26',
+  tag: 'w-24',
+  equipment: 'w-32',
+  minutes: 'w-34',
+  effort: 'w-34',
+};
+
 const sorted = (values: string[], lang: string) =>
   [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, lang));
 
@@ -94,6 +104,7 @@ export function DishList({
   onSearch,
   onOpen,
   onReject,
+  onDelete,
   details,
   empty,
   actions,
@@ -105,7 +116,10 @@ export function DishList({
   q: string;
   onSearch: (q: string) => void;
   onOpen: (d: Dish) => void;
+  /** Never proposed again. */
   onReject?: (d: Dish) => void;
+  /** Gone, but may be found again. */
+  onDelete?: (d: Dish) => void;
   /** One more line on a thumbnail (rating of the source page). */
   details?: (d: Dish) => ReactNode;
   empty: { icon: ReactNode; text: string };
@@ -125,7 +139,7 @@ export function DishList({
       <Select
         key={key}
         aria-label={t(`filter.${key}`)}
-        wrapperClassName="w-40"
+        wrapperClassName={WIDTH[key]}
         className={cn(filters[key] && 'border-primary text-primary')}
         value={filters[key]}
         onChange={(e) => setFilters({ ...filters, [key]: e.target.value })}
@@ -234,8 +248,9 @@ export function DishList({
   ];
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-full max-w-sm">
+      {/* One line, the height is what is missing on a wide screen; it wraps on a narrow one. */}
+      <div className="flex flex-wrap items-center gap-2" data-testid="filters">
+        <div className="relative min-w-40 flex-1">
           <Search
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle"
@@ -243,14 +258,11 @@ export function DishList({
           <Input
             aria-label={t('recipes.search')}
             placeholder={t('recipes.search')}
-            className="pl-8"
+            className="truncate pl-8"
             value={q}
             onChange={(e) => onSearch(e.target.value)}
           />
         </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2" data-testid="filters">
         {select(
           'country',
           sorted(
@@ -281,12 +293,19 @@ export function DishList({
           EFFORTS.slice(0, 2).map((x) => ({ value: x, label: t(`filter.effort.${x}`) })),
         )}
         {filtered && (
-          <Button size="sm" variant="ghost" className="text-primary" onClick={() => setFilters(NO_FILTER)}>
-            <X />
-            {t('filter.clear')}
-          </Button>
+          <Tip title={t('filter.clear')}>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="text-primary"
+              aria-label={t('filter.clear')}
+              onClick={() => setFilters(NO_FILTER)}
+            >
+              <X />
+            </Button>
+          </Tip>
         )}
-        <span className="ml-auto text-sm text-muted tabular" data-testid="dish-count">
+        <span className="px-1 text-sm whitespace-nowrap text-muted tabular" data-testid="dish-count">
           {t(rows.length === 1 ? 'filter.countOne' : 'filter.count', { n: rows.length })}
         </span>
         <div className="inline-flex [&>button+button]:-ml-px [&>button:first-child]:rounded-r-none [&>button:last-child]:rounded-l-none">
@@ -303,6 +322,7 @@ export function DishList({
             </Button>
           ))}
         </div>
+        {actions}
       </div>
       {view === 'table' ? (
         <SortableTable<Dish>
@@ -379,7 +399,7 @@ export function DishList({
                     aria-label={`${t('wk.reject')} ${d.name}`}
                     onClick={() => onReject(d)}
                   >
-                    <Trash2 />
+                    <X />
                   </Button>
                 )}
               </div>
@@ -407,8 +427,14 @@ export function DishList({
             </DropdownMenuItem>
             {onReject && (
               <DropdownMenuItem onSelect={() => onReject(menu.dish)}>
-                <Trash2 aria-hidden="true" />
+                <X aria-hidden="true" />
                 {t('wk.reject')}
+              </DropdownMenuItem>
+            )}
+            {onDelete && (
+              <DropdownMenuItem className="text-danger" onSelect={() => onDelete(menu.dish)}>
+                <Trash2 aria-hidden="true" />
+                {t('common.delete')}
               </DropdownMenuItem>
             )}
           </DropdownMenuContent>

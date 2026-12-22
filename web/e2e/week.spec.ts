@@ -159,6 +159,7 @@ test('proposals: other dish, a card dropped on a filled meal, iPad portrait at n
   await expect(review).not.toHaveAttribute('data-stale');
   const other = page.getByTestId('slot-4');
   await other.getByRole('button', { name: 'Autre plat' }).click();
+  await page.getByTestId('other-dish').getByRole('button', { name: 'Proposer' }).click();
   await expect(review).toHaveAttribute('data-stale');
   if (process.env.SHOTS)
     await page.getByTestId('engine-says').screenshot({ path: `${process.env.SHOTS}/says.png` });
@@ -211,7 +212,19 @@ test('proposals: other dish, a card dropped on a filled meal, iPad portrait at n
   // ↻ in a row: replaced by another dish that fits the meal, without the AI.
   const before = (await page.getByTestId('slot-4').getByTestId('row-proposal').textContent()) ?? '';
   await page.getByTestId('slot-4').getByRole('button', { name: 'Autre plat' }).click();
+  await page.getByLabel('Une envie ? (facultatif)').press('Enter'); // nothing said: at once
   await expect(page.getByTestId('slot-4').getByTestId('row-proposal')).not.toHaveText(before);
+
+  // R-PROP-04: with a wish, the AI looks for this meal alone.
+  const again = (await page.getByTestId('slot-4').getByTestId('row-proposal').textContent()) ?? '';
+  await page.getByTestId('slot-4').getByRole('button', { name: 'Autre plat' }).click();
+  await page.getByRole('button', { name: 'plus léger' }).click();
+  await expect(page.getByLabel('Une envie ? (facultatif)')).toHaveValue('plus léger');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/other-dish.png` });
+  const asked = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/engine'));
+  await page.getByTestId('other-dish').getByRole('button', { name: 'Proposer' }).click();
+  expect((await asked).postDataJSON()).toMatchObject({ instruction: 'plus léger' });
+  await expect(page.getByTestId('slot-4').getByTestId('row-proposal')).not.toHaveText(again);
 
   // ✓ then a card dragged onto that filled meal: the dish there goes to « À placer » (R-PLACE-03).
   await page.getByTestId('slot-0').getByRole('button', { name: 'Sélectionner' }).click();

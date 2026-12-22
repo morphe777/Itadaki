@@ -602,7 +602,7 @@ test('D-37: the A5 menu in black, noon and evening of every day, lines for notes
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.reload();
     await page.getByTestId('week-grid').waitFor();
-    await page.setViewportSize({ width: 559, height: 794 }); // A5
+    await page.setViewportSize({ width: 1123, height: 794 }); // A4, landscape
     await page.emulateMedia({ media: 'print' });
     const menu = page.locator('.print-area');
     const days = menu.getByTestId('print-day');
@@ -622,6 +622,12 @@ test('D-37: the A5 menu in black, noon and evening of every day, lines for notes
     });
     expect(colours.text).toEqual(['rgb(0, 0, 0)', 'rgb(85, 85, 85)']);
     expect(colours.back).toEqual(['rgba(0, 0, 0, 0)none']);
+    // A5 on the left half of the sheet, nothing beyond the fold.
+    const half = await menu.evaluate((root) =>
+      Math.max(...[root, ...root.querySelectorAll('*')].map((e) => e.getBoundingClientRect().right)),
+    );
+    expect(half).toBeGreaterThan(555);
+    expect(half).toBeLessThanOrEqual(562);
     const notes = menu.getByTestId('print-notes').locator('div');
     await expect(notes).toHaveCount(5);
     const pdf = await page.pdf({ preferCSSPageSize: true });
@@ -631,5 +637,7 @@ test('D-37: the A5 menu in black, noon and evening of every day, lines for notes
       await page.screenshot({ path: `${process.env.SHOTS}/menu-${short ? 'short' : lastNoon ? 8 : 7}.png` });
     }
     expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+    const [, width, height] = /\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/.exec(pdf.toString('latin1')) ?? [];
+    expect([Math.round(Number(width)), Math.round(Number(height))]).toEqual([842, 595]);
   }
 });

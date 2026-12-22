@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from itadaki.domain.units import UNITS
+
 # R-EFFORT-01: the scale is described here, so that it holds with prompts rewritten in Administration.
 EFFORT = (
     "effort for a home cook: simple = few steps, one cooking, hardly any watching; normal = an everyday recipe; "
@@ -13,11 +15,19 @@ EFFORT = (
 )
 
 
+# R-DESC-01
+DESCRIPTION = (
+    "what the dish is, for someone who does not know its name: one or two short sentences in the language of the "
+    "recipe, main ingredients, cooking and taste; no praise, 200 characters at most"
+)
+
+
 class IngredientOut(BaseModel):
     # R-ING-01: name = what is bought (« Carotte »), detail = how it is cut or prepared (« en julienne »).
     name: str = Field(description="what is bought, without how it is cut, e.g. Carotte")
     quantity: float | None
-    unit: str
+    # R-UNIT-01: asked from the list. An answer outside it does not lose the recipe: the form will say it.
+    unit: str = Field(description="empty when there is no quantity", json_schema_extra={"enum": ["", *UNITS]})
     detail: str = Field(default="", description="how it is cut or prepared, e.g. en julienne; empty if none")
 
 
@@ -34,6 +44,7 @@ class RecipeOut(BaseModel):
     prep_minutes: int | None = Field(default=None, ge=0, le=1440, description="preparation time in minutes")
     cook_minutes: int | None = Field(default=None, ge=0, le=1440, description="cooking time in minutes")
     effort: Literal["", "simple", "normal", "elaborate"] = Field(default="", description=EFFORT)
+    description: str = Field(default="", description=DESCRIPTION)
 
 
 class EstimateOut(BaseModel):
@@ -41,10 +52,12 @@ class EstimateOut(BaseModel):
     prep_minutes: int = Field(ge=0, le=1440, description="preparation time in minutes")
     cook_minutes: int = Field(ge=0, le=1440, description="cooking time in minutes, 0 when nothing is cooked")
     effort: Literal["simple", "normal", "elaborate"] = Field(description=EFFORT)
+    # A default, so that an answer without it still gives the times.
+    description: str = Field(default="", description=DESCRIPTION)
 
 
 class EstimatesOut(BaseModel):
-    """R-ESTIM-01"""
+    """R-ESTIM-01, R-DESC-01"""
 
     recipes: list[EstimateOut]
 

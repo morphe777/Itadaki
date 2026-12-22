@@ -1,4 +1,5 @@
 import { Plus, Trash2, Undo2 } from 'lucide-react';
+import { UnitInput } from '@/components/UnitInput';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useT } from '@/i18n';
@@ -8,6 +9,10 @@ import { cn, formatQty } from '@/lib/utils';
 
 /** An ingredient being edited: the quantity is kept as typed (« 0,5 »). */
 export type IngredientRow = { name: string; detail: string; unit: string; q: string };
+
+/** The columns, the same for the titles and for every line. */
+const COLUMNS =
+  'grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_72px_96px_32px] items-center gap-2 pointer-coarse:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_60px_88px_44px]';
 
 export const toRows = (list: Ingredient[]): IngredientRow[] =>
   list.map((i) => ({ name: i.name, detail: i.detail ?? '', unit: i.unit, q: formatQty(i.quantity) }));
@@ -50,6 +55,19 @@ export function IngredientRows({
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-sm font-medium text-muted">{legend}</legend>
+      {value.length > 0 && (
+        // For the eyes only: each field already says its name.
+        <div
+          aria-hidden="true"
+          data-testid="ingredient-columns"
+          className={cn(COLUMNS, 'text-xs text-muted')}
+        >
+          <span>{t('recipes.ingredient')}</span>
+          <span className="truncate">{t('recipes.ingredientDetail')}</span>
+          <span>{t('shopping.quantity')}</span>
+          <span>{t('shopping.unit')}</span>
+        </div>
+      )}
       {value.map((ing, n) => {
         const d = diff?.[n];
         return (
@@ -58,7 +76,7 @@ export function IngredientRows({
             data-change={d?.change || undefined}
             className={cn('flex flex-col gap-1', d?.change && CHANGE_BOX[d.change])}
           >
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_72px_88px_auto] items-center gap-2">
+            <div className={COLUMNS}>
               <Input
                 aria-label={t('recipes.ingredient')}
                 value={ing.name}
@@ -75,11 +93,7 @@ export function IngredientRows({
                 value={ing.q}
                 onChange={(e) => set(n, { q: e.target.value })}
               />
-              <Input
-                aria-label={t('shopping.unit')}
-                value={ing.unit}
-                onChange={(e) => set(n, { unit: e.target.value })}
-              />
+              <UnitInput value={ing.unit} onChange={(unit) => set(n, { unit })} />
               <Button
                 size="icon-sm"
                 variant="danger-ghost"

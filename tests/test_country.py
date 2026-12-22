@@ -17,7 +17,7 @@ def test_R_COUNTRY_01_a_country_tag_becomes_the_country():
 
 def test_R_COUNTRY_01_recipes_keep_their_country_apart_from_tags(client):
     r = client.post("/api/recipes", json={"name": "Bibimbap", "tags": ["coréen", "riz"]}).json()
-    assert (r["country"], r["tags"]) == ("KR", ["riz"])
+    assert (r["country"], r["tags"]) == ("KR", ["Riz"])
     r = client.put(f"/api/recipes/{r['id']}", json={"name": "Bibimbap", "tags": ["riz"], "country": ""}).json()
     assert r["country"] == ""  # cleared by hand
     r = client.put(f"/api/recipes/{r['id']}", json={"name": "Bibimbap", "tags": ["riz"], "country": "KR"}).json()
@@ -36,7 +36,7 @@ def test_R_COUNTRY_01_discoveries_of_the_engine_get_their_country(client, box):
     assert new["country"] == "JP"  # the fake engine tags its discoveries « japonais »
     client.patch(f"/api/weeks/{week['id']}/proposals/{new['id']}", json={"status": "kept"})
     recipe = next(r for r in client.get("/api/recipes").json() if r["name"] == new["label"])
-    assert (recipe["country"], recipe["tags"]) == ("JP", ["rapide"])
+    assert (recipe["country"], recipe["tags"]) == ("JP", ["Rapide"])
 
 
 def test_R_COUNTRY_01_migration_moves_country_tags(tmp_path):
@@ -60,4 +60,4 @@ def test_R_COUNTRY_01_migration_moves_country_tags(tmp_path):
             )
         command.upgrade(cfg, "head")
     rows = sqlite3.connect(tmp_path / "m.db").execute("SELECT country, tags FROM recipes ORDER BY id").fetchall()
-    assert [(c, json.loads(t)) for c, t in rows] == [("JP", ["rapide"]), ("", ["rapide"])]
+    assert [(c, json.loads(t)) for c, t in rows] == [("JP", ["Rapide"]), ("", ["Rapide"])]

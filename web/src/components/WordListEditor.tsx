@@ -4,14 +4,21 @@ import { useT } from '@/i18n';
 import { correctSpelling, keepSpelling } from '@/lib/spelling';
 import { cn } from '@/lib/utils';
 import { Button } from './ui/button';
+import { useSuggest } from './ui/suggest';
+
+const NONE: string[] = [];
 
 /** Same key as the server (R-EQUIP-02): case, accents and extra spaces ignored. */
 export const equipmentKey = (name: string) =>
   name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
 
+/** R-EQUIP-06, R-TAG-01: « four À PIZZA » → « Four à pizza », like the server. */
+export const tidyWord = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+
 /** A list of words shown as tags inside the field: add (Enter or « + »), remove (×). No duplicate. The field only
  * grows when its line is full. onPending: the text typed but not added yet. spelling: R-DISC-11, the word is added at
- * once, then corrected; the correction is said and can be undone. */
+ * once, then corrected; the correction is said and can be undone. suggestions: words offered while typing.
+ * keepTyped: a word typed is added when the field is left, or by a comma. */
 export function WordListEditor({
   items,
   onChange,
@@ -19,6 +26,10 @@ export function WordListEditor({
   tidy = (name) => name,
   onPending,
   spelling = false,
+  suggestions = NONE,
+  keepTyped = false,
+  id,
+  'aria-describedby': describedBy,
 }: {
   items: string[];
   onChange: (items: string[]) => void;
@@ -26,6 +37,10 @@ export function WordListEditor({
   tidy?: (name: string) => string;
   onPending?: (text: string) => void;
   spelling?: boolean;
+  suggestions?: string[];
+  keepTyped?: boolean;
+  id?: string;
+  'aria-describedby'?: string;
 }) {
   const t = useT();
   const [value, setValue] = useState('');
@@ -43,8 +58,8 @@ export function WordListEditor({
     change(twin ? now.filter((i) => i !== from) : now.map((i) => (i === from ? to : i)));
     return true;
   };
-  const add = async () => {
-    const name = tidy(value.split(/\s+/).filter(Boolean).join(' '));
+  const add = async (text = value) => {
+    const name = tidy(text.split(/\s+/).filter(Boolean).join(' '));
     if (!name) return;
     if (items.some((i) => equipmentKey(i) === equipmentKey(name))) {
       setError(t('equipment.duplicate', { name }));
@@ -61,13 +76,28 @@ export function WordListEditor({
     setChecking((c) => c.filter((x) => x !== name));
     if (right !== name && replace(name, right)) setFixed({ from: name, to: right });
   };
+  const typed = equipmentKey(value);
+  const suggest = useSuggest(
+    typed
+      ? suggestions
+          .filter(
+            (s) => equipmentKey(s).includes(typed) && !items.some((i) => equipmentKey(i) === equipmentKey(s)),
+          )
+          .sort(
+            (a, b) => Number(equipmentKey(b).startsWith(typed)) - Number(equipmentKey(a).startsWith(typed)),
+          )
+          .slice(0, 8)
+      : NONE,
+    add,
+    false,
+  );
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-start gap-2">
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: a click beside the tags goes to the input, reached by Tab */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: same */}
         <div
-          className="flex min-h-9 min-w-0 flex-1 cursor-text flex-wrap items-center gap-1 rounded-lg border border-border-strong bg-surface px-1.5 py-1 shadow-xs transition-colors focus-within:border-primary focus-within:ring-3 focus-within:ring-ring hover:border-border-hover pointer-coarse:min-h-11"
+          className="relative flex min-h-9 min-w-0 flex-1 cursor-text flex-wrap items-center gap-1 rounded-lg border border-border-strong bg-surface px-1.5 py-1 shadow-xs transition-colors focus-within:border-primary focus-within:ring-3 focus-within:ring-ring hover:border-border-hover pointer-coarse:min-h-11"
           onClick={(e) => e.target === e.currentTarget && input.current?.focus()}
         >
           {items.map((item) => (
@@ -93,7 +123,10 @@ export function WordListEditor({
             </span>
           ))}
           <input
+            {...(suggestions.length > 0 && suggest.input)}
             ref={input}
+            id={id}
+            aria-describedby={describedBy}
             aria-label={label}
             placeholder={items.length === 0 ? label : undefined}
             maxLength={60}
@@ -105,16 +138,23 @@ export function WordListEditor({
               setValue(e.target.value);
               onPending?.(e.target.value);
               setError('');
+              suggest.typed(e.target.value);
+            }}
+            onBlur={() => {
+              suggest.close();
+              if (keepTyped) add();
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              if (suggest.onKeyDown(e)) return;
+              if (e.key === 'Enter' || (keepTyped && e.key === ',')) {
                 e.preventDefault();
                 add();
               }
             }}
           />
+          {suggest.list}
         </div>
-        <Button disabled={!value.trim()} onClick={add}>
+        <Button disabled={!value.trim()} onClick={() => add()}>
           <Plus />
           {t('common.add')}
         </Button>

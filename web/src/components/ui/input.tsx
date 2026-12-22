@@ -2,7 +2,6 @@ import { ChevronDown, Info } from 'lucide-react';
 import {
   type ComponentProps,
   cloneElement,
-  type InputHTMLAttributes,
   isValidElement,
   type ReactElement,
   type ReactNode,
@@ -22,7 +21,7 @@ const field =
 
 export const compactField = 'h-8 pointer-coarse:h-10';
 
-export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...props }: ComponentProps<'input'>) {
   return <input className={cn(field, props.type === 'number' && 'tabular', className)} {...props} />;
 }
 

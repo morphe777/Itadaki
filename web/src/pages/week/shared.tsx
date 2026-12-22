@@ -132,7 +132,7 @@ export function useWeekActions(week: Week, start: string) {
   );
   const run = useMutation({
     // Without a meal: every free meal. With one: this meal only, the others stay (R-MENU-01).
-    mutationFn: (meal: { slot_id: number; instruction: string } | undefined) =>
+    mutationFn: (meal: { slot_id?: number; replace_proposal_id?: number; instruction: string } | undefined) =>
       api.post(`${base}/engine`, meal ?? {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['week', start] }),
     onError,

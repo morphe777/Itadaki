@@ -19,6 +19,7 @@ import { correctSpelling } from '@/lib/spelling';
 import { formatQty } from '@/lib/utils';
 import { DishList, recipeDish, useRecipes } from './recipes/DishList';
 import { RecipeEditor } from './recipes/RecipeEditor';
+import { useDeleteRecipe } from './recipes/useDeleteRecipe';
 
 const KEY = ['discoveries'];
 
@@ -68,6 +69,7 @@ export function DiscoveryList() {
     },
     onError,
   });
+  const askDelete = useDeleteRecipe();
   const askReject = async (d: { id: number; name: string }) => {
     const yes = await confirm({
       title: t('disc.rejectTitle'),
@@ -91,6 +93,7 @@ export function DiscoveryList() {
           if (recipe) setOpen({ recipe, edit: false });
         }}
         onReject={askReject}
+        onDelete={askDelete}
         details={(d) => {
           const recipe = byId.get(d.id);
           return recipe && <Rating d={recipe} />;
@@ -326,6 +329,7 @@ function Details({
             </a>
           )}
         </div>
+        {d.description && <p>{d.description}</p>}
         <section className="flex flex-col gap-1">
           <h3 className="font-semibold">{t('disc.ingredients', { n: d.base_servings })}</h3>
           <ul className="ml-5 list-disc">

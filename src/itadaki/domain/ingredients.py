@@ -1,4 +1,4 @@
-"""Ingredient names and units (R-ING-01, R-SHOP-02). Deterministic, no AI (D-03).
+"""Ingredient names (R-ING-01, R-SHOP-02); their units are in units.py. Deterministic, no AI (D-03).
 
 An ingredient is what is bought (« Carotte »); how it is cut or prepared is its detail (« en julienne »).
 """
@@ -124,41 +124,3 @@ def _plain(text: str) -> str:
 def key(name: str) -> str:
     """R-SHOP-02: grouping key of an ingredient: its name without detail, folded, each word in the singular."""
     return _plain(split_detail(name)[0])
-
-
-# R-SHOP-02: unit spellings that mean the same thing.
-_UNIT_ALIASES = {
-    "": "pièce",
-    "piece": "pièce",
-    "pc": "pièce",
-    "u": "pièce",
-    "unite": "pièce",
-    "c. a s": "c. à soupe",
-    "c.a.s": "c. à soupe",
-    "cas": "c. à soupe",
-    "cs": "c. à soupe",
-    "c. a soupe": "c. à soupe",
-    "cuillere a soupe": "c. à soupe",
-    "c. a c": "c. à café",
-    "c.a.c": "c. à café",
-    "cac": "c. à café",
-    "cc": "c. à café",
-    "c. a cafe": "c. à café",
-    "cuillere a cafe": "c. à café",
-}
-
-
-def unit_of(unit: str) -> str:
-    """R-SHOP-02: one spelling per unit.
-
-    « pièce(s) », « pièces » and no unit are « pièce »; « c. à s. » is « c. à soupe ».
-    """
-    u = fold(unit).replace("(s)", "").rstrip(".").strip()
-    if u in _UNIT_ALIASES:
-        return _UNIT_ALIASES[u]
-    single = " ".join(_singular(w) for w in u.split())
-    if single in _UNIT_ALIASES:
-        return _UNIT_ALIASES[single]
-    if single != u:
-        return " ".join(_singular(w) for w in unit.strip().replace("(s)", "").split())
-    return unit.strip().replace("(s)", "")

@@ -5,7 +5,7 @@ from __future__ import annotations
 import unicodedata
 from dataclasses import dataclass, field
 
-from itadaki.domain import ingredients
+from itadaki.domain import ingredients, units
 
 # R-SHOP-02: simple unit conversions. Mass in grams, volume in millilitres. Other units are kept as written.
 _MASS = {"g": 1.0, "gr": 1.0, "gramme": 1.0, "grammes": 1.0, "kg": 1000.0}
@@ -92,7 +92,7 @@ def group(needs: list[Need]) -> list[Line]:
             lines[k] = (ingredients.split_detail(n.name)[0], {}, [])
         _, amounts, meals = lines[k]
         if n.quantity is not None:
-            qty, unit = to_base(n.quantity, ingredients.unit_of(n.unit))
+            qty, unit = to_base(n.quantity, units.same(n.unit))
             assert qty is not None
             amounts[unit] = amounts.get(unit, 0.0) + qty
         if n.meal_label not in meals:

@@ -23,7 +23,7 @@ test('R-VERSION-02: a new version takes what is on screen; a version being typed
   await page.mouse.click(10, 450); // outside the window: saves and closes
   await expect(dialog).toBeHidden();
   await page.getByRole('button', { name: 'Riz version e2e' }).click();
-  await expect(versions.getByTestId('version-changes')).toContainText('Riz 200 → 150');
+  await expect(versions.getByTestId('version-changes')).toContainText('Riz 200 pièce → 150 pièce');
 });
 
 test('R-COMP-01: several components moved to another category, then deleted', async ({ page }) => {

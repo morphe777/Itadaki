@@ -1,6 +1,6 @@
 [project]
 name = "itadaki"
-version = "0.8.5"
+version = "0.8.6"
 description = "Itadaki: weekly family menus proposed by AI, and the shopping list that goes with them"
 readme = "README.md"
 license = "MIT"
@@ -14,6 +14,7 @@ dependencies = [
     "httpx>=0.29.0",
     "langgraph>=1.3.4",
     "mcp>=2,<3",
+    "pillow>=13.0.0",
     "pydantic-settings>=2.16.4",
     "pywebpush>=2.5.0",
     "sqlalchemy>=2.1.10",

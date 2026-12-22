@@ -365,7 +365,10 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
             busy={running || reviewing}
             onPatch={(slot, data) => a.patchSlot.mutate({ id: slot.id, data })}
             onSelect={(p) => a.select.mutate(p)}
-            onOther={(p) => a.other.mutate(p)}
+            onOther={(p, instruction) =>
+              // R-PROP-04: with a wish, the AI looks for it; the other meals stay.
+              instruction ? a.run.mutate({ replace_proposal_id: p.id, instruction }) : a.other.mutate(p)
+            }
             onReject={(p) => a.setStatus.mutate({ id: p.id, status: 'rejected' })}
             onRedo={setRedo}
             onEditPlate={(proposal) => setPlate({ proposal })}
@@ -628,7 +631,7 @@ function AddRecipe({
   );
 }
 
-/** A5 portrait menu for the kitchen wall, in pure black to save ink. One block per day, always with its noon and its
+/** A5 menu for the kitchen wall, on half an A4 sheet (see styles.css), in pure black to save ink. One block per day, always with its noon and its
  * evening, empty when there is no meal, so that the gaps show; lines for notes at the bottom. The last noon of the
  * week, on the day it starts again, gets its block only when a meal is planned on it. */
 function PrintMenu({ week, byId }: { week: Week; byId: Map<number, Proposal> }) {

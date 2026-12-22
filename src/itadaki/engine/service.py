@@ -195,13 +195,13 @@ ESTIMATED_AT_ONCE = 25  # recipes in one AI call
 
 
 def estimate_missing(sessions: Callable[[], Any], llm: LLM) -> int:
-    """R-ESTIM-01: the AI gives the times and the effort nobody gave.
+    """R-ESTIM-01, R-DESC-01: the AI gives the times, the effort and the description nobody gave.
     Asked once: what is known is never asked nor replaced. A failure does not stop the menu. Returns how many."""
     with sessions() as db, db.begin():
         overrides = get_config(db).prompts
         asked: list[dict[str, Any]] = []
         for r in db.scalars(select(Recipe).where(Recipe.status != "failed").order_by(Recipe.id)):
-            if not r.effort or (r.prep_minutes is None and r.cook_minutes is None):
+            if not r.effort or not r.description or (r.prep_minutes is None and r.cook_minutes is None):
                 items = [f"{i.quantity or ''} {i.unit} {i.name} {i.detail}".strip() for i in r.ingredients]
                 asked.append({"id": f"r{r.id}", "name": r.name, "ingredients": items, "steps": r.steps})
     done = 0
@@ -232,6 +232,7 @@ def _store_estimate(db: Session, e: EstimateOut) -> int:
     if r is None:
         return 0
     r.effort = r.effort or e.effort
+    r.description = r.description or e.description.strip()[:500]
     if r.prep_minutes is None and r.cook_minutes is None:
         r.prep_minutes, r.cook_minutes = e.prep_minutes, e.cook_minutes
     return 1
@@ -400,6 +401,7 @@ def build_input(
     payload = {
         **_context(db, week, cfg, locked),
         "instruction": instruction,
+        "replaces": next((proposal_label(db, p) for p in week.proposals if p.id == replace_id), ""),  # R-PROP-04
         "previous": [proposal_label(db, p) for p in week.proposals if p.status == "proposed" and only is None],
     }
     return EngineInput(

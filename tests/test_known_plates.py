@@ -6,9 +6,8 @@ import pytest
 
 from tests.conftest import make_known_plate, seed
 from tests.test_api import configure, open_week, run_engine
+from tests.test_photos import PNG
 from tests.test_week_page import only_meals
-
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 
 
 @pytest.fixture

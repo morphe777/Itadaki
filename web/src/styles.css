@@ -254,11 +254,12 @@ input[type="number"]::-webkit-outer-spin-button {
   }
 }
 
-/* A5 print of the menu: only the element marked .print-area, in black on white. No margin on the page itself: the
+/* Print of the menu: only the element marked .print-area, in black on white, A5 on the left half of an A4 sheet, which is
+   then folded in two (home printers rarely take A5). No margin on the page itself: the
    browser then has no room for its own header and footer (date, address, page number). */
 @media print {
   @page {
-    size: A5 portrait;
+    size: A4 landscape;
     margin: 0;
   }
   html,
@@ -274,7 +275,9 @@ input[type="number"]::-webkit-outer-spin-button {
   }
   .print-area {
     position: absolute;
-    inset: 0;
+    top: 0;
+    left: 0;
+    width: 148.5mm;
   }
 }
 

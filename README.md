@@ -13,7 +13,7 @@ Plans the family's weekly menu with an AI menu engine, then builds the shopping 
 - Recipes (country, equipment, preparation and cooking times, photo, versions), imported from a web page, dish ideas and plate components.
 - Kitchen mode: quantities for the guests, one step at a time, timers, screen kept on.
 - Meals rated in two taps (Failed, To improve, Make again); the ratings reach the recipes and the menu engine. Morning reminder by Web Push (app added to the iPhone Home Screen).
-- Search everywhere (Cmd+K), printed menu in A5 portrait, day and night themes, French or English interface.
+- Search everywhere (Cmd+K), printed menu in A5 on half an A4 sheet, day and night themes, French or English interface.
 - REST API (`/api`) and an MCP server (`/mcp`, Bearer token created in Administration): read everything, add and update recipes, plate components and dish ideas with a « write » token; nothing is deleted through it.
 
 ## Stack

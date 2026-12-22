@@ -83,6 +83,7 @@ class Recipe(Base):
     prep_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)  # R-TIME-01: None = unknown
     cook_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     effort: Mapped[str] = mapped_column(String(10), default="")  # R-EFFORT-01: "" = unknown
+    description: Mapped[str] = mapped_column(Text, default="")  # R-DESC-01: what the dish is, in a sentence or two
     to_change: Mapped[str] = mapped_column(Text, default="")  # R-RATE-01: what to change, « to improve » only
     source_rating: Mapped[float | None] = mapped_column(Float, nullable=True)  # R-DISC-03: of its page, out of 5
     source_reviews: Mapped[int] = mapped_column(Integer, default=0)

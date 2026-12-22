@@ -63,7 +63,7 @@ def test_R_SHOP_02_unit_spellings_are_merged():
         ]
     )
     by = {x.name: x for x in lines}
-    assert (by["Huile d'olive"].quantity, by["Huile d'olive"].unit) == (1.5, "c. à soupe")
+    assert (by["Huile d'olive"].quantity, by["Huile d'olive"].unit) == (1.5, "c. à s.")
     assert (by["Ail"].quantity, by["Ail"].unit) == (3, "gousse")
 
 

@@ -3,15 +3,12 @@ import { Check, TriangleAlert } from 'lucide-react';
 import { Tip } from '@/components/ui/tooltip';
 import { useT } from '@/i18n';
 import { cn } from '@/lib/utils';
-import { equipmentKey, WordListEditor } from './WordListEditor';
-
-/** R-EQUIP-06: « four À PIZZA » → « Four à pizza », like the server. */
-const tidy = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+import { equipmentKey, tidyWord, WordListEditor } from './WordListEditor';
 
 /** R-EQUIP-02: the equipment list of Administration. */
 export function EquipmentListEditor(props: { items: string[]; onChange: (items: string[]) => void }) {
   const t = useT();
-  return <WordListEditor {...props} label={t('equipment.new')} tidy={tidy} />;
+  return <WordListEditor {...props} label={t('equipment.new')} tidy={tidyWord} />;
 }
 
 /** R-EQUIP-01: the equipment a recipe or a component needs, ticked in the Administration list. An item missing

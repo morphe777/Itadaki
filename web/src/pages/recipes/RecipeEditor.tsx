@@ -7,6 +7,7 @@ import { countryOptions } from '@/components/Flag';
 import { fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
 import { type PhotoChange, PhotoPicker, savePhoto } from '@/components/RecipePhoto';
 import { RecipeVersions } from '@/components/RecipeVersions';
+import { TagsInput } from '@/components/TagsInput';
 import { Button } from '@/components/ui/button';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Dialog } from '@/components/ui/dialog';
@@ -16,12 +17,6 @@ import { errorText, useLang, useT } from '@/i18n';
 import { api, EFFORTS, PROTEINS, type Recipe, STARCHES, STATUSES, type Status } from '@/lib/api';
 import { useChanged, useConfig } from '@/lib/hooks';
 import { fetchPicture, shrink } from '@/lib/image';
-
-export const splitList = (s: string) =>
-  s
-    .split(',')
-    .map((x) => x.trim())
-    .filter(Boolean);
 
 export const minutesText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
 export const minutesValue = (s: string) => (s.trim() === '' ? null : Math.round(Number(s)));
@@ -61,7 +56,8 @@ export function RecipeEditor({
   const [servings, setServings] = useState(recipe?.base_servings ?? 4);
   const [status, setStatus] = useState<Status>(recipe?.status ?? 'discovery');
   const [toChange, setToChange] = useState(recipe?.to_change ?? '');
-  const [tags, setTags] = useState(recipe?.tags.join(', ') ?? '');
+  const [description, setDescription] = useState(recipe?.description ?? '');
+  const [tags, setTags] = useState(recipe?.tags ?? []);
   const [equipment, setEquipment] = useState(recipe?.equipment ?? []);
   const catalog = useConfig().data?.equipment ?? [];
   const [ingredients, setIngredients] = useState(toRows(recipe?.ingredients ?? []));
@@ -93,6 +89,7 @@ export function RecipeEditor({
   const [error, setError] = useState('');
   const done = () => {
     qc.invalidateQueries({ queryKey: ['recipes'] });
+    qc.invalidateQueries({ queryKey: ['tags'] });
     qc.invalidateQueries({ queryKey: ['discoveries'] });
     qc.invalidateQueries({ queryKey: ['week'] }); // R-RECIPE-01: a deleted recipe leaves the weeks
     onClose();
@@ -105,7 +102,8 @@ export function RecipeEditor({
       base_servings: servings,
       status,
       to_change: status === 'improve' ? toChange.trim() : '',
-      tags: splitList(tags),
+      tags,
+      description: description.trim(),
       equipment,
       ingredients: fromRows(ingredients),
       steps: steps
@@ -143,7 +141,7 @@ export function RecipeEditor({
   // R-DIALOG-01: a click outside saves what was changed and closes; an invalid form stays open.
   const changed = useChanged([
     [name, servings, status, toChange, tags, equipment, ingredients, steps, notes, url],
-    [country, prep, cook, effort, originalName, starch, protein],
+    [country, prep, cook, effort, originalName, starch, protein, description],
   ]);
   const form = useRef<HTMLFormElement>(null);
   return (
@@ -243,8 +241,17 @@ export function RecipeEditor({
             value={protein}
             onChange={setProtein}
           />
-          <Field label={t('recipes.tagsHelp')} className="sm:col-span-3">
-            <Input value={tags} onChange={(e) => setTags(e.target.value)} />
+          <Field label={t('recipes.description')} hint={t('hint.description')} className="sm:col-span-3">
+            <Textarea
+              rows={2}
+              maxLength={500}
+              className="min-h-0"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </Field>
+          <Field label={t('recipes.tags')} hint={t('hint.tags')} className="sm:col-span-3">
+            <TagsInput items={tags} onChange={setTags} />
           </Field>
           <GroupField label={t('recipes.equipment')} className="sm:col-span-3">
             <EquipmentPicker catalog={catalog} value={equipment} onChange={setEquipment} />

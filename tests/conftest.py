@@ -1,19 +1,25 @@
 from __future__ import annotations
 
+import shutil
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 
+from itadaki import security
 from itadaki.app import create_app
 from itadaki.config import Settings
+from itadaki.db import make_engine, migrate
 from itadaki.engine.fake import FakeLLM, FakeWeb
 
 # Fixed clock: Monday 21-12-2026, 10:00 in Paris (planning day). Never the real day.
 NOW = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
 PASSWORD = "correct horse battery"
+# The same hash with the least work: every test creates a password, none is about how long it takes.
+security._hasher = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
 
 
 class Box:
@@ -29,9 +35,23 @@ def box() -> Box:
     return b
 
 
+@pytest.fixture(scope="session")
+def empty_base(tmp_path_factory) -> Path:
+    """An empty base with every migration done, once per session: each test starts from its own copy."""
+    path = tmp_path_factory.mktemp("base") / "itadaki.db"
+    engine = make_engine(path)
+    migrate(engine)
+    with engine.connect() as c:
+        c.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+    engine.dispose()
+    return path
+
+
 @pytest.fixture
-def app(tmp_path: Path, box: Box):
+def app(tmp_path: Path, box: Box, empty_base: Path):
     settings = Settings(data_dir=tmp_path / "data", secure_cookies=False, commit="abc1234", scheduler=False)
+    settings.data_dir.mkdir()
+    shutil.copy(empty_base, settings.db_path)
     return create_app(
         settings,
         clock=lambda: NOW,
