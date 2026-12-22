@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from itertools import chain, zip_longest
 from typing import Protocol
 
 import httpx
@@ -131,20 +132,20 @@ def _ask[R: _HasUrl](one: Callable[[str], list[R]], query: str) -> list[R] | Non
 
 
 def combined[R: _HasUrl](searches: list[Callable[[str], list[R]]]) -> Callable[[str], list[R]]:
-    """Query every provider; one that fails is skipped (logged), the others still answer."""
+    """Query every provider; one that fails is skipped (logged), the others still answer. R-SEARCH-03: results
+    alternate, the first of each provider, then the second…: the callers read only the first ones."""
 
     def search(query: str) -> list[R]:
         seen: set[str] = set()
         out: list[R] = []
-        # R-ENG-01: every provider at the same time; results merged in provider order.
+        # R-ENG-01: every provider at the same time.
         with ThreadPoolExecutor(max_workers=len(searches)) as pool:
             answers = list(pool.map(lambda one: _ask(one, query), searches))
         failures = sum(1 for a in answers if a is None)
-        for results in answers:
-            for r in results or []:
-                if r.url not in seen:
-                    seen.add(r.url)
-                    out.append(r)
+        for r in chain.from_iterable(zip_longest(*(a or [] for a in answers))):
+            if r is not None and r.url not in seen:
+                seen.add(r.url)
+                out.append(r)
         if failures == len(searches):
             raise RuntimeError("every search provider failed")
         return out

@@ -2,6 +2,10 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the complete menu generation.
 
+## [0.8.8] - 2026-12-22
+### Fixed
+- Internet search with several providers: their results alternate. Only the first pages found are read, and those of the first provider took every place. Same for the photos.
+
 ## [0.8.7] - 2026-12-22
 ### Added
 - Recipe form: « Suggest the steps ». The AI writes them, one per line, from the name, the description and the ingredients, and from similar recipes found on the internet. Nothing is saved until the form is.

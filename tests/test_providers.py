@@ -126,6 +126,20 @@ def test_R_SEARCH_01_a_failing_provider_does_not_stop_the_others():
         websearch.combined([broken])("q")
 
 
+def test_R_SEARCH_03_results_alternate_between_the_providers():
+    def provider(*urls: str):
+        return lambda q: [websearch.WebResult("t", f"https://{u}.example.test", "s") for u in urls]
+
+    def found(*searches) -> str:
+        return " ".join(r.url.split("/")[2].split(".")[0] for r in websearch.combined(list(searches))("q"))
+
+    # Only the first pages are read: each provider has its best ones there. A page found twice counts once.
+    assert found(provider("a1", "a2", "a3"), provider("b1", "a1", "b3")) == "a1 b1 a2 a3 b3"
+    # One that finds less, or nothing, leaves its place to the other.
+    assert found(provider("a1"), provider("b1", "b2", "b3")) == "a1 b1 b2 b3"
+    assert found(provider(), provider("b1", "b2")) == "b1 b2"
+
+
 def test_R_AI_02_models_list_of_an_openai_compatible_provider(monkeypatch):
     seen = {}
 

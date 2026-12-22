@@ -235,7 +235,7 @@
   "admin.baseUrl": "API address",
   "admin.claudeWebSearch": "Claude's built-in web search",
   "admin.search": "Internet search",
-  "admin.searchHelp": "Search engines queried to find new recipes. Every enabled engine is queried; if one is down, the others answer.",
+  "admin.searchHelp": "Search engines queried to find new recipes. Every enabled engine is queried and their results alternate; if one is down, the others answer.",
   "admin.searchEmpty": "No search engine. The menu engine works without, or uses Claude's built-in search.",
   "admin.enabled": "Enabled",
   "admin.apiKey": "API key",

@@ -235,7 +235,7 @@
   "admin.baseUrl": "Adresse de l'API",
   "admin.claudeWebSearch": "Recherche internet intégrée de Claude",
   "admin.search": "Recherche internet",
-  "admin.searchHelp": "Moteurs interrogés pour trouver de nouvelles recettes. Tous les moteurs activés sont interrogés ; s'il y en a un en panne, les autres répondent.",
+  "admin.searchHelp": "Moteurs interrogés pour trouver de nouvelles recettes. Tous les moteurs activés sont interrogés et leurs résultats alternent ; s'il y en a un en panne, les autres répondent.",
   "admin.searchEmpty": "Aucun moteur de recherche. Le moteur de menus s'en passe, ou utilise la recherche intégrée de Claude.",
   "admin.enabled": "Activé",
   "admin.apiKey": "Clé d'API",
