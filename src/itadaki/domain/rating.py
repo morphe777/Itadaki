@@ -1,8 +1,12 @@
 """Meal ratings (R-RATE-01). Deterministic, no AI (D-03).
 
-A past meal with a dish is rated in two taps: Failed, Good or Make again. The rating is that of the whole meal
-(not per person). It is kept on the meal, and on the recipe as its last rating; a composed plate keeps it on the
-meal (its combination of components).
+A past meal with a dish is rated in two taps: Failed, To improve or Make again. The rating is that of the whole meal
+(not per person). It is kept on the meal, and it becomes the status of what was eaten:
+
+- recipe: failed = never proposed again; improve = proposed after the others; again = proposed first. A recipe never
+  rated is a discovery, however it entered the base.
+- composed plate (R-PLATE-04): failed = this combination is never proposed again; again = a known plate, kept with the
+  recipes; improve = forgotten.
 """
 
 from __future__ import annotations
@@ -12,17 +16,11 @@ from datetime import date, timedelta
 from itadaki.domain.versions import RATINGS
 
 PENDING_DAYS = 7  # meals of the last 7 days, before today, can still be rated from the « Rate » page
+DISCOVERY = "discovery"
+STATUSES = (DISCOVERY, *RATINGS)
+KNOWN = ("improve", "again")
 
-__all__ = ["PENDING_DAYS", "RATINGS", "pending_window", "status_after"]
-
-
-def status_after(status: str, rating: str) -> str:
-    """R-RATE-01: Failed makes the recipe failed (never proposed again); Good or Make again validates one to test."""
-    if rating == "failed":
-        return "failed"
-    if rating in ("good", "again") and status == "to_test":
-        return "validated"
-    return status
+__all__ = ["DISCOVERY", "KNOWN", "PENDING_DAYS", "RATINGS", "STATUSES", "pending_window"]
 
 
 def pending_window(today: date) -> tuple[date, date]:

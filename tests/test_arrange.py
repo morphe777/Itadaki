@@ -101,7 +101,7 @@ def test_R_PLACE_06_a_proposal_stays_a_proposal(client, app):
     by_position = {s["position"]: s["proposal_id"] for s in w["slots"]}
     names = {p["id"]: p["label"] for p in w["proposals"]}
     assert by_position[thu] is None and names[by_position[fri]] == "Gratin"
-    planned = [p["planned_position"] for p in w["proposals"] if p["status"] == "proposed" and not p["bonus"]]
+    planned = [p["planned_position"] for p in w["proposals"] if p["status"] == "proposed"]
     assert sorted(planned) == [thu, fri]  # one seen on Thursday, the other still behind the placed dish
 
 

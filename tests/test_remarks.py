@@ -25,7 +25,7 @@ class Table:
 
     def __init__(self, client, meals, **config):
         self.client = client
-        configure(client, typical_week=typical(client, meals), bonus_count=0, **config)
+        configure(client, typical_week=typical(client, meals), **config)
         week = open_week(client)
         self.url = f"/api/weeks/{week['id']}"
         self.id = week["id"]
@@ -190,7 +190,7 @@ def test_R_MENU_12_a_menu_just_made_is_read_and_one_meal_done_again_keeps_the_ot
     first = t.slots[0]["position"]
     assert not w["engine_review"]["stale"]
     assert (first, "Trop de féculents") in t.shorts()
-    last = next(p for p in w["proposals"] if p["planned_position"] == t.slots[2]["position"] and not p["bonus"])
+    last = next(p for p in w["proposals"] if p["planned_position"] == t.slots[2]["position"])
     dish(client, "Nouveau", "Brocoli")
     w = run_engine(client, t.id, replace_proposal_id=last["id"])
     assert (first, "Trop de féculents") in t.shorts() and not w["engine_review"]["stale"]

@@ -14,12 +14,11 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from itadaki.domain import foods, menu
+from itadaki.domain import foods, menu, rating
 from itadaki.domain.config import AppConfig
 from itadaki.models import Component, Proposal, Recipe, Slot, Week
 from itadaki.services import (
     check_context,
-    main_foods,
     proposal_effort,
     proposal_label,
     proposal_minutes,
@@ -76,8 +75,6 @@ def locked(db: Session, position: int, name: str, recipe: Recipe | None, p: Prop
         starch = next((x.starch for x in chosen if x.category == "starch"), "")
         protein = next((x.protein for x in chosen if x.category == "protein"), "")
         return menu.Locked(position, name, starch, protein, ids)
-    if p is not None and p.draft:
-        return menu.Locked(position, name, *main_foods(p.draft))
     items: list[tuple[str, float | None, str]] = [(name, None, "")]
     return menu.Locked(position, name, foods.starch_of(items), foods.protein_of(items))
 
@@ -85,7 +82,7 @@ def locked(db: Session, position: int, name: str, recipe: Recipe | None, p: Prop
 def on_table(week: Week) -> dict[int, Proposal]:
     """The dish seen on each meal that is not fixed: the one placed, else the one proposed there."""
     by_id = {p.id: p for p in week.proposals}
-    planned = {p.planned_position: p for p in week.proposals if p.status == "proposed" and not p.bonus}
+    planned = {p.planned_position: p for p in week.proposals if p.status == "proposed"}
     out = {}
     for s in week.slots:
         if not s.covered or s.fixed or s.off_track:
@@ -105,29 +102,29 @@ def dish_names(db: Session, week: Week) -> dict[str, str]:
 def brief_of(db: Session, week: Week, cfg: AppConfig) -> tuple[menu.Brief, menu.Menu]:
     """The menu on the table, for the rules and for the critics. A fixed meal is locked: nobody can change it."""
     table = on_table(week)
-    last, since = served_before(db, week), recent_limit(week, cfg)
+    (last, last_plates), since = served_before(db, week), recent_limit(week, cfg)
     options: dict[str, menu.Option] = {}
     chosen: menu.Menu = {}
     for position, p in table.items():
         if p.kind == "plate":
             chosen[position] = menu.Choice(component_ids=tuple(p.component_ids))
             continue
+        r = p.recipe
+        if r is None:
+            continue
         ref = f"p{p.id}"
         chosen[position] = menu.Choice(ref=ref)
-        r, draft = p.recipe, p.draft or {}
-        starch, protein = (recipe_starch(r), recipe_protein(r)) if r else main_foods(draft)
-        items = [f"{i['name']} {i.get('detail') or ''}".strip() for i in draft.get("ingredients", [])]
         options[ref] = menu.Option(
             ref=ref,
-            kind="new" if p.source == "new" else "known",
+            kind="new" if r.status == rating.DISCOVERY else "known",
             name=proposal_label(db, p),
-            ingredients=tuple(recipe_dish(r).ingredients if r else items),
-            equipment=tuple(r.equipment if r else draft.get("equipment", [])),
+            ingredients=tuple(recipe_dish(r).ingredients),
+            equipment=tuple(r.equipment),
             minutes=proposal_minutes(p),
             effort=proposal_effort(p),
-            starch=starch,
-            protein=protein,
-            recent=r is not None and r.id in last and last[r.id] >= since,
+            starch=recipe_starch(r),
+            protein=recipe_protein(r),
+            recent=r.id in last and last[r.id] >= since,
         )
     slots = sorted(week.slots, key=lambda s: s.position)
     brief = menu.Brief(
@@ -144,6 +141,7 @@ def brief_of(db: Session, week: Week, cfg: AppConfig) -> tuple[menu.Brief, menu.
             if s.covered and s.fixed and not s.off_track
         ],
         rules=rules_of(cfg),
+        recent_plates={k for k, day in last_plates.items() if day >= since},
         check=check_context(db, cfg),
         language=cfg.language,
     )

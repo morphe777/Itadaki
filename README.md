@@ -8,11 +8,11 @@ Plans the family's weekly menu with an AI menu engine, then builds the shopping 
 - Time, effort and leftovers of each meal in the typical week: an ordinary evening gets a quick dish, a quiet one an elaborate dish or a discovery. The AI estimates the missing times and efforts once.
 - « The engine notes »: the rules are checked again after every change, without AI; the AI reads the menu again on request. One button puts the dishes of the week on the days that suit them best, without AI.
 - Discovery engine: complete recipes (quantities, steps, photo) found on the internet, best rated page first, stocked every night or on request, never a dish already known or rejected.
-- Composed plates: one protein, one starch, one to four vegetables and a sauce, with starter components.
+- Composed plates: one protein, one starch, one to four vegetables and a sauce, with starter components. A plate rated « Make again » is kept, with its photo, and proposed first.
 - Shopping list computed from the placed meals, scaled to the number of guests: one line per ingredient (quantities summed, unit spellings merged), grouped by store category.
 - Recipes (country, equipment, preparation and cooking times, photo, versions), imported from a web page, dish ideas and plate components.
 - Kitchen mode: quantities for the guests, one step at a time, timers, screen kept on.
-- Meals rated in two taps (Rejected, Good, Make again); the ratings reach the recipes and the menu engine. Morning reminder by Web Push (app added to the iPhone Home Screen).
+- Meals rated in two taps (Failed, To improve, Make again); the ratings reach the recipes and the menu engine. Morning reminder by Web Push (app added to the iPhone Home Screen).
 - Search everywhere (Cmd+K), printed menu in A5 portrait, day and night themes, French or English interface.
 - REST API (`/api`) and an MCP server (`/mcp`, Bearer token created in Administration): read everything, add and update recipes, plate components and dish ideas with a « write » token; nothing is deleted through it.
 

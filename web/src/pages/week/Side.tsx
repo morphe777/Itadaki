@@ -464,8 +464,13 @@ function TraceDialog({ weekId, onClose }: { weekId: number; onClose: () => void 
       ) : (
         <div className="flex flex-col gap-5 text-sm">
           <div className="flex flex-col gap-1 text-muted">
-            <p>{t('trace.offered', trace.offered)}</p>
-            <p>{t('trace.share', trace.share)}</p>
+            <p>{t('trace.offered', { ...trace.offered, plates: trace.offered.plates ?? 0 })}</p>
+            <p>
+              {t('trace.share', {
+                discoveries: trace.share.discoveries_max ?? trace.share.discoveries ?? 0,
+                plates: trace.share.plates ?? t('trace.free'),
+              })}
+            </p>
           </div>
           {trace.dropped.length > 0 && (
             <details>

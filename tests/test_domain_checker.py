@@ -8,7 +8,7 @@ def ctx(**kw):
 
 
 def test_valid_menu_has_no_remark():
-    assert check([Dish("Poulet aux herbes", ["Poulet", "Thym"], ["Four"], 1, "validated")], ctx()) == []
+    assert check([Dish("Poulet aux herbes", ["Poulet", "Thym"], ["Four"], 1, "again")], ctx()) == []
 
 
 def test_R_CHK_01_excluded_ingredient_accent_and_case_insensitive():
@@ -26,9 +26,9 @@ def test_R_CHK_03_duplicate_recipe_name_or_plate():
         Dish("A", [], [], 1),
         Dish("a", [], [], 2),
         Dish("B", [], [], 1),
-        Dish("P", [], [], None, "validated", (1, 2, 3)),
+        Dish("P", [], [], None, "again", (1, 2, 3)),
     ]
-    dishes.append(Dish("P2", [], [], None, "validated", (1, 2, 3)))
+    dishes.append(Dish("P2", [], [], None, "again", (1, 2, 3)))
     r = check(dishes, ctx(expected_count=5))
     assert len(r) == 3
 

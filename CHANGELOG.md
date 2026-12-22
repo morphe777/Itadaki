@@ -2,7 +2,30 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the complete menu generation.
 
-## [Unreleased]
+## [0.8.5] - 2026-12-22
+Before updating: copy the database. This version turns it into its new form, and there is no way back without the copy.
+
+### Added
+- Recipes: thumbnails or table, and filters that add up (country, status, tag, equipment, time, effort), the same in every tab.
+- « Add to my week »: from a thumbnail, or by a right click in the table, on the week to plan, the one going on or the next one. The dish waits in « To place »; twice in the same week is refused.
+- Known plates: a composed plate rated « Make again » is kept in the new tab « Plates », may have a photo, and is proposed first. A failed plate is never proposed again.
+- « What to change next time », on a recipe rated « To improve ».
+- Week: a fixed meal can be freed for one week only (padlock, or ⋯ menu), then put back. The typical week does not change.
+- Recipe and component forms: an « i » says which of the two a dish is. A recipe with neither starch nor vegetable is said when it is saved.
+- MCP server: an update is refused when the item was changed meanwhile (`updated_at`).
+
+### Changed
+- One status for a recipe: its last rating. Discovery (never rated), Make again, To improve, Failed. « To test » and the discoveries are now the same thing.
+- Ratings: Failed, To improve, Make again. Former « Good » ratings become « To improve »; a validated recipe never rated becomes « Make again ».
+- A discovery stays one until its meal is rated, even once selected.
+- Failed dishes are hidden from the lists and the search; the status filter shows them.
+- Administration: composed plates are a share in % (empty: the AI decides), with a number of new plates a week.
+- « Other dish » picks, without AI, among the recipes, the known plates and the discoveries.
+- Plate composition: the lists are in alphabetical order.
+
+### Removed
+- « Other ideas » of the week and their settings.
+- A meal outside tracking no longer creates a recipe.
 
 ## [0.8.4] - 2026-12-21
 ### Added

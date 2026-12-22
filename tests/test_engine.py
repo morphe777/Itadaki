@@ -49,7 +49,7 @@ def brief(count=3, options=None, pieces=(), excluded=(), **kw):
     )
 
 
-def make_input(b=None, max_iterations=3, bonus=1, **kw):
+def make_input(b=None, max_iterations=3, **kw):
     b = b or brief()
     return EngineInput(
         brief=b,
@@ -57,7 +57,6 @@ def make_input(b=None, max_iterations=3, bonus=1, **kw):
         meals={m.position: {"slot": m.position, "meal": m.label, "max_minutes": m.max_minutes} for m in b.meals},
         dishes=[{"ref": o.ref, "kind": o.kind, "name": o.name, "minutes": o.minutes} for o in b.options.values()],
         components=[{"id": p.id, "name": p.name, "category": p.category} for p in b.pieces.values()],
-        bonus_count=bonus,
         max_iterations=max_iterations,
         prompts={},
         **kw,
@@ -86,11 +85,10 @@ class Chef(FakeLLM):
 
 
 def test_menu_accepted_first_time():
-    llm, b = FakeLLM(), brief(new_wanted=1)
+    llm, b = FakeLLM(), brief(new_max=1)
     res = run_engine(make_input(b), llm)
     assert res.iterations == 1 and res.remarks == []
     assert names(b, res) == ["Curry", "Hachis", "Bibim"]
-    assert res.bonus == ["r3"]
     assert [t for t, _ in llm.calls].count("nutritionist") == 1
 
 
@@ -181,6 +179,7 @@ def test_R_MENU_04_season_recent_and_component():
         options=[known(1, "Curry", recent=True)],
         pieces=PIECES,
         plates_wanted=2,
+        new_plates_max=2,
         rules=menu.Rules(no_starch_in_a_row=False),
     )
     chosen = {
@@ -196,16 +195,47 @@ def test_R_MENU_04_season_recent_and_component():
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        ((10, 2, 5, 40, 30, True), (2, 5)),  # the normal week
-        ((10, 2, 5, 40, 0, True), (0, 5)),  # no discovery in stock: more recipes
-        ((10, 2, 5, 1, 30, True), (4, 5)),  # few recipes: discoveries take over
-        ((10, 2, 5, 0, 2, True), (2, 8)),  # then plates
-        ((10, 2, 5, 4, 3, False), (3, 0)),  # no full plate possible
-        ((1, 0, 0, 40, 30, True), (0, 0)),
+        # meals, known, new, new_left, plates, known_plates, new_plates_left -> new_max, plates, new_plates_max
+        ((10, 40, 30, 2, None, 6, 2), (2, None, 2)),  # the normal week: the AI chooses the plates
+        ((10, 40, 30, 2, 5, 6, 2), (2, 5, 2)),  # half of plates asked
+        ((10, 40, 30, 2, 5, 1, 2), (2, 5, 4)),  # one known plate only: the others are new
+        ((10, 40, 30, 2, None, 0, 2), (2, None, 10)),  # no known plate: they are all new
+        ((10, 1, 30, 2, 5, 6, 2), (4, 5, 2)),  # few known recipes: more discoveries
+        ((10, 0, 2, 2, 5, 6, 2), (2, 8, 5)),  # then more plates
+        ((10, 4, 3, 2, 5, 0, None), (3, 0, 0)),  # no plate can be composed
+        ((1, 40, 30, 0, None, 3, 0), (0, None, 0)),
     ],
 )
 def test_R_MENU_02_shares(args, expected):
-    assert menu.shares(*args) == expected
+    s = menu.shares(*args)
+    assert (s.new_max, s.plates, s.new_plates_max) == expected
+
+
+def test_R_MENU_02_too_many_discoveries_or_new_plates_are_remarked():
+    known_plate = {"p1": (10, 11, 12)}
+    options = [new(i, f"N{i}") for i in range(1, 4)]
+    b = brief(4, options, PIECES, new_max=1, plates=known_plate, new_plates_max=0)
+    chosen = {
+        0: menu.Choice("d1"),
+        1: menu.Choice("d2"),
+        2: menu.Choice(component_ids=(12, 10, 11)),  # known, whatever the order
+        3: menu.Choice(component_ids=(13, 11, 12)),
+    }
+    found = [(r.position, r.short) for r in menu._share_remarks(b, menu._dishes(b, chosen))]
+    assert found == [(1, "Trop de découvertes"), (3, "Trop d'assiettes nouvelles")]
+    b.plates_wanted = 1
+    assert (3, "Trop d'assiettes composées") in [(r.position, r.short) for r in menu.wishes(b, chosen)]
+
+
+def test_R_MENU_04_a_plate_served_recently_is_remarked():
+    b = brief(1, pieces=PIECES, recent_plates={(10, 11, 12)}, rules=menu.Rules(in_season=False))
+    found = menu.wishes(b, {0: menu.Choice(component_ids=(12, 11, 10))})
+    assert len(found) == 1 and "servi il y a peu" in found[0].text
+
+
+def test_R_RATE_01_to_make_again_comes_before_to_improve():
+    options = [known(1, "Moyen", ingredients=("x",)), known(2, "Super", ingredients=("x",), again=True)]
+    assert [o.name for o in menu.shortlist(options, [meal(0)], 5)] == ["Super", "Moyen"]
 
 
 def test_R_MENU_02_shortlist_keeps_dishes_for_the_short_meals():
@@ -238,9 +268,9 @@ def weeks():
 
     finds = [new(i, f"Trouvé {i}", minutes=20 + i, ingredients=("Tomates",)) for i in range(1, 6)]
     allergy = ["cacahuète"]
-    yield brief(14, stock(40), PIECES, allergy, new_wanted=2, plates_wanted=5)
-    yield brief(14, stock(3), PIECES, allergy, new_wanted=2, plates_wanted=5)
-    yield brief(14, stock(20) + finds, (), allergy, new_wanted=2)
+    yield brief(14, stock(40), PIECES, allergy, new_max=2, plates_wanted=5)
+    yield brief(14, stock(3), PIECES, allergy, new_max=2, plates_wanted=5)
+    yield brief(14, stock(20) + finds, (), allergy, new_max=2)
     yield brief(5, stock(8) + finds, PIECES, meals=[meal(i, 25) for i in range(5)])
     yield brief(5, stock(8), PIECES, ["riz"], plates_wanted=5)
     yield brief(1, stock(2), (), allergy)
@@ -266,7 +296,7 @@ class HostileChef(FakeLLM):
             bad = kinds[(i + self.turn) % 5]
             if bad is not None:
                 out.append(ChoiceOut(slot=m["slot"], **bad))
-        return ChefOut(meals=[*out, ChoiceOut(slot=77, dish=refs[0])], spare=["r999", refs[0], refs[0]])
+        return ChefOut(meals=[*out, ChoiceOut(slot=77, dish=refs[0])])
 
 
 @pytest.mark.parametrize("number", range(10))
@@ -278,7 +308,6 @@ def test_R_MENU_05_no_blocking_rule_is_ever_broken(number, chef):
     empty = {m.position for m in b.meals} - set(res.menu)
     assert {r.position for r in left} == empty  # nothing but empty meals
     assert empty <= {r.position for r in res.remarks}  # each one explained
-    assert "r999" not in res.bonus and not {c.ref for c in res.menu.values()} & set(res.bonus)
 
 
 class SlowLLM(FakeLLM):

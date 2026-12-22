@@ -13,7 +13,6 @@ export interface SlotLike {
 export interface ProposalLike {
   id: number;
   status: 'proposed' | 'kept' | 'rejected';
-  bonus: boolean;
   planned_position: number | null;
   recipe_status: string | null;
   source: string;
@@ -39,7 +38,7 @@ export function tone(percent: number): 'danger' | 'primary' | 'success' {
 /** The pending proposal shown in a free meal: the first one planned there by the engine. */
 export function rowProposal<P extends ProposalLike>(slot: SlotLike, proposals: P[]): P | undefined {
   if (!free(slot)) return undefined;
-  return proposals.find((p) => p.status === 'proposed' && !p.bonus && p.planned_position === slot.position);
+  return proposals.find((p) => p.status === 'proposed' && p.planned_position === slot.position);
 }
 
 /** « Tour du monde »: placed dishes and fixed meals per country, most frequent first, unknown ("") last. */
@@ -64,10 +63,10 @@ export function remarkOf<R extends { text: string }>(r: R | string) {
   return typeof r === 'string' ? { position: null, short: '', text: r, detail: r } : r;
 }
 
-/** « Découvertes »: placed dishes still to test (discoveries and recipes « à tester »). */
+/** « Découvertes »: placed recipes nobody rated yet. */
 export function discoveries(slots: SlotLike[], proposals: ProposalLike[]): number {
   const placed = new Set(slots.map((s) => s.proposal_id).filter((x) => x !== null));
-  return proposals.filter((p) => placed.has(p.id) && p.recipe_status === 'to_test').length;
+  return proposals.filter((p) => placed.has(p.id) && p.recipe_status === 'discovery').length;
 }
 
 /** Carousel: page shown (0-based) from the scroll position, and the « 1–4 sur 16 » range. */

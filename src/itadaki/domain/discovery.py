@@ -1,9 +1,10 @@
 """Rules of the discovery engine (R-DISC-01..05). Deterministic, no AI (D-03).
 
-- R-DISC-01: a discovery is complete: ingredients with their quantities (seasonings apart), steps, servings (so the
+- R-DISC-01: a discovery is a recipe nobody rated yet; the first rating of a meal makes it known. Added by the engine,
+  it is complete: ingredients with their quantities (seasonings apart), steps, servings (so the
   quantities follow the guests), a time, plausible quantities and a photo.
-- R-DISC-02: never the same dish twice: a title already in the recipes (failed ones included) or among the
-  discoveries, whatever their status, is refused, by its French or its original name.
+- R-DISC-02: never the same dish twice: a title already in the recipes (failed ones included) or already searched is
+  refused, by its French or its original name.
 - R-DISC-03: several pages are read for a dish, the best one first: weighted rating (few reviews pull it towards an
   average), then complete structured data. A rating counts only from a minimum number of reviews; under the minimum
   rating the page is refused.
@@ -12,7 +13,7 @@
 - R-DISC-05: what the stock lacks guides the titles: countries, vegetables of the coming weeks, starches, proteins,
   quick dishes.
 - R-DISC-06: the original title is written in our alphabet (« Oyakodon », not « 親子丼 »).
-- R-DISC-07: the details of a search say where each dish is now: in stock, in the recipes, rejected, left out.
+- R-DISC-07: the details of a search say where each dish is now: a discovery, rated, rejected, left out.
 - R-DISC-08: keywords give a direction: those of Administration are favoured, those of a search by hand are in every
   combination. They never close the search: the AI completes them.
 - R-DISC-09: an excluded word never enters the stock: Administration's always apply, those of a search are added. Whole

@@ -55,7 +55,9 @@ export interface Recipe {
   steps: string[];
   tags: string[];
   equipment: string[];
-  status: 'validated' | 'to_test' | 'failed';
+  status: Status;
+  /** R-RATE-01: what to change next time, for « to improve ». */
+  to_change: string;
   notes: string;
   source_url: string;
   origin: string;
@@ -66,6 +68,7 @@ export interface Recipe {
   /** R-TIME-01: minutes, null when unknown. */
   prep_minutes: number | null;
   cook_minutes: number | null;
+  minutes: number | null;
   effort: Effort | '';
   /** Title in its own language, empty when unknown. */
   original_name: string;
@@ -74,6 +77,11 @@ export interface Recipe {
   main_protein: string;
   starch: string;
   protein: string;
+  /** R-DISC-03: of the page it comes from, out of 5. */
+  source_rating: number | null;
+  source_reviews: number;
+  /** R-DISH-01: neither starch nor vegetable: the side is probably missing. */
+  side_missing: boolean;
   updated_at: string;
 }
 
@@ -91,30 +99,30 @@ export const PROTEINS = [
   'pulses',
 ];
 
-/** R-DISC-01: a complete recipe found by the discovery engine, outside the recipes until it is used. */
-export interface Discovery {
+/** R-RATE-01: the last rating of a dish; discovery = a recipe never rated. */
+export const STATUSES = ['discovery', 'again', 'improve', 'failed'] as const;
+export type Status = (typeof STATUSES)[number];
+
+/** R-PLATE-04: a plate already made and rated: known (again), or failed. */
+export interface KnownPlate {
   id: number;
   name: string;
-  original_name: string;
-  country: string;
+  component_ids: number[];
+  status: 'again' | 'failed';
   photo_url: string;
-  source_url: string;
-  /** Of the source page, out of 5. */
-  rating: number | null;
-  reviews: number;
   minutes: number | null;
   effort: Effort | '';
-  base_servings: number;
-  ingredients: Ingredient[];
-  steps: string[];
-  tips: string;
+  equipment: string[];
+  tags: string[];
+  updated_at: string;
 }
 
 /** R-MENU-07: how the last menu was made. Empty before the first run. */
 export interface EngineTrace {
   meals?: { slot: number; label: string }[];
-  share: { discoveries: number; plates: number };
-  offered: { known: number; new: number; components: number };
+  /** discoveries: a menu made before 0.8.5; plates null: as many as the AI likes. */
+  share: { discoveries_max?: number; discoveries?: number; plates: number | null };
+  offered: { known: number; new: number; components: number; plates?: number };
   dropped: { dish: string; reason: string }[];
   turns: {
     menu: { slot: number; dish: string }[];
@@ -124,7 +132,7 @@ export interface EngineTrace {
 }
 
 export interface DiscoveryState {
-  items: Discovery[];
+  items: Recipe[];
   target: number;
   enabled: boolean;
   hour: string;
@@ -150,8 +158,8 @@ export interface DiscoveryState {
   } | null;
 }
 
-/** R-RATE-01: Raté / Bien / À refaire; "" = not rated. */
-export type Rating = '' | 'failed' | 'good' | 'again';
+/** R-RATE-01: Raté / À améliorer / À refaire; "" = not rated. */
+export type Rating = '' | 'failed' | 'improve' | 'again';
 
 /** R-VERSION-01 */
 export interface RecipeVersion {
@@ -248,6 +256,8 @@ export interface Slot {
   guests_auto: boolean;
   event: string;
   fixed: string;
+  /** R-WEEK-10: the fixed meal of the typical week there, even when freed this week. */
+  typical_fixed: string;
   fixed_recipe_id: number | null;
   proposal_id: number | null;
   off_track: string;
@@ -268,9 +278,9 @@ export interface Proposal {
   id: number;
   kind: 'recipe' | 'plate';
   recipe_id: number | null;
-  recipe_status: Recipe['status'] | null;
-  /** A discovery not kept yet: the AI recipe, outside the base (R-PROP-01). */
-  draft: { name: string } | null;
+  recipe_status: Status | null;
+  /** R-PLATE-04 */
+  known_plate: boolean;
   component_ids: number[];
   label: string;
   /** R-COUNTRY-01: country of the recipe, empty when unknown. */
@@ -278,13 +288,12 @@ export interface Proposal {
   /** R-TIME-01: preparation + cooking, null when unknown. */
   minutes: number | null;
   effort: Effort | '';
-  source: 'known' | 'plate' | 'new' | 'manual' | 'base';
-  bonus: boolean;
+  source: 'known' | 'plate' | 'new' | 'manual';
   status: 'proposed' | 'kept' | 'rejected';
   reason: string;
-  /** R-PLACE-01: slots[].position of the meal planned by the engine; null for other ideas. */
+  /** R-PLACE-01: slots[].position of the meal planned by the engine; null for a dish added by hand. */
   planned_position: number | null;
-  /** R-PHOTO-01: photo of the recipe, empty when none. */
+  /** R-PHOTO-01: photo of the recipe or of the known plate, empty when none. */
   photo_url: string;
 }
 
@@ -394,7 +403,9 @@ export interface AppConfig {
   budget_per_week: number | null;
   max_kcal_per_portion: number | null;
   new_per_week: number;
-  plates_per_week: number;
+  /** R-MENU-02: share of the plates, in %; null = the AI chooses. */
+  plates_percent: number | null;
+  new_plates_per_week: number;
   /** R-MENU-04: 0 or off = no rule. */
   starch_per_week: number;
   protein_per_week: number;
@@ -403,8 +414,6 @@ export interface AppConfig {
   in_season: boolean;
   recent_weeks: number;
   shortlist_size: number;
-  ideas_total: number;
-  bonus_count: number;
   max_iterations: number;
   prompts: Record<string, string>;
   ai_providers: AiProvider[];

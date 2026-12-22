@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { Plus, X } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, Select } from '@/components/ui/input';
-import { useT } from '@/i18n';
+import { useLang, useT } from '@/i18n';
 import { api, type Component } from '@/lib/api';
 
 type Single = 'protein' | 'starch' | 'sauce';
@@ -16,16 +16,23 @@ export function PlateDialog({
   busy,
   onSave,
   onClose,
+  children,
+  touched = false,
 }: {
   /** Components of the plate to change; empty for a new one. */
   current: number[];
   busy: boolean;
   onSave: (ids: number[]) => void;
   onClose: () => void;
+  /** R-PLATE-04: what a known plate has more (photo, rating). touched: changed there, so there is something to save. */
+  children?: ReactNode;
+  touched?: boolean;
 }) {
   const t = useT();
+  const lang = useLang();
   const comps = useQuery({ queryKey: ['components'], queryFn: () => api.get<Component[]>('/components') });
-  const all = comps.data ?? [];
+  // The lists are in alphabetical order, accents apart (É with E).
+  const all = [...(comps.data ?? [])].sort((a, b) => a.name.localeCompare(b.name, lang));
   const [picked, setPicked] = useState<Partial<Record<Single, string>>>({});
   const [vegetables, setVegetables] = useState<string[] | null>(null); // null: those of the plate, untouched
   const byId = (id: string) => all.find((x) => String(x.id) === id);
@@ -60,7 +67,7 @@ export function PlateDialog({
       title={t(current.length ? 'plate.edit' : 'plate.compose')}
       onOutside={() => {
         if (busy) return;
-        if (changed && chosen.length) onSave(chosen.map((c) => c.id));
+        if ((changed || touched) && chosen.length) onSave(chosen.map((c) => c.id));
         else onClose();
       }}
     >
@@ -75,6 +82,7 @@ export function PlateDialog({
         <p className="text-sm text-muted">
           {comps.isSuccess && all.length === 0 ? t('plate.none') : t('plate.help')}
         </p>
+        {children}
         <div className="grid gap-4 sm:grid-cols-2">
           {single('protein')}
           {single('starch')}

@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextvars
 import json
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -17,7 +18,7 @@ from pydantic import BaseModel, Field, create_model
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from itadaki import __version__
-from itadaki.api.routes import ComponentIn, IdeaIn, RecipeIn
+from itadaki.api.routes import ComponentIn, ComponentUpdate, IdeaIn, RecipeIn, RecipeUpdate
 
 _token: contextvars.ContextVar[str] = contextvars.ContextVar("itadaki_mcp_token", default="")
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
@@ -29,17 +30,23 @@ REPLACE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHi
 def _full(model: type[BaseModel]) -> type[BaseModel]:
     """The same fields as the API body, all required: an update must send the whole item, read just before."""
     fields: Any = {n: (f.annotation, Field(..., description=f.description)) for n, f in model.model_fields.items()}
+    fields["updated_at"] = (datetime, fields["updated_at"][1])  # R-MCP-02: always checked for an AI
     return create_model(f"{model.__name__}Full", **fields)
 
 
-RecipeFull = _full(RecipeIn)
-ComponentFull = _full(ComponentIn)
+RecipeFull = _full(RecipeUpdate)
+ComponentFull = _full(ComponentUpdate)
 
 INSTRUCTIONS = (
     "Itadaki manages a family's weekly menus and shopping lists. Read: recipes, plate components, dish ideas, "
     "the menu and the shopping list of a week. Write (needs a « write » token): add or update recipes, plate "
     "components and dish ideas; nothing can be deleted. An update replaces the whole item: read it first, then "
-    "send every field back, changed or not. Weeks are identified by any date inside them (YYYY-MM-DD). "
+    "send every field back, changed or not, with the updated_at you read; if the item changed since, the update is "
+    "refused and gives it back as it is now. "
+    "Recipe or component? A recipe is a whole dish, eaten alone, its side included (a colombo with its rice, a "
+    "lasagna). A component is one part of a plate, made apart and swapped for another, even when it takes work "
+    "(homemade nuggets, a vegetable tian). Status of a recipe: its last rating (again, improve, failed), or discovery "
+    "while nobody rated it. Weeks are identified by any date inside them (YYYY-MM-DD). "
     "Quantities of a recipe are for its base_servings, those of a component are per person."
 )
 
@@ -80,7 +87,7 @@ def build_mcp(api_app: ASGIApp) -> MCPServer:
             )
         if r.status_code >= 400:
             # ToolError: the reason of the API reaches the AI (a refused right, a wrong field…).
-            raise ToolError(f"API error {r.status_code}: {r.text[:300]}")
+            raise ToolError(f"API error {r.status_code}: {r.text if r.status_code == 409 else r.text[:300]}")
         return r.json()
 
     async def week(date: str) -> dict[str, Any] | None:
@@ -88,7 +95,8 @@ def build_mcp(api_app: ASGIApp) -> MCPServer:
         return data
 
     async def search_recipes(query: str = "", status: str = "", tag: str = "") -> str:
-        """Search recipes by words (name, tags, ingredients). status: validated | to_test | failed."""
+        """Search recipes by words (name, tags, ingredients). status: again (to make again) | improve |
+        discovery (never rated) | failed (never proposed again)."""
         rows = await call("/api/recipes", {"q": query, "status": status, "tag": tag})
         return json.dumps(
             [{"id": r["id"], "name": r["name"], "status": r["status"], "tags": r["tags"]} for r in rows],
@@ -131,24 +139,31 @@ def build_mcp(api_app: ASGIApp) -> MCPServer:
         return json.dumps(data, ensure_ascii=False, default=str)
 
     async def add_recipe(recipe: RecipeIn) -> str:
-        """Add a recipe (status to_test by default). Equipment must be among the appliances of the house."""
+        """Add a recipe: a whole dish eaten alone, its side included (a colombo with its rice). One part of a plate
+        (nuggets, a tian) is a component: add_component. Status discovery by default: nobody rated it yet. Equipment
+        must be among the appliances of the house. side_missing = true in the answer: neither starch nor vegetable,
+        so the side was probably forgotten, or it is a component."""
         return dumps(await call("/api/recipes", method="POST", body=recipe.model_dump()))
 
     async def update_recipe(recipe_id: int, recipe: RecipeFull) -> str:  # type: ignore[valid-type]
-        """Replace a whole recipe: read it with get_recipe first, then send every field back, changed or not."""
-        return dumps(await call(f"/api/recipes/{recipe_id}", method="PUT", body=recipe.model_dump()))  # type: ignore[attr-defined]
+        """Replace a whole recipe: read it with get_recipe first, then send every field back, changed or not, with its
+        updated_at. Refused, with the current recipe, when it changed since."""
+        return dumps(await call(f"/api/recipes/{recipe_id}", method="PUT", body=recipe.model_dump(mode="json")))  # type: ignore[attr-defined]
 
     async def list_components() -> str:
         """Plate components (protein, starch, vegetable, sauce) with their ingredients per person."""
         return dumps(await call("/api/components"))
 
     async def add_component(component: ComponentIn) -> str:
-        """Add a plate component. Quantities are per person; equipment must be among the appliances of the house."""
+        """Add a plate component: a protein, a starch, a vegetable or a sauce made apart and swapped for another, even
+        when it takes work (homemade nuggets). A dish eaten alone is a recipe: add_recipe. Quantities are per
+        person; equipment must be among the appliances of the house."""
         return dumps(await call("/api/components", method="POST", body=component.model_dump()))
 
     async def update_component(component_id: int, component: ComponentFull) -> str:  # type: ignore[valid-type]
-        """Replace a whole component: read it with list_components first, then send every field back."""
-        body = component.model_dump()  # type: ignore[attr-defined]
+        """Replace a whole component: read it with list_components first, then send every field back, with its
+        updated_at. Refused, with the current component, when it changed since."""
+        body = component.model_dump(mode="json")  # type: ignore[attr-defined]
         return dumps(await call(f"/api/components/{component_id}", method="PUT", body=body))
 
     async def list_ideas() -> str:
@@ -159,9 +174,11 @@ def build_mcp(api_app: ASGIApp) -> MCPServer:
         """Add a dish idea: a name only (« Tajine de légumes »), with an optional note."""
         return dumps(await call("/api/ideas", method="POST", body=IdeaIn(name=name, note=note).model_dump()))
 
-    async def update_idea(idea_id: int, name: str, note: str) -> str:
-        """Replace the name and the note of a dish idea."""
-        return dumps(await call(f"/api/ideas/{idea_id}", method="PUT", body=IdeaIn(name=name, note=note).model_dump()))
+    async def update_idea(idea_id: int, name: str, note: str, updated_at: str) -> str:
+        """Replace the name and the note of a dish idea. updated_at: as read with list_ideas; refused, with the current
+        idea, when it changed since."""
+        body = {"name": name, "note": note, "updated_at": updated_at}
+        return dumps(await call(f"/api/ideas/{idea_id}", method="PUT", body=body))
 
     tools: list[tuple[Callable[..., Any], ToolAnnotations]] = [
         *((fn, READ_ONLY) for fn in (search_recipes, get_recipe, get_week_menu, get_shopping_list)),

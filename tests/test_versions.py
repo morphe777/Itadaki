@@ -50,10 +50,10 @@ def test_R_VERSION_01_new_version_copies_the_main_recipe_then_is_edited(client):
         f"/api/recipes/{r['id']}/versions/{v['id']}",
         json={
             "ingredients": [{"name": "Bouillon", "quantity": 2, "unit": "l"}, {"name": "Carotte en julienne"}],
-            "rating": "good",
+            "rating": "improve",
         },
     ).json()
-    assert v["rating"] == "good"
+    assert v["rating"] == "improve"
     assert v["ingredients"][1] == {"name": "Carotte", "detail": "en julienne", "quantity": None, "unit": ""}
     assert [c["change"] for c in v["changes"]] == ["changed", "added"]
     assert client.put(f"/api/recipes/{r['id']}/versions/{v['id']}", json={"rating": "bof"}).status_code == 422

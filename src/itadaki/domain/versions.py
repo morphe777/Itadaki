@@ -8,8 +8,8 @@ from typing import Any
 
 from itadaki.domain import ingredients
 
-# R-RATE-01: three levels. failed = never proposed again; good = proposed as usual; again = proposed more often.
-RATINGS = ("failed", "good", "again")
+# R-RATE-01: three levels. failed = never proposed again; improve = proposed after the others; again = proposed first.
+RATINGS = ("failed", "improve", "again")
 
 
 def _amount(i: dict[str, Any]) -> str:

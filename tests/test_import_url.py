@@ -78,7 +78,7 @@ def test_R_IMPORT_02_recipe_enters_to_test_with_its_address_and_picture(client, 
     assert r.status_code == 200, r.text
     data = r.json()
     assert data["name"] == "Curry de lentilles"
-    assert (data["status"], data["origin"], data["source_url"]) == ("to_test", "import", url)
+    assert (data["status"], data["origin"], data["source_url"]) == ("discovery", "import", url)
     assert data["image_url"] == "https://recettes.example.test/img/curry.jpg"
     assert client.post("/api/recipes/import", json={"url": url}).status_code == 409
 

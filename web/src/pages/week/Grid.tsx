@@ -4,6 +4,7 @@ import {
   GripVertical,
   Loader2,
   Lock,
+  LockOpen,
   MoreHorizontal,
   NotebookPen,
   Package,
@@ -59,7 +60,6 @@ export interface GridProps {
   onSelect: (p: Proposal) => void;
   onOther: (p: Proposal) => void;
   onReject: (p: Proposal) => void;
-  hasOther: (slot: Slot) => boolean;
   /** R-PLATE-01 */
   onEditPlate: (p: Proposal) => void;
   renderChooser: (slot: Slot, close: () => void) => ReactNode;
@@ -130,7 +130,6 @@ function SlotCell({
   onSelect,
   onOther,
   onReject,
-  hasOther,
   busy,
   onRedo,
   onEditPlate,
@@ -210,7 +209,6 @@ function SlotCell({
       <PendingRow
         p={pending}
         tags={tags}
-        canOther={hasOther(slot)}
         onEdit={pending.kind === 'plate' ? () => onEditPlate(pending) : undefined}
         onSelect={onSelect}
         onOther={onOther}
@@ -263,6 +261,31 @@ function SlotCell({
         <div className="min-w-0 flex-1">{body}</div>
         {!ownLine && tags && (
           <div className="flex max-w-[45%] items-center gap-2 pl-1 text-xs text-muted">{tags}</div>
+        )}
+        {/* R-PLATE-01: a placed plate stays open to change, with the same pencil as a proposal */}
+        {placed?.kind === 'plate' && !busy && (
+          <Tip title={t('plate.edit')} label={t('tip.editPlate')}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t('plate.edit')}
+              onClick={() => onEditPlate(placed)}
+            >
+              <Pencil />
+            </Button>
+          </Tip>
+        )}
+        {slot.covered && slot.fixed && (
+          <Tip title={t('wk.freeFixed')} label={t('tip.freeFixed')}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t('wk.freeFixed')}
+              onClick={() => onPatch(slot, { fixed: '' })}
+            >
+              <LockOpen />
+            </Button>
+          </Tip>
         )}
         <Popover open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
           <PopoverAnchor asChild>
@@ -402,7 +425,6 @@ function PlacedDish({ proposal, slot, tags }: { proposal: Proposal; slot: Slot; 
 function PendingRow({
   p,
   tags,
-  canOther,
   onEdit,
   onSelect,
   onOther,
@@ -410,7 +432,6 @@ function PendingRow({
 }: {
   p: Proposal;
   tags: ReactNode;
-  canOther: boolean;
   /** Only for a composed plate. */
   onEdit?: () => void;
   onSelect: (p: Proposal) => void;
@@ -447,19 +468,10 @@ function PendingRow({
           </Button>
         </Tip>
       )}
-      <Tip title={t('wk.other')} label={canOther ? t('tip.other') : t('wk.otherNone')}>
-        {/* A disabled button gets no pointer events: the span keeps the tooltip. */}
-        <span>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={t('wk.other')}
-            disabled={!canOther}
-            onClick={() => onOther(p)}
-          >
-            <RefreshCw />
-          </Button>
-        </span>
+      <Tip title={t('wk.other')} label={t('tip.other')}>
+        <Button size="icon-sm" variant="ghost" aria-label={t('wk.other')} onClick={() => onOther(p)}>
+          <RefreshCw />
+        </Button>
       </Tip>
       <Tip title={t('wk.reject')} label={t('tip.reject')}>
         <Button size="icon-sm" variant="danger-ghost" aria-label={t('wk.reject')} onClick={() => onReject(p)}>
@@ -541,6 +553,19 @@ function SlotMenu({
                 ))}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
+          )}
+          {slot.fixed ? (
+            <DropdownMenuItem onSelect={() => onPatch({ fixed: '' })}>
+              <LockOpen />
+              {t('wk.freeFixed')}
+            </DropdownMenuItem>
+          ) : (
+            slot.typical_fixed && (
+              <DropdownMenuItem onSelect={() => onPatch({ fixed: null })}>
+                <Lock />
+                {t('wk.refix', { dish: slot.typical_fixed })}
+              </DropdownMenuItem>
+            )
           )}
           {onRedo && (
             <DropdownMenuItem onSelect={onRedo}>

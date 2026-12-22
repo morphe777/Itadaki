@@ -36,7 +36,7 @@ import { Field, Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
-import { type AppConfig, api, fitsMeal, type Proposal, type Recipe, type Slot, type Week } from '@/lib/api';
+import { type AppConfig, api, type Proposal, type Recipe, type Slot, type Week } from '@/lib/api';
 import { addDays, cn, parseIsoDate } from '@/lib/utils';
 import { ProposalsSection } from './week/Carousel';
 import { DragPreview, WeekGrid } from './week/Grid';
@@ -147,10 +147,6 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
     if (status === 'failed') toast(errorText(lang, new Error(error)), { tone: 'error' });
     else toast(t('wk.reviewed'));
   }, [w.engine_review, asked, toast, t, lang]);
-
-  /** R-IDEAS-01: « Autre plat » takes the next extra idea still proposed, never placed, that fits the meal. */
-  const hasOther = (slot: Slot) =>
-    w.proposals.some((p) => p.bonus && p.status === 'proposed' && !placedIds.has(p.id) && fitsMeal(p, slot));
 
   // « Sélectionner les n et faire la liste »: every row proposal is selected and placed, then the list is made.
   const selectAll = useMutation({
@@ -371,7 +367,6 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
             onSelect={(p) => a.select.mutate(p)}
             onOther={(p) => a.other.mutate(p)}
             onReject={(p) => a.setStatus.mutate({ id: p.id, status: 'rejected' })}
-            hasOther={hasOther}
             onRedo={setRedo}
             onEditPlate={(proposal) => setPlate({ proposal })}
             renderChooser={(slot, close) => (
@@ -479,7 +474,7 @@ function RedoDialog({
   );
 }
 
-/** A free meal, clicked: a recipe of the base (or a new one), or a meal outside tracking. */
+/** A free meal, clicked: a recipe of the base, a plate, or a meal outside tracking. */
 function Chooser({
   week,
   slot,
@@ -500,6 +495,7 @@ function Chooser({
       <AddRecipe
         existing={new Set(week.proposals.filter((p) => p.status !== 'rejected').map((p) => p.recipe_id))}
         onChoose={onChosen}
+        onOffTrack={onOffTrack}
       />
       <Button onClick={onPlate}>
         <UtensilsCrossed />
@@ -531,12 +527,18 @@ function Chooser({
   );
 }
 
-/** Search the recipe base (1 letter is enough): Enter or a click takes the first / chosen recipe; no result offers
- * to create the recipe and take it at once. */
-function AddRecipe({ existing, onChoose }: { existing: Set<number | null>; onChoose: (r: Recipe) => void }) {
+/** Search the recipe base (1 letter is enough): Enter or a click takes the first / chosen recipe. No result: the text
+ * is offered as a meal outside tracking. Nothing here ever creates a recipe. */
+function AddRecipe({
+  existing,
+  onChoose,
+  onOffTrack,
+}: {
+  existing: Set<number | null>;
+  onChoose: (r: Recipe) => void;
+  onOffTrack: (text: string) => void;
+}) {
   const t = useT();
-  const lang = useLang();
-  const toast = useToast();
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const query = q.trim();
@@ -549,11 +551,6 @@ function AddRecipe({ existing, onChoose }: { existing: Set<number | null>; onCho
   // Enter takes the highlighted recipe, or the first one not yet in the week.
   const firstFree = items.findIndex((r) => !existing.has(r.id));
   const current = items[active] && !existing.has(items[active].id) ? active : firstFree;
-  const create = useMutation({
-    mutationFn: (name: string) => api.post<Recipe>('/recipes', { name }),
-    onSuccess: (r) => onChoose(r),
-    onError: (e) => toast(errorText(lang, e), { tone: 'error' }),
-  });
   const choose = (r: Recipe | undefined) => {
     if (r && !existing.has(r.id)) onChoose(r);
   };
@@ -576,7 +573,7 @@ function AddRecipe({ existing, onChoose }: { existing: Set<number | null>; onCho
           if (e.key === 'Enter') {
             e.preventDefault();
             if (current >= 0) choose(items[current]);
-            else if (items.length === 0 && query && results.isSuccess) create.mutate(query);
+            else if (items.length === 0 && query && results.isSuccess) onOffTrack(query);
           }
         }}
       />
@@ -606,7 +603,7 @@ function AddRecipe({ existing, onChoose }: { existing: Set<number | null>; onCho
                   {already ? (
                     <span className="ml-auto text-2xs text-subtle">{t('week.alreadyInWeek')}</span>
                   ) : (
-                    r.status === 'to_test' && <Badge className="ml-auto">{t('status.to_test')}</Badge>
+                    r.status === 'discovery' && <Badge className="ml-auto">{t('status.discovery')}</Badge>
                   )}
                 </button>
               </li>
@@ -617,12 +614,11 @@ function AddRecipe({ existing, onChoose }: { existing: Set<number | null>; onCho
               <p className="px-3 pt-1 text-xs text-muted">{t('week.noRecipeFound', { q: query })}</p>
               <button
                 type="button"
-                disabled={create.isPending}
-                onClick={() => create.mutate(query)}
-                className="flex h-8 w-full items-center gap-2 bg-primary-softer px-3 text-left text-sm font-medium text-primary pointer-coarse:h-11"
+                onClick={() => onOffTrack(query)}
+                className="flex min-h-8 w-full items-center gap-2 bg-primary-softer px-3 text-left text-sm font-medium text-primary pointer-coarse:h-11"
               >
                 <Plus className="size-3.5" />
-                {t('week.createRecipe', { q: query })}
+                {t('week.asOffTrack', { q: query })}
               </button>
             </li>
           )}

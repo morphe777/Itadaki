@@ -79,7 +79,7 @@ def test_R_TIME_01_engine_discoveries_carry_their_times(client):
     cfg = client.get("/api/config").json()
     for s in cfg["typical_week"]:
         s["max_minutes"] = 25 if s["key"] == "tue-dinner" else None
-    configure(client, typical_week=cfg["typical_week"], new_per_week=1, bonus_count=0)
+    configure(client, typical_week=cfg["typical_week"], new_per_week=1)
     w = run_engine(client, open_week(client)["id"])
-    new = next(p for p in w["proposals"] if p["kind"] == "recipe" and p["draft"])
+    new = next(p for p in w["proposals"] if p["source"] == "new")
     assert new["minutes"] == 25  # the fake engine writes 10 + 15 minutes

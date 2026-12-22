@@ -278,10 +278,17 @@ test('week table: long proposals stay in their cell, noon and evening look the s
     'Filet de cabillaud rôti au citron, écrasé de pommes de terre et fenouil braisé aux olives noires';
   await changeWeek(page, (w) => {
     const slots = w.slots as Record<string, unknown>[];
-    const base = { kind: 'recipe', recipe_id: null, label: name, country: 'FR', minutes: 30, draft: null };
-    const rest = { source: 'known', bonus: false, reason: '', photo_url: '', component_ids: [] };
+    const base = {
+      kind: 'recipe',
+      recipe_id: null,
+      label: name,
+      country: 'FR',
+      minutes: 30,
+      known_plate: false,
+    };
+    const rest = { source: 'known', reason: '', photo_url: '', component_ids: [] };
     w.proposals = [0, 1, 2, 3, 4, 5].map((position) => ({
-      ...{ ...base, ...rest, id: 9000 + position, recipe_status: 'validated' },
+      ...{ ...base, ...rest, id: 9000 + position, recipe_status: 'again' },
       ...{ status: position < 4 ? 'proposed' : 'kept', planned_position: position },
     }));
     slots.forEach((s, i) => {
@@ -386,9 +393,8 @@ test('R-PLATE-01: a proposed plate is changed before it is selected, a vegetable
     };
     const rest = {
       minutes: 20,
-      draft: null,
+      known_plate: false,
       source: 'known',
-      bonus: false,
       reason: '',
       photo_url: '',
       recipe_status: '',
@@ -426,14 +432,14 @@ async function fullWeek(page: Page) {
     const rest = {
       kind: 'recipe',
       recipe_id: null,
-      draft: null,
+      known_plate: false,
       photo_url: '',
       component_ids: [],
       source: 'known',
     };
     w.proposals = [...Array(18).keys()].map((i) => ({
       ...{ ...rest, id: 9000 + i, label: names[i % 4], country: lands[i % 4], minutes: 30 },
-      ...{ reason: 'Rapide, et de saison.', bonus: i > 8, recipe_status: 'validated' },
+      ...{ reason: 'Rapide, et de saison.', recipe_status: 'again' },
       ...{ status: i < 5 ? 'kept' : 'proposed', planned_position: i },
     }));
     (w.slots as Record<string, unknown>[]).forEach((s, i) => {
@@ -566,7 +572,7 @@ test('D-37: the A5 menu in black, noon and evening of every day, lines for notes
   let lastNoon = false;
   let short = true;
   await changeWeek(page, (w) => {
-    const rest = { recipe_id: null, country: '', minutes: 30, draft: null, source: 'known', bonus: false };
+    const rest = { recipe_id: null, country: '', minutes: 30, known_plate: false, source: 'known' };
     const more = { reason: '', photo_url: '', component_ids: [], recipe_status: '', status: 'kept' };
     w.proposals = [...Array(14).keys()].map((i) => ({
       ...{ ...rest, ...more, id: 9000 + i, planned_position: i },

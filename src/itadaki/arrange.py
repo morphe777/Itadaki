@@ -45,7 +45,7 @@ def apply(week: Week, today: date, wanted: dict[int, int]) -> int:
     meal_of = {pid: k for k, pid in wanted.items()}
     # A proposal behind a placed dish is not seen: it follows that dish, so that it does not come up elsewhere.
     for p in week.proposals:
-        if p.status == "proposed" and not p.bonus and p.id not in by_id and p.planned_position in old:
+        if p.status == "proposed" and p.id not in by_id and p.planned_position in old:
             p.planned_position = meal_of[old[p.planned_position].id]
     for k, pid in wanted.items():
         slots[k].proposal_id = pid if pid in placed else None

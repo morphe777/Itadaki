@@ -102,23 +102,20 @@ def test_manual_run_fills_the_stock_with_complete_recipes(client):
     d = state["items"][0]
     assert d["ingredients"] and len(d["steps"]) >= 2 and d["base_servings"] == 4 and d["minutes"] == 25
     assert d["original_name"].startswith("Tesuto-don") and d["country"] == "JP" and d["source_url"]
-    assert (d["rating"], d["reviews"]) == (4.6, 120)
+    assert (d["source_rating"], d["source_reviews"]) == (4.6, 120)
     assert client.get(d["photo_url"]).headers["content-type"] == "image/png"
-    assert client.get("/api/recipes").json() == []  # the stock is apart from the recipes
+    recipes = client.get("/api/recipes").json()  # R-DISC-01: recipes nobody rated yet
+    assert [(r["status"], r["origin"]) for r in recipes] == [("discovery", "discovery")] * 3
     # again: other dishes
     names = {x["name"] for x in run(client, 2)["items"]}
     assert len(names) == 5
 
 
-def test_a_discovery_added_to_the_recipes_is_a_full_recipe(client):
+def test_R_DISC_01_a_discovery_is_a_full_recipe(client):
     d = run(client, 1)["items"][0]
-    r = client.post(f"/api/discoveries/{d['id']}/add").json()
-    assert (r["name"], r["original_name"], r["status"]) == (d["name"], d["original_name"], "to_test")
-    assert r["photo_url"] == d["photo_url"] and r["source_url"] == d["source_url"]
+    r = client.get(f"/api/recipes/{d['id']}").json()
+    assert r == d and r["photo_url"] and r["source_url"]
     assert "Un peu plus de sauce." in r["notes"] and (r["starch"], r["protein"]) == ("rice", "poultry")
-    assert client.get("/api/discoveries").json()["items"] == []
-    assert client.post(f"/api/discoveries/{d['id']}/add").json()["id"] == r["id"]  # once only
-    assert len(client.get("/api/recipes").json()) == 1
     # R-COOK-01: quantities follow the guests
     kitchen = client.get(f"/api/recipes/{r['id']}/kitchen", params={"guests": 2}).json()
     assert kitchen["sections"][0]["ingredients"][0]["quantity"] == 150
@@ -127,8 +124,9 @@ def test_a_discovery_added_to_the_recipes_is_a_full_recipe(client):
 def test_R_DISC_02_a_rejected_discovery_never_comes_back(client, box):
     d = run(client, 1)["items"][0]
     assert client.post(f"/api/discoveries/{d['id']}/reject").json() == {"ok": True}
-    assert client.get(d["photo_url"]).status_code == 404
-    assert client.post(f"/api/discoveries/{d['id']}/add").status_code == 409
+    assert client.get("/api/discoveries").json()["items"] == []
+    assert client.get(f"/api/recipes/{d['id']}").json()["status"] == "failed"
+    assert client.post(f"/api/discoveries/{d['id']}/reject").status_code == 409
     box.llm = FakeLLM()  # would number its dishes from 1 again
     names = [x["name"] for x in run(client, 1)["items"]]
     assert names and d["name"] not in names
@@ -208,8 +206,7 @@ def test_part_of_the_titles_comes_from_the_ideas(client):
     idea = client.post("/api/ideas", json={"name": "Tajine de légumes"}).json()
     items = run(client, 2)["items"]
     d = next(x for x in items if x["name"] == "Tajine de légumes")
-    r = client.post(f"/api/discoveries/{d['id']}/add").json()
-    assert next(i for i in client.get("/api/ideas").json() if i["id"] == idea["id"])["recipe_id"] == r["id"]
+    assert next(i for i in client.get("/api/ideas").json() if i["id"] == idea["id"])["recipe_id"] == d["id"]
 
 
 def test_a_failure_is_shown_and_keeps_what_was_found(client, box):
@@ -412,9 +409,10 @@ def test_R_DISC_06_migration_rewrites_the_titles_already_stored(tmp_path):
 
 
 def test_R_DISC_07_the_search_details_say_where_each_dish_is_now(client):
-    """Bug: « 2 added » but one dish in the list: the other one had been added to the recipes since."""
+    """Bug: « 2 added » but one dish in the list: the other one had been rated since."""
     items = run(client, 3)["items"]
-    client.post(f"/api/discoveries/{items[0]['id']}/add")
+    rated = client.get(f"/api/recipes/{items[0]['id']}").json()
+    client.put(f"/api/recipes/{rated['id']}", json={**rated, "status": "again"})
     client.post(f"/api/discoveries/{items[1]['id']}/reject")
     log = {e["title"]: e["result"] for e in client.get("/api/discoveries").json()["run"]["log"]}
     assert [log[d["name"]] for d in items] == ["used", "rejected", "ready"]
@@ -608,3 +606,16 @@ def test_R_DISC_12_the_keywords_of_the_current_dish_are_given(client, box):
     assert seen and seen[0]["current"] and "poulet" in seen[0]["current_words"]
     assert seen[0]["current_words"] in [c["words"] for c in seen[0]["combos"]]
     assert state["run"]["current_words"] == []  # over
+
+
+def test_R_DISH_01_a_recipe_without_its_side_is_refused(client, box):
+    class NoSide(FakeLLM):
+        def structured(self, *, task, **kw):
+            out = super().structured(task=task, **kw)
+            if task == "discovery_write":
+                out.ingredients = [i for i in out.ingredients if i.name != "Riz"]
+            return out
+
+    box.llm = NoSide()
+    state = run(client, 1)
+    assert state["items"] == [] and "sans accompagnement" in state["run"]["log"][0]["reason"]

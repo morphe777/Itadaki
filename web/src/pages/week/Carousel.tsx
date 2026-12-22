@@ -23,7 +23,7 @@ import { cn } from '@/lib/utils';
 import { mealLabel } from './shared';
 import { carouselPage } from './stats';
 
-type Tab = 'all' | 'free' | 'ideas' | 'toPlace';
+type Tab = 'all' | 'toPlace';
 const GAP = 14;
 
 /** Cards per page: 4 from 1280 px, 3 from 1024 px, 2 below (spec « Écrans plus petits »). */
@@ -68,12 +68,7 @@ export function ProposalsSection({
   // A dish on a meal leaves the list: the list holds only what is not on a meal.
   const engine = week.proposals.filter((p) => p.source !== 'manual' && !placedIds.has(p.id));
   const toPlace = week.proposals.filter((p) => p.status === 'kept' && !placedIds.has(p.id));
-  const lists: Record<Tab, Proposal[]> = {
-    all: engine,
-    free: engine.filter((p) => !p.bonus),
-    ideas: engine.filter((p) => p.bonus),
-    toPlace,
-  };
+  const lists: Record<Tab, Proposal[]> = { all: engine, toPlace };
   const current = tab === 'toPlace' && toPlace.length === 0 ? 'all' : tab;
   const items = lists[current];
   const byPosition = new Map(week.slots.map((s) => [s.position, s]));
@@ -87,8 +82,6 @@ export function ProposalsSection({
         <Tabs value={current} onValueChange={(v) => setTab(v as Tab)}>
           <TabsList>
             <TabsTrigger value="all">{t('wk.tabAll', { n: lists.all.length })}</TabsTrigger>
-            <TabsTrigger value="free">{t('wk.tabFree', { n: lists.free.length })}</TabsTrigger>
-            <TabsTrigger value="ideas">{t('wk.tabIdeas', { n: lists.ideas.length })}</TabsTrigger>
             {toPlace.length > 0 && (
               <TabsTrigger value="toPlace">{t('wk.tabToPlace', { n: toPlace.length })}</TabsTrigger>
             )}
@@ -271,9 +264,8 @@ function ProposalCard({
     id: `p-${p.id}`,
     disabled: p.status === 'rejected',
   });
-  const reason = p.reason && !['ok', 'bonus'].includes(p.reason.trim().toLowerCase()) ? p.reason : '';
-  // D-24: a discovery is a draft of the engine, not yet in the recipes.
-  const discovery = p.draft !== null;
+  const reason = p.reason && p.reason.trim().toLowerCase() !== 'ok' ? p.reason : '';
+  const discovery = p.recipe_status === 'discovery';
   const pill = 'rounded-full bg-black/55 px-2 py-0.5 text-2xs font-medium text-white backdrop-blur-sm';
   return (
     <article
@@ -311,9 +303,11 @@ function ProposalCard({
             {t('wk.discovery')}
           </span>
         )}
-        <span className={cn(pill, 'absolute top-2.5 right-2.5')}>
-          {p.bonus || !planned ? t('wk.extraIdea') : t('wk.forMeal', { meal: mealLabel(planned, lang, t) })}
-        </span>
+        {planned && (
+          <span className={cn(pill, 'absolute top-2.5 right-2.5')}>
+            {t('wk.forMeal', { meal: mealLabel(planned, lang, t) })}
+          </span>
+        )}
         <GripVertical
           className="absolute right-2 bottom-2 size-5 rounded bg-black/40 p-0.5 text-white"
           aria-hidden="true"

@@ -114,7 +114,6 @@ class ChefOut(BaseModel):
     """The menu: one choice per meal, taken in the lists given (R-MENU-06)."""
 
     meals: list[ChoiceOut]
-    spare: list[str] = Field(default_factory=list, description="refs of other dishes, as spare ideas")
 
 
 class SlotRemarkOut(BaseModel):

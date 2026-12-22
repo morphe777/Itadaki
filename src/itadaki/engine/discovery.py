@@ -1,4 +1,4 @@
-"""Discovery engine: fills a stock of complete recipes in the background (rules: domain/discovery.py).
+"""Discovery engine: adds complete recipes never tasted, the discoveries, in the background (domain/discovery.py).
 
 keywords (AI) → titles (AI and ideas) → filter (code, then AI) → pages read and ranked (code) → recipe written from one
 page (AI) → checks (code, then AI) → photo → stock. A page that fails gives way to the next one; a title without any
@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from itadaki import photos, webpage
 from itadaki.domain import discovery as rules
-from itadaki.domain import equipment, reminder, timing
+from itadaki.domain import equipment, foods, rating, reminder, timing
 from itadaki.domain.checker import CheckContext, Dish, check, forbidden
 from itadaki.domain.config import AppConfig, Secrets
 from itadaki.domain.shopping import normalize_name
@@ -42,7 +42,14 @@ from itadaki.engine.schemas import (
 )
 from itadaki.engine.service import make_image_search, make_search, uses_claude_web_search
 from itadaki.models import Discovery, DiscoveryRun, Idea, Recipe, Setting
-from itadaki.services import get_config, main_foods
+from itadaki.services import (
+    get_config,
+    new_recipe_from_ai,
+    recipe_minutes,
+    recipe_protein,
+    recipe_starch,
+    side_missing,
+)
 
 log = logging.getLogger("itadaki.discovery")
 
@@ -212,8 +219,8 @@ class _Run:
             lacked = [e["name"] for e in missing_equipment(db, self.cfg.equipment)]
             known = rules.Known(known_names)
             stock = [
-                rules.Stocked(d.country, *main_foods(d.recipe or {}), minutes_of(d.recipe or {}))
-                for d in db.scalars(select(Discovery).where(Discovery.status == "ready"))
+                rules.Stocked(r.country, recipe_starch(r), recipe_protein(r), recipe_minutes(r))
+                for r in db.scalars(select(Recipe).where(Recipe.status == rating.DISCOVERY))
             ]
             waiting = db.scalars(select(Idea).where(Idea.recipe_id.is_(None)).order_by(Idea.id)).all()
             ideas = [(i.id, i.name) for i in waiting if not known.has(i.name)] if with_ideas else []
@@ -319,6 +326,8 @@ class _Run:
         items = [(i.name, i.quantity, i.unit) for i in out.ingredients]
         minutes = timing.total_minutes(out.prep_minutes, out.cook_minutes)
         wrong = rules.problems(items, out.steps, out.base_servings, minutes)
+        if side_missing(items, foods.starch_of(items)):  # R-DISH-01
+            wrong.append("sans accompagnement : ni féculent ni légume")
         ctx = CheckContext(self.cfg.excluded_terms(), self.cfg.equipment, expected_count=1)
         names = [f"{i.name} {i.detail}" for i in out.ingredients]
         # R-EQUIP-04: what every kitchen has is not written down, unless it is in the list.
@@ -368,10 +377,10 @@ class _Run:
 
     def dish(self, title: TitleOut) -> _Found:
         reason, absent = "aucune page de recette trouvée", []
-        for page, rating, count in self.pages(title):
+        for page, score, count in self.pages(title):
             try:
                 recipe = self.write(title, page)
-                return _Found(recipe, page.url, self.photo(title, page), rating, count)
+                return _Found(recipe, page.url, self.photo(title, page), score, count)
             except NoPage as exc:
                 reason = str(exc)
                 absent += exc.missing
@@ -397,19 +406,28 @@ class _Run:
                 created_at=self.now,
             )
             if found is not None:
-                d.status, d.recipe = "ready", found.recipe.model_dump()
-                d.original_name, d.country = found.recipe.original_name[:200], found.recipe.country
-                d.source_url, d.photo = found.url[:500], found.photo
-                d.rating, d.reviews = found.rating, found.reviews
+                d.status, d.recipe_id = "used", self.add_recipe(db, found, d).id
             db.add(d)
             run = db.get(DiscoveryRun, self.run_id)
             run.added, run.tried = self.added, self.tried
-            entry = {"title": title.name, "result": d.status, "reason": reason}
+            entry = {"title": title.name, "result": "ready" if found else "discarded", "reason": reason}
             run.log = [*run.log, entry]
             run.combos = [  # R-DISC-10: what each combination gave
                 {**c, "tried": c["tried"] + 1, "found": c["found"] + (found is not None)} if n == title.combo else c
                 for n, c in enumerate(run.combos, 1)
             ]
+
+    def add_recipe(self, db: Session, found: _Found, d: Discovery) -> Recipe:
+        """R-DISC-01: a discovery is a recipe nobody rated yet. The idea it comes from is marked as done."""
+        r = new_recipe_from_ai(db, found.recipe, found.recipe.tips)
+        r.origin, r.source_url, r.photo = "discovery", found.url[:500], found.photo
+        r.original_name, r.country = found.recipe.original_name[:200], r.country or d.country
+        r.source_rating, r.source_reviews, r.created_at = found.rating, found.reviews, self.now
+        idea = db.get(Idea, d.idea_id) if d.idea_id else None
+        if idea is not None and idea.recipe_id is None:
+            idea.recipe_id = r.id
+        db.flush()
+        return r
 
     def go(self) -> None:
         for turn in range(ROUNDS):
@@ -462,7 +480,26 @@ def state(db: Session) -> dict[str, Any]:
 
 
 def ready_count(db: Session) -> int:
-    return db.scalar(select(func.count()).select_from(Discovery).where(Discovery.status == "ready")) or 0
+    """R-DISC-04: the stock is every discovery, however it entered the recipes."""
+    return db.scalar(select(func.count()).select_from(Recipe).where(Recipe.status == rating.DISCOVERY)) or 0
+
+
+def where_now(db: Session, log: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """R-DISC-07: the details of a run, with where each dish is now: still a discovery (ready), rated (used), failed,
+    rejected or deleted (rejected), without any good page (discarded)."""
+    titles = [e["title"] for e in log]
+    found = db.execute(
+        select(Discovery.name, Discovery.status, Recipe.status)
+        .outerjoin(Recipe, Recipe.id == Discovery.recipe_id)
+        .where(Discovery.name.in_(titles))
+        .order_by(Discovery.id)
+    )
+    now = {}
+    for name, status, recipe in found:
+        if status == "used":
+            status = {rating.DISCOVERY: "ready", None: "rejected", "failed": "rejected"}.get(recipe, "used")
+        now[name] = status
+    return [{**e, "result": now.get(e["title"], e["result"])} for e in log]
 
 
 def prepare_auto(db: Session, now: datetime) -> int:
@@ -513,7 +550,7 @@ def dish_of(title: TitleOut) -> dict[str, Any]:
 
 
 def known_dishes(db: Session, owned: list[str]) -> list[tuple[str, str]]:
-    """R-DISC-02: (French name, original name) of the recipes and of every discovery, whatever its status. R-EQUIP-05: a
+    """R-DISC-02: (French name, original name) of the recipes and of every title searched. R-EQUIP-05: a
     dish left out for an appliance bought since may come back."""
     rows = [(r.name, r.original_name) for r in db.scalars(select(Recipe))]
     return rows + [
@@ -527,7 +564,3 @@ def missing_equipment(db: Session, owned: list[str]) -> list[dict[str, Any]]:
     """R-EQUIP-05: the appliances absent from the kitchen, with the dishes left out because of them."""
     rows = db.scalars(select(Discovery).where(Discovery.status == "discarded").order_by(Discovery.id.desc()))
     return equipment.count_missing([(d.name, d.missing_equipment) for d in rows], owned)
-
-
-def minutes_of(recipe: dict[str, Any]) -> int | None:
-    return timing.total_minutes(recipe.get("prep_minutes"), recipe.get("cook_minutes"))

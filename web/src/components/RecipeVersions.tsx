@@ -12,7 +12,7 @@ import { api, type Rating, type Recipe, type RecipeVersion, type VersionCompare 
 import { useDebounced } from '@/lib/hooks';
 import { cn, formatDate } from '@/lib/utils';
 
-export const RATING_TONE = { failed: 'danger', good: 'success', again: 'primary' } as const;
+export const RATING_TONE = { failed: 'danger', improve: 'primary', again: 'success' } as const;
 
 /** R-RATE-01: the three levels, as a badge. */
 export function RatingBadge({ rating }: { rating: Rating }) {
@@ -236,7 +236,7 @@ function VersionEditor({
         <Field label={t('rating.label')}>
           <Select value={rating} onChange={(e) => setRating(e.target.value as Rating)}>
             <option value="">{t('rating.none')}</option>
-            {(['failed', 'good', 'again'] as const).map((r) => (
+            {(['failed', 'improve', 'again'] as const).map((r) => (
               <option key={r} value={r}>
                 {t(`rating.${r}`)}
               </option>

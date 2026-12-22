@@ -28,6 +28,7 @@ export function SortableTable<T>({
   initialSort,
   initialDir = 1,
   onRowClick,
+  onRowContextMenu,
   empty,
   selection,
 }: {
@@ -37,6 +38,7 @@ export function SortableTable<T>({
   initialSort?: string;
   initialDir?: 1 | -1;
   onRowClick?: (row: T) => void;
+  onRowContextMenu?: (row: T, e: React.MouseEvent) => void;
   empty?: React.ReactNode;
   selection?: Selection<T>;
 }) {
@@ -124,6 +126,7 @@ export function SortableTable<T>({
                 onRowClick && 'cursor-pointer hover:bg-primary-softer',
               )}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
+              onContextMenu={onRowContextMenu ? (e) => onRowContextMenu(row, e) : undefined}
             >
               {selection && (
                 <td className="h-11 px-3 align-middle pointer-coarse:h-13">

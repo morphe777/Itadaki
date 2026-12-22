@@ -28,7 +28,7 @@ export function Thumb({ url, className }: { url: string; className?: string }) {
 /** What the recipe form will do with the photo when it is saved: nothing, a new picture, or remove it. */
 export type PhotoChange = null | 'remove' | { blob: Blob; preview: string };
 
-/** R-PHOTO-01..03: the photo block of the recipe form. Changes are saved with the form. */
+/** R-PHOTO-01..03: the photo block of the form of a recipe or of a known plate. Changes are saved with the form. */
 export function PhotoPicker({
   name,
   current,
@@ -171,9 +171,9 @@ export function PhotoPicker({
   );
 }
 
-/** Applies the photo change after the recipe is saved. */
-export function savePhoto(recipeId: number, change: PhotoChange): Promise<unknown> {
-  if (change === 'remove') return api.del(`/recipes/${recipeId}/photo`);
-  if (change) return api.put(`/recipes/${recipeId}/photo`, change.blob);
+/** Applies the photo change after the dish is saved. path: /recipes/3 or /plates/3. */
+export function savePhoto(path: string, change: PhotoChange): Promise<unknown> {
+  if (change === 'remove') return api.del(`${path}/photo`);
+  if (change) return api.put(`${path}/photo`, change.blob);
   return Promise.resolve();
 }

@@ -33,9 +33,9 @@ class EngineInput:
     meals: dict[int, dict[str, Any]]  # by position: what the AI sees of a meal to fill
     dishes: list[dict[str, Any]]  # the list of dishes, for the chef only
     components: list[dict[str, Any]]
-    bonus_count: int
     max_iterations: int
     prompts: dict[str, str]
+    known_plates: list[dict[str, Any]] = field(default_factory=list)  # R-PLATE-04
     dropped: list[dict[str, str]] = field(default_factory=list)  # forbidden dishes left out, with the reason
     # R-ENG-02: called at each step (« compose », « check », « critique ») with the turn number, for the progress.
     on_step: Callable[[str, int], None] | None = None
@@ -44,7 +44,6 @@ class EngineInput:
 @dataclass
 class EngineResult:
     menu: Menu
-    bonus: list[str]  # refs of the other ideas
     remarks: list[Remark]
     iterations: int
     turns: list[dict[str, Any]]  # R-MENU-07: menu and remarks of each turn
@@ -53,12 +52,16 @@ class EngineResult:
 
 class State(TypedDict, total=False):
     menu: Menu
-    bonus: list[str]
     remarks: list[Remark]
     iteration: int
     best: Menu
     best_remarks: list[Remark]
     turns: list[dict[str, Any]]
+
+
+def share_of(b: Brief) -> dict[str, int | None]:
+    """R-MENU-02, as the AI and the trace read it; plates None = free."""
+    return {"discoveries_max": b.new_max, "plates": b.plates_wanted, "new_plates_max": b.new_plates_max}
 
 
 def describe(b: Brief, menu: Menu, meals: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -136,18 +139,15 @@ def build_graph(inp: EngineInput, llm: LLM) -> Any:
             "kept": [e for e in describe(b, menu, inp.meals) if e["slot"] not in flagged] if turn > 1 else [],
             "dishes": inp.dishes,
             "components": inp.components,
-            "share": {"discoveries": b.new_wanted, "plates": b.plates_wanted},
-            "spare_count": inp.bonus_count if turn == 1 else 0,
+            "known_plates": inp.known_plates,
+            "share": share_of(b),
         }
         out = llm.structured(task="chef", system=prompt(inp.prompts, "chef"), payload=payload, schema=ChefOut)
         new = dict(menu)
         for c in out.meals:
             if c.slot in flagged:  # any other meal is locked, whatever the AI says
                 new[c.slot] = Choice("" if c.components else c.dish, tuple(c.components), c.reason)
-        update: State = {"menu": new, "iteration": turn}
-        if turn == 1:
-            update["bonus"] = out.spare
-        return update
+        return {"menu": new, "iteration": turn}
 
     def check(state: State) -> State:
         step("check", state["iteration"])
@@ -200,8 +200,6 @@ def run_engine(inp: EngineInput, llm: LLM) -> EngineResult:
     menu, notes = rules.finish(inp.brief, final["best"])
     changed = {n.position for n in notes}
     left = [r for r in final["best_remarks"] if not r.blocking and r.position not in changed]
-    used = {c.ref for c in menu.values() if c.ref}
-    bonus = [ref for ref in dict.fromkeys(final.get("bonus", [])) if ref in inp.brief.options and ref not in used]
     # The critics never read a menu that breaks a blocking rule; the one kept is then changed by code.
     reviewed = not any(r.blocking for r in final["best_remarks"])
-    return EngineResult(menu, bonus[: inp.bonus_count], [*notes, *left], final["iteration"], final["turns"], reviewed)
+    return EngineResult(menu, [*notes, *left], final["iteration"], final["turns"], reviewed)

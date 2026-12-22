@@ -1,149 +1,118 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { AlertTriangle, BookPlus, Clock, Compass, ExternalLink, Star, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { AlertTriangle, CalendarPlus, Compass, ExternalLink, Pencil, Star } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AddToWeekItems } from '@/components/AddToWeek';
 import { DiscoveryProgress } from '@/components/DiscoveryProgress';
-import { countryName, Flag } from '@/components/Flag';
+import { Flag } from '@/components/Flag';
 import { Button } from '@/components/ui/button';
-import { Badge, Card, EmptyState } from '@/components/ui/card';
+import { Badge, Card } from '@/components/ui/card';
 import { useConfirm } from '@/components/ui/confirm';
 import { Dialog } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Field, GroupField, Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { equipmentKey, WordListEditor } from '@/components/WordListEditor';
 import { errorText, useLang, useT } from '@/i18n';
-import { api, type DiscoveryState, type Discovery as Found, type Recipe } from '@/lib/api';
+import { api, type DiscoveryState, type Recipe } from '@/lib/api';
 import { correctSpelling } from '@/lib/spelling';
 import { formatQty } from '@/lib/utils';
+import { DishList, recipeDish, useRecipes } from './recipes/DishList';
+import { RecipeEditor } from './recipes/RecipeEditor';
 
 const KEY = ['discoveries'];
 
 /** « 4,6 · 120 avis », the rating of the source page. */
-function Rating({ d }: { d: Found }) {
+function Rating({ d }: { d: Recipe }) {
   const t = useT();
   const lang = useLang();
-  if (d.rating === null) return null;
+  if (d.source_rating === null) return null;
   return (
     <span className="inline-flex items-center gap-1 tabular">
       <Star className="size-3.5 fill-current text-primary" aria-hidden="true" />
-      {t('disc.rating', { rating: d.rating.toLocaleString(lang), n: d.reviews })}
+      {t('disc.rating', { rating: d.source_rating.toLocaleString(lang), n: d.source_reviews })}
     </span>
   );
 }
 
-/** R-DISC-01..05: the stock of the discovery engine: browse, add to the recipes, reject, look for more now. */
+/** R-DISC-01..05: the recipes nobody rated yet: browse, add to a week, reject, look for more now. */
 export function DiscoveryList() {
   const t = useT();
   const lang = useLang();
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
-  const [open, setOpen] = useState<Found | null>(null);
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState<{ recipe: Recipe; edit: boolean } | null>(null);
   const state = useQuery({
     queryKey: KEY,
     queryFn: () => api.get<DiscoveryState>('/discoveries'),
-    refetchInterval: (q) => (q.state.data?.run?.status === 'running' ? 2000 : false),
+    refetchInterval: (query) => (query.state.data?.run?.status === 'running' ? 2000 : false),
   });
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: KEY });
-    qc.invalidateQueries({ queryKey: ['recipes'] });
-    qc.invalidateQueries({ queryKey: ['ideas'] });
-  };
+  const items = useRecipes(q)
+    .filter((r) => r.status === 'discovery')
+    .sort((a, b) => b.id - a.id); // the last ones found first
+  const byId = new Map(items.map((r) => [r.id, r]));
+  // What a search has just found shows at once.
+  const stock = state.data?.items.length;
+  useEffect(() => {
+    if (stock !== undefined) qc.invalidateQueries({ queryKey: ['recipes'] });
+  }, [stock, qc]);
   const onError = (e: Error) => toast(errorText(lang, e), { tone: 'error' });
-  const add = useMutation({
-    mutationFn: (d: Found) => api.post<Recipe>(`/discoveries/${d.id}/add`),
-    onSuccess: (r) => {
-      toast(t('disc.added', { name: r.name }));
-      setOpen(null);
-      refresh();
-    },
-    onError,
-  });
   const reject = useMutation({
-    mutationFn: (d: Found) => api.post(`/discoveries/${d.id}/reject`),
+    mutationFn: (id: number) => api.post(`/discoveries/${id}/reject`),
     onSuccess: () => {
       setOpen(null);
-      refresh();
+      qc.invalidateQueries({ queryKey: KEY });
+      qc.invalidateQueries({ queryKey: ['recipes'] });
     },
     onError,
   });
-  const askReject = async (d: Found) => {
+  const askReject = async (d: { id: number; name: string }) => {
     const yes = await confirm({
       title: t('disc.rejectTitle'),
       text: t('disc.rejectText', { name: d.name }),
       confirm: t('wk.reject'),
       danger: true,
     });
-    if (yes) reject.mutate(d);
+    if (yes) reject.mutate(d.id);
   };
   if (!state.data) return <p className="text-muted">{t('common.loading')}</p>;
-  const s = state.data;
   return (
     <div className="flex flex-col gap-4">
-      <RunCard state={s} onError={onError} />
-      {s.items.length === 0 ? (
-        <EmptyState icon={<Compass />}>{t('disc.empty')}</EmptyState>
-      ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {s.items.map((d) => (
-            <li
-              key={d.id}
-              data-testid="discovery"
-              className="flex flex-col overflow-hidden rounded-[20px] border border-border bg-surface"
-            >
-              <button
-                type="button"
-                className="flex flex-1 flex-col text-left"
-                aria-label={t('disc.see', { name: d.name })}
-                onClick={() => setOpen(d)}
-              >
-                <img src={d.photo_url} alt="" loading="lazy" className="h-36 w-full object-cover" />
-                <span className="flex flex-col gap-1 p-4">
-                  <span className="text-sm leading-5 font-semibold break-words">{d.name}</span>
-                  {d.original_name && <span className="text-xs text-muted">{d.original_name}</span>}
-                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                    {d.country && (
-                      <span className="inline-flex items-center gap-1.5">
-                        <Flag code={d.country} />
-                        {countryName(d.country, lang)}
-                      </span>
-                    )}
-                    {d.minutes !== null && (
-                      <span className="inline-flex items-center gap-1 tabular">
-                        <Clock className="size-3.5" aria-hidden="true" />
-                        {t('recipes.minutes', { n: d.minutes })}
-                        {d.effort && ` · ${t(`effort.${d.effort}`)}`}
-                      </span>
-                    )}
-                    <Rating d={d} />
-                  </span>
-                </span>
-              </button>
-              <div className="flex gap-2 px-4 pb-4">
-                <Button size="sm" variant="primary" disabled={add.isPending} onClick={() => add.mutate(d)}>
-                  <BookPlus />
-                  {t('disc.add')}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="danger-ghost"
-                  className="ml-auto"
-                  aria-label={`${t('wk.reject')} ${d.name}`}
-                  onClick={() => askReject(d)}
-                >
-                  <Trash2 />
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {open && (
+      <RunCard state={state.data} onError={onError} />
+      <DishList
+        dishes={items.map(recipeDish)}
+        statuses={['discovery']}
+        q={q}
+        onSearch={setQ}
+        onOpen={(d) => {
+          const recipe = byId.get(d.id);
+          if (recipe) setOpen({ recipe, edit: false });
+        }}
+        onReject={askReject}
+        details={(d) => {
+          const recipe = byId.get(d.id);
+          return recipe && <Rating d={recipe} />;
+        }}
+        empty={{
+          icon: <Compass />,
+          text: q.trim() ? t('recipes.noResult', { q: q.trim() }) : t('disc.empty'),
+        }}
+      />
+      {open && !open.edit && (
         <Details
-          d={open}
-          busy={add.isPending}
-          onAdd={() => add.mutate(open)}
-          onReject={() => askReject(open)}
+          d={open.recipe}
+          onEdit={() => setOpen({ ...open, edit: true })}
+          onReject={() => askReject(open.recipe)}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open?.edit && (
+        <RecipeEditor
+          key={`${open.recipe.id}-${open.recipe.updated_at}`}
+          recipe={open.recipe}
+          onReplaced={(recipe) => setOpen({ recipe, edit: true })}
           onClose={() => setOpen(null)}
         />
       )}
@@ -324,37 +293,38 @@ function RunCard({ state: s, onError }: { state: DiscoveryState; onError: (e: Er
 
 function Details({
   d,
-  busy,
-  onAdd,
+  onEdit,
   onReject,
   onClose,
 }: {
-  d: Found;
-  busy: boolean;
-  onAdd: () => void;
+  d: Recipe;
+  onEdit: () => void;
   onReject: () => void;
   onClose: () => void;
 }) {
   const t = useT();
+  const [host, setHost] = useState<HTMLElement | null>(null);
   return (
     <Dialog open onClose={onClose} title={d.name} className="w-[min(720px,calc(100vw-32px))]">
       <div className="flex flex-col gap-4 text-sm">
-        <img src={d.photo_url} alt="" className="max-h-64 w-full rounded-xl object-cover" />
+        {d.photo_url && <img src={d.photo_url} alt="" className="max-h-64 w-full rounded-xl object-cover" />}
         <div className="flex flex-wrap items-center gap-3 text-muted">
           <Flag code={d.country} />
           {d.original_name && <span>{d.original_name}</span>}
           {d.minutes !== null && <span>{t('recipes.minutes', { n: d.minutes })}</span>}
           {d.effort && <span>{t(`effort.${d.effort}`)}</span>}
           <Rating d={d} />
-          <a
-            href={d.source_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-primary underline"
-          >
-            <ExternalLink className="size-3.5" aria-hidden="true" />
-            {t('recipes.source')}
-          </a>
+          {/^https?:/.test(d.source_url) && (
+            <a
+              href={d.source_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-primary underline"
+            >
+              <ExternalLink className="size-3.5" aria-hidden="true" />
+              {t('recipes.source')}
+            </a>
+          )}
         </div>
         <section className="flex flex-col gap-1">
           <h3 className="font-semibold">{t('disc.ingredients', { n: d.base_servings })}</h3>
@@ -375,15 +345,26 @@ function Details({
             ))}
           </ol>
         </section>
-        {d.tips && <p className="rounded-lg bg-primary-softer p-3">{t('disc.tips', { tips: d.tips })}</p>}
-        <div className="flex gap-2">
+        {d.notes && <p className="rounded-lg bg-primary-softer p-3 whitespace-pre-line">{d.notes}</p>}
+        <div ref={(el) => setHost(el?.closest('dialog') ?? null)} className="flex flex-wrap gap-2">
           <Button variant="danger" onClick={onReject}>
             {t('wk.reject')}
           </Button>
-          <Button variant="primary" className="ml-auto" disabled={busy} onClick={onAdd}>
-            <BookPlus />
-            {t('disc.add')}
+          <Button className="ml-auto" onClick={onEdit}>
+            <Pencil />
+            {t('common.edit')}
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="primary">
+                <CalendarPlus />
+                {t('week.addTo')}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" container={host}>
+              <AddToWeekItems dish={{ name: d.name, recipe_id: d.id }} />
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
     </Dialog>

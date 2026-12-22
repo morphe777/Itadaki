@@ -20,6 +20,7 @@ from itadaki.db import one_moment
 from itadaki.domain import discovery as rules
 from itadaki.domain import equipment, foods
 from itadaki.domain.config import AppConfig, Word
+from itadaki.domain.rating import DISCOVERY
 from itadaki.domain.week import today_paris, upcoming_week_start
 from itadaki.engine import discovery
 from itadaki.engine import service as engine
@@ -30,10 +31,10 @@ from itadaki.models import (
     RUN_WEEK,
     ApiToken,
     Component,
-    Discovery,
     DiscoveryRun,
     EngineRun,
     Idea,
+    Plate,
     Proposal,
     Recipe,
     RecipeVersion,
@@ -234,7 +235,11 @@ class RecipeIn(BaseModel):
     steps: list[str] = []
     tags: list[str] = []
     equipment: list[str] = []
-    status: Literal["validated", "to_test", "failed"] = "to_test"
+    # R-RATE-01: the last rating; discovery = never rated. Usually set by rating the meal.
+    status: Literal["discovery", "again", "improve", "failed"] = "discovery"
+    to_change: str | None = Field(
+        default=None, max_length=2000
+    )  # what to change, status improve only; None = unchanged
     notes: str = ""
     source_url: str = ""
     country: str = Field(default="", pattern=r"^([A-Z]{2})?$")  # R-COUNTRY-01: ISO code, "" = unknown
@@ -245,6 +250,13 @@ class RecipeIn(BaseModel):
     # R-FOOD-01: "" = read in the ingredients, "none" = none; None = unchanged.
     main_starch: Literal["", "none", *foods.STARCHES] | None = None  # type: ignore[valid-type]
     main_protein: Literal["", "none", *foods.PROTEINS] | None = None  # type: ignore[valid-type]
+
+
+READ_AT = "updated_at as it was read; 409 with the current item when it changed since"
+
+
+class RecipeUpdate(RecipeIn):
+    updated_at: datetime | None = Field(default=None, description=READ_AT)  # R-MCP-02: None = not checked
 
 
 @router.get("/recipes")
@@ -273,8 +285,10 @@ def get_recipe(recipe_id: int, db: Session = DB) -> dict[str, Any]:
 
 
 @router.put("/recipes/{recipe_id}")
-def put_recipe(recipe_id: int, body: RecipeIn, db: Session = DB) -> dict[str, Any]:
-    r = services.apply_recipe(_recipe(db, recipe_id), body.model_dump(), services.get_config(db).equipment)
+def put_recipe(recipe_id: int, body: RecipeUpdate, db: Session = DB) -> dict[str, Any]:
+    r = _recipe(db, recipe_id)
+    services.check_unchanged(body.updated_at, services.recipe_dict(r))
+    services.apply_recipe(r, body.model_dump(), services.get_config(db).equipment)
     db.flush()
     return services.recipe_dict(r)
 
@@ -307,7 +321,7 @@ class VersionIn(BaseModel):
     base_servings: int | None = Field(default=None, ge=1, le=50)
     ingredients: list[IngredientIn] | None = None
     steps: list[str] | None = None
-    rating: Literal["", "failed", "good", "again"] | None = None  # R-RATE-01
+    rating: Literal["", "failed", "improve", "again"] | None = None  # R-RATE-01
     comment: str | None = Field(default=None, max_length=4000)
 
 
@@ -390,7 +404,7 @@ class RecipeImportIn(BaseModel):
 
 @router.post("/recipes/import")
 def import_recipe(body: RecipeImportIn, request: Request, db: Session = DB) -> dict[str, Any]:
-    """R-IMPORT-02: the recipe of a web page, written by the AI in the app format, at « to test ».
+    """R-IMPORT-02: the recipe of a web page, written by the AI in the app format: a discovery.
 
     image_url: the picture of the page, for the browser to shrink and save as the recipe photo (R-PHOTO-01)."""
     url = body.url.strip()
@@ -485,17 +499,14 @@ def _discovery_ready(request: Request, db: Session) -> str:
 
 @router.get("/discoveries")
 def list_discoveries(request: Request, db: Session = DB) -> dict[str, Any]:
-    """The stock of discoveries, newest first, with the last run."""
-    rows = db.scalars(select(Discovery).where(Discovery.status == "ready").order_by(Discovery.id.desc())).all()
+    """R-DISC-01: the recipes nobody rated yet, newest first, with the last run of the engine that looks for them."""
+    rows = db.scalars(select(Recipe).where(Recipe.status == DISCOVERY).order_by(Recipe.id.desc())).all()
     cfg = services.get_config(db)
     run = _discovery_run(db.scalar(select(DiscoveryRun).order_by(DiscoveryRun.id.desc()).limit(1)))
-    if run is not None:  # R-DISC-07: where each dish found is now (in stock, in the recipes, rejected)
-        titles = [e["title"] for e in run["log"]]
-        found = select(Discovery.name, Discovery.status).where(Discovery.name.in_(titles)).order_by(Discovery.id)
-        now = {name: status for name, status in db.execute(found)}
-        run["log"] = [{**e, "result": now.get(e["title"], e["result"])} for e in run["log"]]
+    if run is not None:
+        run["log"] = discovery.where_now(db, run["log"])  # R-DISC-07
     return {
-        "items": [services.discovery_dict(d) for d in rows],
+        "items": [services.recipe_dict(r) for r in rows],
         "target": cfg.discovery_stock,
         "enabled": cfg.discovery_enabled,
         "hour": cfg.discovery_hour,
@@ -559,23 +570,76 @@ def cancel_discovery(request: Request, db: Session = DB) -> dict[str, bool]:
     return {"cancelling": True}
 
 
-@router.post("/discoveries/{discovery_id}/add")
-def add_discovery(discovery_id: int, db: Session = DB) -> dict[str, Any]:
-    """The discovery enters the recipes, « to test »."""
-    d = services.load_discovery(db, discovery_id)
-    if d.status == "rejected":
-        raise HTTPException(409, "this discovery is no longer in stock")
-    return services.recipe_dict(services.use_discovery(db, d))
+@router.post("/discoveries/{recipe_id}/reject")
+def reject_discovery(recipe_id: int, db: Session = DB) -> dict[str, bool]:
+    """R-DISC-02: never proposed nor searched again. It joins the failed recipes, hidden, where it can be taken back."""
+    services.reject_discovery(_recipe(db, recipe_id))
+    return {"ok": True}
 
 
-@router.post("/discoveries/{discovery_id}/reject")
-def reject_discovery(discovery_id: int, request: Request, db: Session = DB) -> dict[str, bool]:
-    d = services.load_discovery(db, discovery_id)
-    services.reject_discovery(d)
-    photo, d.photo = d.photo, ""
+# ---------------------------------------------------------------- plates (R-PLATE-04)
+
+
+@router.get("/plates")
+def list_plates(db: Session = DB) -> list[dict[str, Any]]:
+    """The plates already made and rated: known (again) and failed. A plate « to improve » is forgotten: not listed."""
+    rows = db.scalars(select(Plate).where(Plate.status.in_(("again", "failed"))))
+    return sorted((services.plate_dict(db, p) for p in rows), key=lambda p: p["name"].lower())
+
+
+class PlatePatch(BaseModel):
+    component_ids: list[int] | None = None  # None = unchanged
+    status: Literal["failed", "again"] | None = None
+
+
+def _plate(db: Session, plate_id: int) -> Plate:
+    p = db.get(Plate, plate_id)
+    if p is None:
+        raise services.not_found("plate")
+    return p
+
+
+@router.patch("/plates/{plate_id}")
+def patch_plate(plate_id: int, body: PlatePatch, db: Session = DB) -> dict[str, Any]:
+    p = _plate(db, plate_id)
+    if body.component_ids is not None:
+        services.change_known_plate(db, p, body.component_ids)
+    if body.status is not None:
+        p.status = body.status
+    db.flush()
+    return services.plate_dict(db, p)
+
+
+@router.delete("/plates/{plate_id}")
+def forget_plate(plate_id: int, request: Request, db: Session = DB) -> dict[str, bool]:
+    """The plate is forgotten, with its photo: like a plate never made. The meals already planned keep it."""
+    p = _plate(db, plate_id)
+    photo = p.photo
+    db.delete(p)
     db.flush()
     photos.remove(settings_of(request).data_dir, photo)
     return {"ok": True}
+
+
+@router.put("/plates/{plate_id}/photo")
+def put_plate_photo(
+    plate_id: int, request: Request, data: bytes = Body(media_type="image/jpeg"), db: Session = DB
+) -> dict[str, Any]:
+    p = _plate(db, plate_id)
+    data_dir = settings_of(request).data_dir
+    old, p.photo = p.photo, photos.save(data_dir, p.id, data)
+    db.flush()
+    photos.remove(data_dir, old)
+    return services.plate_dict(db, p)
+
+
+@router.delete("/plates/{plate_id}/photo")
+def delete_plate_photo(plate_id: int, request: Request, db: Session = DB) -> dict[str, Any]:
+    p = _plate(db, plate_id)
+    old, p.photo = p.photo, ""
+    db.flush()
+    photos.remove(settings_of(request).data_dir, old)
+    return services.plate_dict(db, p)
 
 
 # ---------------------------------------------------------------- components
@@ -597,6 +661,10 @@ class ComponentIn(BaseModel):
     ingredients: list[ComponentIngredientIn] = []
     minutes: int | None = Field(default=None, ge=0, le=1440)  # R-TIME-02: None = unknown
     year_round: bool = False  # R-SEASON-01: frozen, canned…
+
+
+class ComponentUpdate(ComponentIn):
+    updated_at: datetime | None = Field(default=None, description=READ_AT)  # R-MCP-02
 
 
 @router.get("/components")
@@ -626,29 +694,38 @@ class ComponentsBulkIn(BaseModel):
 
 
 @router.post("/components/bulk")
-def bulk_components(body: ComponentsBulkIn, db: Session = DB) -> dict[str, int]:
+def bulk_components(body: ComponentsBulkIn, request: Request, db: Session = DB) -> dict[str, int]:
     """R-COMP-01: delete several components, or change their category, all or nothing."""
     if (body.action == "category") != (body.category is not None):
         raise HTTPException(422, "a category goes with the « category » action only")
-    return {"changed": services.bulk_components(db, body.ids, body.category)}
+    pictures = services.forget_plates_with(db, set(body.ids)) if body.action == "delete" else []
+    changed = services.bulk_components(db, body.ids, body.category)
+    for photo in pictures:
+        photos.remove(settings_of(request).data_dir, photo)
+    return {"changed": changed}
 
 
 @router.put("/components/{component_id}")
-def put_component(component_id: int, body: ComponentIn, db: Session = DB) -> dict[str, Any]:
+def put_component(component_id: int, body: ComponentUpdate, db: Session = DB) -> dict[str, Any]:
     c = db.get(Component, component_id)
     if c is None:
         raise services.not_found("component")
+    services.check_unchanged(body.updated_at, services.component_dict(c))
     services.apply_component(c, body.model_dump(), services.get_config(db).equipment)
     db.flush()
     return services.component_dict(c)
 
 
 @router.delete("/components/{component_id}")
-def delete_component(component_id: int, db: Session = DB) -> dict[str, bool]:
+def delete_component(component_id: int, request: Request, db: Session = DB) -> dict[str, bool]:
     c = db.get(Component, component_id)
     if c is None:
         raise services.not_found("component")
+    pictures = services.forget_plates_with(db, {component_id})
     db.delete(c)
+    db.flush()
+    for photo in pictures:
+        photos.remove(settings_of(request).data_dir, photo)
     return {"ok": True}
 
 
@@ -660,8 +737,12 @@ class IdeaIn(BaseModel):
     note: str = ""
 
 
+class IdeaUpdate(IdeaIn):
+    updated_at: datetime | None = Field(default=None, description=READ_AT)  # R-MCP-02
+
+
 def _idea_dict(i: Idea) -> dict[str, Any]:
-    return {"id": i.id, "name": i.name, "note": i.note, "recipe_id": i.recipe_id}
+    return {"id": i.id, "name": i.name, "note": i.note, "recipe_id": i.recipe_id, "updated_at": i.updated_at}
 
 
 @router.get("/ideas")
@@ -678,10 +759,11 @@ def create_idea(body: IdeaIn, db: Session = DB) -> dict[str, Any]:
 
 
 @router.put("/ideas/{idea_id}")
-def put_idea(idea_id: int, body: IdeaIn, db: Session = DB) -> dict[str, Any]:
+def put_idea(idea_id: int, body: IdeaUpdate, db: Session = DB) -> dict[str, Any]:
     i = db.get(Idea, idea_id)
     if i is None:
         raise services.not_found("idea")
+    services.check_unchanged(body.updated_at, _idea_dict(i))
     i.name, i.note = body.name, body.note
     db.flush()
     return _idea_dict(i)
@@ -720,7 +802,8 @@ def _now(request: Request) -> datetime:
 def current_week_start(request: Request, db: Session = DB) -> dict[str, Any]:
     """Start date of the week to plan (read only: the week is created by POST /weeks/by-date)."""
     cfg = services.get_config(db)
-    return {"start_date": upcoming_week_start(today_paris(_now(request)), cfg.week_start_day)}
+    today = today_paris(_now(request))
+    return {"start_date": upcoming_week_start(today, cfg.week_start_day), "today": today}
 
 
 @router.get("/weeks/by-date/{start}")
@@ -774,7 +857,7 @@ class SlotPatch(BaseModel):
     covered: bool | None = None
     guests: int | None = Field(default=None, ge=0, le=50)  # null = automatic (R-WEEK-05)
     event: str | None = None
-    fixed: str | None = None
+    fixed: str | None = None  # R-WEEK-10: "" = free this week, null = back to the typical week
     off_track: str | None = None
     profile: str | None = None  # R-WEEK-07: id of a profile, "" = normal
     leftovers: int | None = Field(default=None, ge=0, le=20)  # R-LEFT-01
@@ -808,7 +891,7 @@ def slot_kitchen(
 
 
 class RatingIn(BaseModel):
-    rating: Literal["", "failed", "good", "again"]  # R-RATE-01; "" clears it
+    rating: Literal["", "failed", "improve", "again"]  # R-RATE-01; "" clears it
     comment: str = Field(default="", max_length=2000)
 
 
@@ -891,12 +974,13 @@ def place_dishes(week_id: int, db: Session = DB) -> dict[str, Any]:
 class ProposalIn(BaseModel):
     recipe_id: int | None = None
     component_ids: list[int] = []
+    once: bool = False  # R-PLACE-07: 409 when the dish is already in the week
 
 
 @router.post("/weeks/{week_id}/proposals")
 def add_proposal(week_id: int, body: ProposalIn, db: Session = DB) -> dict[str, Any]:
     week = services.load_week(db, week_id)
-    services.add_manual_proposal(db, week, body.recipe_id, body.component_ids)
+    services.add_manual_proposal(db, week, body.recipe_id, body.component_ids, body.once)
     return services.week_dict(db, week)
 
 
@@ -936,9 +1020,9 @@ def select_proposal(week_id: int, proposal_id: int, db: Session = DB) -> dict[st
 
 @router.post("/weeks/{week_id}/proposals/{proposal_id}/other")
 def other_dish(week_id: int, proposal_id: int, db: Session = DB) -> dict[str, Any]:
-    """R-PROP-02: « Other dish » without AI; 409 when no other idea fits."""
+    """R-PROP-02: « Other dish » without AI; 409 when no other dish fits."""
     week = services.load_week(db, week_id)
-    services.other_dish(db, week, services.get_config(db), proposal_id)
+    engine.other_dish(db, week, services.get_config(db), proposal_id)
     db.flush()
     return services.week_dict(db, week)
 

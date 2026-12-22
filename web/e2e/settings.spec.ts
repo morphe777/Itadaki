@@ -9,6 +9,7 @@ test('R-VERSION-02: a new version takes what is on screen; a version being typed
   await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
   let dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nom').first().fill('Riz version e2e');
+  await dialog.getByLabel('Statut', { exact: true }).selectOption({ label: 'À refaire' });
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await page.getByRole('button', { name: 'Riz version e2e' }).click();
   dialog = page.getByRole('dialog', { name: 'Riz version e2e' });
@@ -250,11 +251,12 @@ test('week: same width at noon and in the evening, every cell drawn, menu by a r
 
 test('R-PLACE-05: a dish dragged out of the table leaves its meal, and stays to place', async ({ page }) => {
   await login(page);
+  await page.request.post('/api/recipes', { data: { name: 'Soupe dehors e2e' } });
   await page.goto('/');
   const slot = page.getByTestId('slot-1');
   await slot.getByRole('button', { name: 'Choisir ou glisser un plat' }).click();
   await page.getByRole('textbox', { name: 'Ajouter' }).fill('Soupe dehors e2e');
-  await page.getByRole('button', { name: /Créer la recette « Soupe dehors e2e »/ }).click();
+  await page.getByRole('button', { name: /^Soupe dehors e2e/ }).click();
   const placed = slot.getByTestId('placed');
   const drag = async (x: number, y: number) => {
     const box = await placed.boundingBox();

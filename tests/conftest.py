@@ -68,14 +68,27 @@ def stock(client: TestClient, count: int = 2) -> dict:
     raise AssertionError("discovery still running")
 
 
+def make_known_plate(client: TestClient, component_ids: list[int], rating: str = "again") -> dict | None:
+    """R-PLATE-04: a plate eaten on Saturday 19-12-2026 (the clock is on the 21st) and rated."""
+    w = client.post("/api/weeks/by-date/2026-12-15").json()
+    w = client.post(f"/api/weeks/{w['id']}/proposals", json={"component_ids": component_ids}).json()
+    slot = next(s for s in w["slots"] if s["day"] == "2026-12-19" and s["meal"] == "dinner")
+    client.patch(f"/api/weeks/{w['id']}/slots/{slot['id']}", json={"covered": True})
+    client.patch(f"/api/weeks/{w['id']}/slots/{slot['id']}", json={"proposal_id": w["proposals"][-1]["id"]})
+    r = client.put(f"/api/weeks/{w['id']}/slots/{slot['id']}/rating", json={"rating": rating})
+    assert r.status_code == 200, r.text
+    plates = client.get("/api/plates").json()
+    return next((p for p in plates if sorted(p["component_ids"]) == sorted(component_ids)), None)
+
+
 def seed(client: TestClient) -> dict[str, int]:
     """Small invented dataset."""
     ids = {}
     for name, ingredients, status in [
-        ("Hachis test", [("Pomme de terre", 1, "kg"), ("Boeuf haché", 500, "g"), ("Lait", 20, "cl")], "validated"),
-        ("Curry test", [("Poulet", 600, "g"), ("Lait de coco", 400, "ml")], "validated"),
+        ("Hachis test", [("Pomme de terre", 1, "kg"), ("Boeuf haché", 500, "g"), ("Lait", 20, "cl")], "again"),
+        ("Curry test", [("Poulet", 600, "g"), ("Lait de coco", 400, "ml")], "again"),
         ("Gratin raté", [("Courgette", 3, "pièce")], "failed"),
-        ("Pâtes test", [("Pâtes", 500, "g"), ("Lait", 50, "cl")], "to_test"),
+        ("Pâtes test", [("Pâtes", 500, "g"), ("Lait", 50, "cl")], "discovery"),
     ]:
         r = client.post(
             "/api/recipes",

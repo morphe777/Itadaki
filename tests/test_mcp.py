@@ -76,7 +76,17 @@ def test_R_MCP_01_an_ai_adds_and_corrects_components(client):
     assert added["id"] and added["ingredients"][0]["name"] == "poulet"
     _, rows = call(client, token, "list_components", {})
     full = next(c for c in rows if c["id"] == added["id"])
-    fields = ("name", "category", "preparation", "tags", "equipment", "ingredients", "minutes", "year_round")
+    fields = (
+        "name",
+        "category",
+        "preparation",
+        "tags",
+        "equipment",
+        "ingredients",
+        "minutes",
+        "year_round",
+        "updated_at",
+    )
     body = {k: full[k] for k in fields}
     body["ingredients"] = [{**i, "quantity_per_person": 150} for i in body["ingredients"]]
     _, fixed = call(client, token, "update_component", {"component_id": added["id"], "component": body})
@@ -96,15 +106,20 @@ def test_R_MCP_01_an_update_must_send_the_whole_item(client):
 def test_R_MCP_01_an_ai_adds_and_corrects_recipes_and_ideas(client):
     token = token_of(client, "write")
     _, recipe = call(client, token, "add_recipe", {"recipe": {"name": "Tarte", "steps": ["Cuire"]}})
-    assert recipe["status"] == "to_test"
+    assert recipe["status"] == "discovery"
     _, full = call(client, token, "get_recipe", {"recipe_id": recipe["id"]})
     body = {k: full[k] for k in RECIPE_FIELDS}
     body["name"] = "Tarte aux poireaux"
     _, fixed = call(client, token, "update_recipe", {"recipe_id": recipe["id"], "recipe": body})
     assert fixed["name"] == "Tarte aux poireaux" and fixed["steps"] == ["Cuire"]
     _, idea = call(client, token, "add_idea", {"name": "Tajine"})
-    _, idea2 = call(client, token, "update_idea", {"idea_id": idea["id"], "name": "Tajine de légumes", "note": "hiver"})
-    assert idea2 == {"id": idea["id"], "name": "Tajine de légumes", "note": "hiver", "recipe_id": None}
+    _, idea2 = call(
+        client,
+        token,
+        "update_idea",
+        {"idea_id": idea["id"], "name": "Tajine de légumes", "note": "hiver", "updated_at": idea["updated_at"]},
+    )
+    assert (idea2["id"], idea2["name"], idea2["note"]) == (idea["id"], "Tajine de légumes", "hiver")
     _, ideas = call(client, token, "list_ideas", {})
     assert [i["name"] for i in ideas] == ["Tajine de légumes"]
 
@@ -135,4 +150,36 @@ RECIPE_FIELDS = (
     "original_name",
     "main_starch",
     "main_protein",
+    "to_change",
+    "updated_at",
 )
+
+
+def test_R_MCP_02_an_update_from_an_older_reading_is_refused_with_the_current_item(client):
+    token = token_of(client, "write")
+    _, recipe = call(client, token, "add_recipe", {"recipe": {"name": "Tarte", "steps": ["Cuire"]}})
+    body = {k: recipe[k] for k in RECIPE_FIELDS}
+    client.put(f"/api/recipes/{recipe['id']}", json={**recipe, "ingredients": [{"name": "Poireau"}]})  # the family
+    refused, _ = call(client, token, "update_recipe", {"recipe_id": recipe["id"], "recipe": {**body, "name": "X"}})
+    text = refused["content"][0]["text"]
+    assert refused["isError"] is True and "409" in text and "Poireau" in text  # what changed is in the answer
+    assert client.get(f"/api/recipes/{recipe['id']}").json()["name"] == "Tarte"
+    _, idea = call(client, token, "add_idea", {"name": "Tajine"})
+    client.put(f"/api/ideas/{idea['id']}", json={"name": "Tajine d'agneau"})
+    old = {"idea_id": idea["id"], "name": "Y", "note": "", "updated_at": idea["updated_at"]}
+    assert call(client, token, "update_idea", old)[0]["isError"] is True
+    _, comp = call(client, token, "add_component", {"component": {"name": "Riz", "category": "starch"}})
+    client.put(f"/api/components/{comp['id']}", json={**comp, "minutes": 12})
+    old = {"component_id": comp["id"], "component": {k: v for k, v in comp.items() if k != "id"}}
+    assert call(client, token, "update_component", old)[0]["isError"] is True
+    assert client.get("/api/components").json()[0]["minutes"] == 12
+
+
+def test_R_DISH_01_the_tools_say_what_a_recipe_and_a_component_are(client):
+    token = token_of(client, "write")
+    tools = {t["name"]: t["description"] for t in rpc(client, token, "tools/list").json()["result"]["tools"]}
+    assert "eaten alone" in tools["add_recipe"] and "swapped for another" in tools["add_component"]
+    fried = {"name": "Poulet frit", "ingredients": [{"name": "Poulet", "quantity": 600, "unit": "g"}]}
+    assert call(client, token, "add_recipe", {"recipe": fried})[1]["side_missing"] is True
+    fried["ingredients"].append({"name": "Riz", "quantity": 300, "unit": "g"})
+    assert call(client, token, "add_recipe", {"recipe": fried})[1]["side_missing"] is False

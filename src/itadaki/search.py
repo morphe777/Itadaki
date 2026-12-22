@@ -1,6 +1,6 @@
 """Search everywhere (R-SEARCH-03): one query over recipes, components, ideas, weeks and shopping lists, results
 grouped by domain. A match ignores case and accents; every word of the query must appear. At most LIMIT results
-per domain, most recent first for weeks and shopping lists."""
+per domain, most recent first for weeks and shopping lists. A failed recipe is not found here (R-RATE-02)."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def search(db: Session, q: str) -> dict[str, list[dict[str, Any]]]:
     out: dict[str, list[dict[str, Any]]] = {k: [] for k in ("recipes", "components", "ideas", "weeks", "shopping")}
     if not words:
         return out
-    for r in db.scalars(select(Recipe).order_by(Recipe.name)):
+    for r in db.scalars(select(Recipe).where(Recipe.status != "failed").order_by(Recipe.name)):
         if len(out["recipes"]) < LIMIT and _matches(
             words, r.name, " ".join(r.tags), " ".join(r.equipment), " ".join(i.name for i in r.ingredients), r.country
         ):

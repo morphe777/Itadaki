@@ -136,20 +136,18 @@ def test_engine_run_then_keep_reject_place_and_shopping(client, box):
     cfg = client.get("/api/config").json()
     for s in cfg["typical_week"]:
         s["covered"] = s["key"] in ("tue-dinner", "wed-dinner", "thu-dinner")
-    configure(
-        client, typical_week=cfg["typical_week"], people=[{"name": "A"}, {"name": "B"}], new_per_week=1, bonus_count=1
-    )
+    configure(client, typical_week=cfg["typical_week"], people=[{"name": "A"}, {"name": "B"}], new_per_week=1)
     week = open_week(client)
     wid = week["id"]
     assert week["counter"]["to_find"] == 3
 
     week = run_engine(client, wid)
     assert week["last_run"]["status"] == "done"
-    main = [p for p in week["proposals"] if not p["bonus"]]
+    main = week["proposals"]
     assert len(main) == 3
     assert ids["Gratin raté"] not in [p["recipe_id"] for p in week["proposals"]]
     new = next(p for p in main if p["source"] == "new")
-    assert new["recipe_status"] == "to_test"
+    assert new["recipe_status"] == "discovery"
 
     # reject one, relaunch for the missing place: rejected stays, unkept proposals are replaced
     keep = [p for p in main if p["id"] != new["id"]]
@@ -161,7 +159,7 @@ def test_engine_run_then_keep_reject_place_and_shopping(client, box):
     chef = [p for t, p in box.llm.calls if t == "chef"][-1]
     assert chef["dishes"] and new["label"] not in [d["name"] for d in chef["dishes"]]  # never offered again
     assert new["label"] not in [d["name"] for d in client.get("/api/discoveries").json()["items"]]  # R-DISC-02
-    proposed = [p for p in week["proposals"] if p["status"] == "proposed" and not p["bonus"]]
+    proposed = [p for p in week["proposals"] if p["status"] == "proposed"]
     assert len(proposed) == 1
 
     # place the dishes: a dish placed is kept, one dish per slot
@@ -222,7 +220,7 @@ def test_regenerate_one_meal_with_an_instruction(client, box):
     cfg = client.get("/api/config").json()
     for s in cfg["typical_week"]:
         s["covered"] = s["key"] == "tue-dinner"
-    configure(client, typical_week=cfg["typical_week"], new_per_week=0, bonus_count=0)
+    configure(client, typical_week=cfg["typical_week"], new_per_week=0)
     wid = open_week(client)["id"]
     p = run_engine(client, wid)["proposals"][0]
     run_engine(client, wid, replace_proposal_id=p["id"], instruction="plus gourmand")
@@ -292,7 +290,7 @@ def test_engine_failure_is_recorded(client, box):
 def test_idea_to_recipe(client):
     idea = client.post("/api/ideas", json={"name": "Tajine de légumes"}).json()
     r = client.post(f"/api/ideas/{idea['id']}/recipe").json()
-    assert r["name"] == "Tajine de légumes" and r["status"] == "to_test" and r["origin"] == "ai"
+    assert r["name"] == "Tajine de légumes" and r["status"] == "discovery" and r["origin"] == "ai"
     assert client.post(f"/api/ideas/{idea['id']}/recipe").status_code == 409
 
 
@@ -309,7 +307,7 @@ def test_components_validation(client):
     assert client.post("/api/components", json={"name": "X", "category": "dessert"}).status_code == 422
 
 
-def test_R_PROP_01_discovery_enters_recipe_base_only_when_kept(client):
+def test_R_PROP_01_a_selected_discovery_stays_a_discovery_until_its_meal_is_rated(client):
     seed(client)
     stock(client, 3)
     wid = open_week(client)["id"]
@@ -317,16 +315,17 @@ def test_R_PROP_01_discovery_enters_recipe_base_only_when_kept(client):
     before = count()
     week = run_engine(client, wid)
     new = [p for p in week["proposals"] if p["source"] == "new"]
-    assert len(new) >= 2 and all(p["recipe_id"] is None and p["recipe_status"] == "to_test" for p in new)
-    assert count() == before
-    client.patch(f"/api/weeks/{wid}/proposals/{new[0]['id']}", json={"status": "rejected"})
-    assert count() == before
-    week = client.patch(f"/api/weeks/{wid}/proposals/{new[1]['id']}", json={"status": "kept"}).json()
-    kept = next(p for p in week["proposals"] if p["id"] == new[1]["id"])
-    assert kept["recipe_id"] is not None and kept["draft"] is None and kept["label"] == new[1]["label"]
-    recipe = client.get(f"/api/recipes/{kept['recipe_id']}").json()
-    assert recipe["status"] == "to_test" and recipe["name"] == new[1]["label"]
-    assert count() == before + 1
+    # two at most, more here: the known dishes are not enough for fourteen meals (R-MENU-02)
+    assert len(new) >= 2 and all(p["recipe_id"] and p["recipe_status"] == "discovery" for p in new)
+    week = client.post(f"/api/weeks/{wid}/proposals/{new[1]['id']}/select").json()
+    assert next(p for p in week["proposals"] if p["id"] == new[1]["id"])["recipe_status"] == "discovery"
+    # its ingredients are on the list all the same
+    items = client.post(f"/api/weeks/{wid}/shopping").json()["items"]
+    assert any(new[1]["label"] in i["detail"] for i in items)
+    # taken off the menu: still a discovery, to propose again
+    client.patch(f"/api/weeks/{wid}/proposals/{new[1]['id']}", json={"status": "rejected"})
+    assert client.get(f"/api/recipes/{new[1]['recipe_id']}").json()["status"] == "discovery"
+    assert count() == before  # nothing was created
 
 
 def test_R_SEC_01_api_keys_set_in_administration_are_never_returned(client):
@@ -561,12 +560,12 @@ def test_R_PLACE_01_selected_dishes_go_to_their_planned_meal_else_the_first_free
     for s in cfg["typical_week"]:
         s["covered"] = s["key"] in ("tue-dinner", "wed-lunch", "wed-dinner", "thu-dinner")
         s["fixed"] = "Raviolis" if s["key"] == "wed-lunch" else ""
-    configure(client, typical_week=cfg["typical_week"], new_per_week=0, bonus_count=0)
+    configure(client, typical_week=cfg["typical_week"], new_per_week=0)
     week = open_week(client)
     wid = week["id"]
     free = [s for s in week["slots"] if s["covered"] and not s["fixed"]]  # Tue dinner, Wed dinner, Thu dinner
     week = run_engine(client, wid)  # the fake engine plans its dishes in time order
-    main = [p for p in week["proposals"] if not p["bonus"]]
+    main = [p for p in week["proposals"]]
     assert len(main) == 3
     for p in main:
         client.patch(f"/api/weeks/{wid}/proposals/{p['id']}", json={"status": "kept"})
@@ -715,5 +714,39 @@ def test_R_ING_01_migration_splits_existing_ingredient_names(tmp_path):
 def test_an_idea_is_renamed(client):
     i = client.post("/api/ideas", json={"name": "Tajine"}).json()
     r = client.put(f"/api/ideas/{i['id']}", json={"name": "Tajine de légumes", "note": "hiver"})
-    assert r.json() == {"id": i["id"], "name": "Tajine de légumes", "note": "hiver", "recipe_id": None}
+    changed = r.json()
+    assert (changed["id"], changed["name"], changed["note"]) == (i["id"], "Tajine de légumes", "hiver")
     assert client.put("/api/ideas/999", json={"name": "x"}).status_code == 404
+
+
+def test_R_WEEK_10_a_fixed_meal_is_freed_for_one_week_then_put_back(client):
+    ids = seed(client)
+    cfg = client.get("/api/config").json()
+    for s in cfg["typical_week"]:
+        if s["key"] == "wed-lunch":
+            s["fixed"], s["fixed_recipe_id"] = "Raviolis", ids["Pâtes test"]
+    configure(client, typical_week=cfg["typical_week"])
+    week = open_week(client)
+    slot = next(s for s in week["slots"] if s["fixed"])
+    url = f"/api/weeks/{week['id']}/slots/{slot['id']}"
+
+    def wed(w):
+        return next(s for s in w["slots"] if s["id"] == slot["id"])
+
+    w = client.patch(url, json={"fixed": ""}).json()
+    assert (wed(w)["fixed"], wed(w)["fixed_recipe_id"], wed(w)["typical_fixed"]) == ("", None, "Raviolis")
+    assert w["counter"]["to_find"] == week["counter"]["to_find"] + 1  # the engine may fill it
+    # Neither the typical week nor the other weeks change, and saving the configuration does not fix it again.
+    configure(client, city="Ville test")
+    assert wed(client.get(f"/api/weeks/{week['id']}").json())["fixed"] == ""
+    after = client.post("/api/weeks/by-date/2026-12-29").json()
+    assert [s["fixed"] for s in after["slots"] if s["fixed"]] == ["Raviolis"]
+
+    p = client.post(f"/api/weeks/{week['id']}/proposals", json={"recipe_id": ids["Curry test"]}).json()["proposals"][0]
+    client.patch(url, json={"proposal_id": p["id"]})
+    w = client.patch(url, json={"fixed": None}).json()
+    assert (wed(w)["fixed"], wed(w)["proposal_id"]) == ("Raviolis", None)
+    assert w["counter"]["kept"] == 1  # the dish chosen meanwhile waits to be placed
+    other = next(s for s in w["slots"] if not s["typical_fixed"])
+    r = client.patch(f"/api/weeks/{week['id']}/slots/{other['id']}", json={"fixed": None})
+    assert r.status_code == 409

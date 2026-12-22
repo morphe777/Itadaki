@@ -1,47 +1,28 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import {
-  BookOpen,
-  CalendarPlus,
-  CookingPot,
-  Globe,
-  Loader2,
-  Plus,
-  Search,
-  Sparkles,
-  Sprout,
-  Trash2,
-} from 'lucide-react';
+import { BookOpen, Globe, Loader2, Plus, Sparkles, Sprout, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { EquipmentPicker } from '@/components/Equipment';
-import { countryOptions, Flag } from '@/components/Flag';
-import { fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
 import { PageHeader } from '@/components/PageHeader';
-import { type PhotoChange, PhotoPicker, savePhoto, Thumb } from '@/components/RecipePhoto';
-import { RecipeVersions } from '@/components/RecipeVersions';
 import { Button } from '@/components/ui/button';
-import { Badge, EmptyState } from '@/components/ui/card';
+import { Badge } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
-import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
-import { api, type Component, EFFORTS, type Idea, PROTEINS, type Recipe, STARCHES } from '@/lib/api';
+import { api, type Component, type Idea, type Recipe } from '@/lib/api';
 import { useChanged, useConfig } from '@/lib/hooks';
-import { fetchPicture, shrink } from '@/lib/image';
 import { useRowKeys } from '@/lib/rowKeys';
-import { formatDate, formatQty } from '@/lib/utils';
+import { formatQty } from '@/lib/utils';
 import { DiscoveryList } from './Discoveries';
+import { DishList, recipeDish, useRecipes } from './recipes/DishList';
+import { PlateList } from './recipes/PlateList';
+import { minutesText, minutesValue, RecipeEditor, splitList } from './recipes/RecipeEditor';
 
-type Tab = 'recipes' | 'discoveries' | 'ideas' | 'components';
-
-const splitList = (s: string) =>
-  s
-    .split(',')
-    .map((x) => x.trim())
-    .filter(Boolean);
+const TABS = ['recipes', 'discoveries', 'plates', 'components', 'ideas'] as const;
+type Tab = (typeof TABS)[number];
 
 export function RecipesPage() {
   const t = useT();
@@ -55,39 +36,21 @@ export function RecipesPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title={t('nav.recipes')}
-        tabs={(['recipes', 'discoveries', 'ideas', 'components'] as const).map((key) => ({
+        tabs={TABS.map((key) => ({
           key,
           label: t(`recipes.tab.${key}`),
         }))}
         value={tab}
         onChange={setTab}
       />
-      {tab === 'recipes' && <RecipeList openId={search.open} />}
+      {tab === 'recipes' && <RecipeList openId={search.open} onTab={setTab} />}
       {tab === 'discoveries' && <DiscoveryList />}
+      {tab === 'plates' && <PlateList />}
       {tab === 'ideas' && <IdeaList />}
       {tab === 'components' && <ComponentList openId={search.open} />}
     </div>
   );
 }
-
-/** R-TIME-01: preparation + cooking, counting only what is known; null when both are unknown. */
-/** A dated note starts with the day in Paris (JJ-MM-AAAA), like every date of the app. */
-const todayParis = () =>
-  new Intl.DateTimeFormat('fr-FR', {
-    timeZone: 'Europe/Paris',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  })
-    .format(new Date())
-    .replaceAll('/', '-');
-
-const totalMinutes = (r: Recipe) =>
-  r.prep_minutes === null && r.cook_minutes === null ? null : (r.prep_minutes ?? 0) + (r.cook_minutes ?? 0);
-const minutesText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
-const minutesValue = (s: string) => (s.trim() === '' ? null : Math.round(Number(s)));
-
-const STATUS_TONE = { validated: 'success', to_test: 'primary', failed: 'danger' } as const;
 
 /** R-SEARCH-03: opens the item a search result points to, then forgets it (a reload does not reopen it). */
 function useOpenFromSearch<T>(
@@ -111,148 +74,49 @@ function useOpenFromSearch<T>(
 
 const loadRecipe = (id: number) => api.get<Recipe>(`/recipes/${id}`);
 
-function RecipeList({ openId }: { openId?: number }) {
+/** R-RATE-01: the recipes already rated; those never cooked are in « Découvertes », the failed ones behind the filter. */
+function RecipeList({ openId, onTab }: { openId?: number; onTab: (tab: Tab) => void }) {
   const t = useT();
-  const lang = useLang();
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<Recipe | 'new' | null>(null);
   const [importing, setImporting] = useState(false);
   const [suggested, setSuggested] = useState('');
   useOpenFromSearch(openId, loadRecipe, setEditing);
-  const recipes = useQuery({
-    queryKey: ['recipes', q],
-    queryFn: () => api.get<Recipe[]>(`/recipes?q=${encodeURIComponent(q)}`),
-  });
+  const recipes = useRecipes(q);
+  const rated = recipes.filter((r) => r.status !== 'discovery');
+  const unrated = recipes.length - rated.length;
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-full max-w-sm">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle"
-          />
-          <Input
-            aria-label={t('recipes.search')}
-            placeholder={t('recipes.search')}
-            className="pl-8"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-        </div>
-        <Button variant="ghost" className="ml-auto text-primary" onClick={() => setImporting(true)}>
-          <Globe />
-          {t('recipes.import')}
-        </Button>
-        <Button variant="primary" onClick={() => setEditing('new')}>
-          <Plus />
-          {t('recipes.new')}
-        </Button>
-      </div>
-      <SortableTable<Recipe>
-        rows={recipes.data ?? []}
-        rowKey={(r) => r.id}
-        onRowClick={setEditing}
-        empty={
-          <EmptyState
-            icon={<BookOpen />}
-            action={
-              q.trim() && (
-                <Button size="sm" onClick={() => setEditing('new')}>
-                  <Plus />
-                  {t('recipes.new')}
-                </Button>
-              )
-            }
-          >
-            {q.trim() ? t('recipes.noResult', { q: q.trim() }) : t('recipes.emptyBase')}
-          </EmptyState>
+    <>
+      <DishList
+        dishes={rated.map(recipeDish)}
+        statuses={['again', 'improve']}
+        q={q}
+        onSearch={setQ}
+        onOpen={(d) => setEditing(rated.find((r) => r.id === d.id) ?? null)}
+        empty={{
+          icon: <BookOpen />,
+          text: q.trim() ? t('recipes.noResult', { q: q.trim() }) : t('recipes.emptyBase'),
+        }}
+        actions={
+          <>
+            <Button variant="ghost" className="text-primary" onClick={() => setImporting(true)}>
+              <Globe />
+              {t('recipes.import')}
+            </Button>
+            <Button variant="primary" onClick={() => setEditing('new')}>
+              <Plus />
+              {t('recipes.new')}
+            </Button>
+          </>
         }
-        columns={[
-          {
-            key: 'name',
-            label: t('recipes.name'),
-            value: (r) => r.name,
-            render: (r) => (
-              <span className="flex min-w-0 items-center gap-2">
-                <Thumb url={r.photo_url} className="size-8" />
-                <Flag code={r.country} />
-                <button
-                  type="button"
-                  className="truncate text-left font-medium group-hover/row:text-primary"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEditing(r);
-                  }}
-                >
-                  {r.name}
-                </button>
-                {r.original_name && (
-                  <span className="hidden truncate text-xs text-muted lg:inline">{r.original_name}</span>
-                )}
-              </span>
-            ),
-          },
-          {
-            key: 'status',
-            label: t('recipes.status'),
-            value: (r) => r.status,
-            className: 'w-32',
-            render: (r) => <Badge tone={STATUS_TONE[r.status]}>{t(`status.${r.status}`)}</Badge>,
-          },
-          {
-            key: 'tags',
-            label: t('recipes.tags'),
-            value: (r) => r.tags.join(', '),
-            render: (r) => <span className="block truncate text-muted">{r.tags.join(', ')}</span>,
-          },
-          {
-            key: 'equipment',
-            label: t('recipes.equipment'),
-            value: (r) => r.equipment.join(', '),
-            className: 'w-40',
-            render: (r) => <span className="block truncate text-muted">{r.equipment.join(', ')}</span>,
-          },
-          {
-            key: 'time',
-            label: t('recipes.time'),
-            value: (r) => totalMinutes(r) ?? -1,
-            className: 'w-24 text-right tabular',
-            render: (r) =>
-              totalMinutes(r) === null ? (
-                <span className="text-subtle">—</span>
-              ) : (
-                <Tip
-                  title={t('recipes.time')}
-                  label={t('recipes.timeDetail', {
-                    prep: r.prep_minutes ?? '?',
-                    cook: r.cook_minutes ?? '?',
-                  })}
-                >
-                  <span>{t('recipes.minutes', { n: totalMinutes(r) ?? 0 })}</span>
-                </Tip>
-              ),
-          },
-          {
-            key: 'effort',
-            label: t('recipes.effort'),
-            value: (r) => (r.effort ? EFFORTS.indexOf(r.effort) : -1),
-            className: 'w-24',
-            render: (r) => (r.effort ? t(`effort.${r.effort}`) : <span className="text-subtle">—</span>),
-          },
-          {
-            key: 'servings',
-            label: t('recipes.servings'),
-            value: (r) => r.base_servings,
-            className: 'w-28 text-right tabular',
-          },
-          {
-            key: 'updated',
-            label: t('recipes.updated'),
-            value: (r) => r.updated_at,
-            className: 'w-32 tabular text-muted',
-            render: (r) => formatDate(r.updated_at, lang),
-          },
-        ]}
+        footer={
+          q.trim() !== '' &&
+          unrated > 0 && (
+            <Button size="sm" variant="ghost" className="text-primary" onClick={() => onTab('discoveries')}>
+              {t('recipes.alsoDiscoveries', { n: unrated })}
+            </Button>
+          )
+        }
       />
       {editing && (
         <RecipeEditor
@@ -260,6 +124,8 @@ function RecipeList({ openId }: { openId?: number }) {
           recipe={editing === 'new' ? null : editing}
           suggestedPhoto={suggested}
           onReplaced={setEditing}
+          // Not rated yet: it is in the other tab, shown rather than lost from sight.
+          onSaved={(r) => r.status === 'discovery' && onTab('discoveries')}
           onClose={() => {
             setEditing(null);
             setSuggested('');
@@ -276,7 +142,7 @@ function RecipeList({ openId }: { openId?: number }) {
           }}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -336,290 +202,6 @@ function ImportDialog({
         </Button>
       </form>
     </Dialog>
-  );
-}
-
-function RecipeEditor({
-  recipe,
-  suggestedPhoto = '',
-  onClose,
-  onReplaced,
-}: {
-  recipe: Recipe | null;
-  suggestedPhoto?: string;
-  onClose: () => void;
-  /** R-VERSION-01: a promoted version replaces the main recipe: the form opens again on it. */
-  onReplaced?: (r: Recipe) => void;
-}) {
-  const navigate = useNavigate();
-  const t = useT();
-  const confirm = useConfirm();
-  const lang = useLang();
-  const qc = useQueryClient();
-  const [name, setName] = useState(recipe?.name ?? '');
-  const [servings, setServings] = useState(recipe?.base_servings ?? 4);
-  const [status, setStatus] = useState<Recipe['status']>(recipe?.status ?? 'to_test');
-  const [tags, setTags] = useState(recipe?.tags.join(', ') ?? '');
-  const [equipment, setEquipment] = useState(recipe?.equipment ?? []);
-  const catalog = useConfig().data?.equipment ?? [];
-  const [ingredients, setIngredients] = useState(toRows(recipe?.ingredients ?? []));
-  const [steps, setSteps] = useState(recipe?.steps.join('\n') ?? '');
-  const [notes, setNotes] = useState(recipe?.notes ?? '');
-  const [url, setUrl] = useState(recipe?.source_url ?? '');
-  const [photo, setPhoto] = useState<PhotoChange>(null);
-  // R-IMPORT-02: the picture of an imported page is offered as the photo, saved with the form.
-  useEffect(() => {
-    if (!suggestedPhoto) return;
-    let gone = false;
-    fetchPicture(suggestedPhoto)
-      .then(shrink)
-      .then((blob) => {
-        if (!gone) setPhoto({ blob, preview: URL.createObjectURL(blob) });
-      })
-      .catch((e) => console.warn('page picture not taken (the photo buttons stay available)', e));
-    return () => {
-      gone = true;
-    };
-  }, [suggestedPhoto]);
-  const [country, setCountry] = useState(recipe?.country ?? '');
-  const [prep, setPrep] = useState(minutesText(recipe?.prep_minutes));
-  const [cook, setCook] = useState(minutesText(recipe?.cook_minutes));
-  const [effort, setEffort] = useState<Recipe['effort']>(recipe?.effort ?? '');
-  const [originalName, setOriginalName] = useState(recipe?.original_name ?? '');
-  const [starch, setStarch] = useState(recipe?.main_starch ?? '');
-  const [protein, setProtein] = useState(recipe?.main_protein ?? '');
-  const [error, setError] = useState('');
-  const done = () => {
-    qc.invalidateQueries({ queryKey: ['recipes'] });
-    qc.invalidateQueries({ queryKey: ['week'] }); // R-RECIPE-01: a deleted recipe leaves the weeks
-    onClose();
-  };
-  const pendingVersion = useRef<(() => Promise<unknown>) | null>(null);
-  const persist = async () => {
-    await pendingVersion.current?.(); // R-VERSION-02: the open version is saved with its recipe
-    const body = {
-      name,
-      base_servings: servings,
-      status,
-      tags: splitList(tags),
-      equipment,
-      ingredients: fromRows(ingredients),
-      steps: steps
-        .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      notes,
-      source_url: url,
-      country,
-      prep_minutes: minutesValue(prep),
-      cook_minutes: minutesValue(cook),
-      effort,
-      original_name: originalName.trim(),
-      main_starch: starch,
-      main_protein: protein,
-    };
-    const saved = await (recipe
-      ? api.put<Recipe>(`/recipes/${recipe.id}`, body)
-      : api.post<Recipe>('/recipes', body));
-    // R-PHOTO-01: the photo is saved with the form, once the recipe exists.
-    await savePhoto(saved.id, photo);
-    return saved;
-  };
-  const save = useMutation({
-    mutationFn: persist,
-    onSuccess: done,
-    onError: (e: Error) => setError(errorText(lang, e)),
-  });
-  const remove = useMutation({ mutationFn: () => api.del(`/recipes/${recipe?.id}`), onSuccess: done });
-  // R-DIALOG-01: a click outside saves what was changed and closes; an invalid form stays open.
-  const changed = useChanged([
-    [name, servings, status, tags, equipment, ingredients, steps, notes, url],
-    [country, prep, cook, effort, originalName, starch, protein],
-  ]);
-  const form = useRef<HTMLFormElement>(null);
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={recipe ? recipe.name : t('recipes.new')}
-      className="w-[min(820px,calc(100vw-32px))]"
-      onOutside={() => {
-        if (save.isPending) return;
-        if (changed || photo || pendingVersion.current) form.current?.requestSubmit();
-        else onClose();
-      }}
-    >
-      <form
-        ref={form}
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate();
-        }}
-      >
-        <PhotoPicker name={name} current={recipe?.photo_url ?? ''} change={photo} onChange={setPhoto} />
-        <div className="grid gap-4 sm:grid-cols-[1fr_120px_160px]">
-          <Field label={t('recipes.name')}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} required />
-          </Field>
-          <Field label={t('recipes.servings')}>
-            <Input
-              type="number"
-              min={1}
-              value={servings}
-              onChange={(e) => setServings(Number(e.target.value))}
-            />
-          </Field>
-          <Field label={t('recipes.status')}>
-            <Select value={status} onChange={(e) => setStatus(e.target.value as Recipe['status'])}>
-              {(['validated', 'to_test', 'failed'] as const).map((s) => (
-                <option key={s} value={s}>
-                  {t(`status.${s}`)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label={t('recipes.country')} hint={t('hint.country')}>
-            <Select value={country} onChange={(e) => setCountry(e.target.value)}>
-              <option value="">—</option>
-              {countryOptions(lang).map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={t('recipes.prepMinutes')} hint={t('hint.minutes')}>
-            <Input type="number" min={0} max={1440} value={prep} onChange={(e) => setPrep(e.target.value)} />
-          </Field>
-          <Field label={t('recipes.cookMinutes')} hint={t('hint.minutes')}>
-            <Input type="number" min={0} max={1440} value={cook} onChange={(e) => setCook(e.target.value)} />
-          </Field>
-          <Field label={t('recipes.effort')} hint={t('hint.effort')}>
-            <Select value={effort} onChange={(e) => setEffort(e.target.value as Recipe['effort'])}>
-              <option value="">—</option>
-              {EFFORTS.map((x) => (
-                <option key={x} value={x}>
-                  {t(`effort.${x}`)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={t('recipes.originalName')} hint={t('hint.originalName')}>
-            <Input value={originalName} onChange={(e) => setOriginalName(e.target.value)} />
-          </Field>
-          <MainFood
-            label={t('recipes.mainStarch')}
-            options={STARCHES}
-            found={recipe && !recipe.main_starch ? recipe.starch : ''}
-            value={starch}
-            onChange={setStarch}
-          />
-          <MainFood
-            label={t('recipes.mainProtein')}
-            options={PROTEINS}
-            found={recipe && !recipe.main_protein ? recipe.protein : ''}
-            value={protein}
-            onChange={setProtein}
-          />
-          <Field label={t('recipes.tagsHelp')} className="sm:col-span-3">
-            <Input value={tags} onChange={(e) => setTags(e.target.value)} />
-          </Field>
-          <GroupField label={t('recipes.equipment')} className="sm:col-span-3">
-            <EquipmentPicker catalog={catalog} value={equipment} onChange={setEquipment} />
-          </GroupField>
-        </div>
-        <IngredientRows legend={t('recipes.ingredients')} value={ingredients} onChange={setIngredients} />
-        <Field label={t('recipes.steps')}>
-          <Textarea rows={6} value={steps} onChange={(e) => setSteps(e.target.value)} />
-        </Field>
-        <Field label={t('recipes.notes')}>
-          <Textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </Field>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="-mt-2 self-start text-primary"
-          onClick={() => setNotes(`${todayParis()} : \n${notes}`)}
-        >
-          <CalendarPlus />
-          {t('recipes.datedNote')}
-        </Button>
-        {recipe && onReplaced && (
-          <RecipeVersions
-            recipe={recipe}
-            onPromoted={onReplaced}
-            pending={pendingVersion}
-            saveRecipe={async () => {
-              if (!form.current?.reportValidity()) throw new Error('the recipe form is not valid');
-              await persist();
-              qc.invalidateQueries({ queryKey: ['recipes'] });
-            }}
-          />
-        )}
-        <Field label={t('recipes.source')}>
-          <Input value={url} onChange={(e) => setUrl(e.target.value)} />
-        </Field>
-        {error && <p className="text-sm text-danger">{error}</p>}
-        <div className="flex gap-2">
-          {recipe && (
-            <Button
-              variant="danger"
-              onClick={async () => {
-                if (await confirm(deleteAsk(t, t('recipes.confirmDelete', { name: recipe.name }))))
-                  remove.mutate();
-              }}
-            >
-              {t('common.delete')}
-            </Button>
-          )}
-          {recipe && (
-            <Button onClick={() => navigate({ to: '/cuisine', search: { recipe: recipe.id } })}>
-              <CookingPot />
-              {t('cook.open')}
-            </Button>
-          )}
-          <Button className="ml-auto" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button type="submit" variant="primary" disabled={save.isPending}>
-            {t('common.save')}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
-/** R-FOOD-01: read in the ingredients, or set by hand. */
-function MainFood({
-  label,
-  options,
-  found,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: string[];
-  found: string;
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  const t = useT();
-  return (
-    <Field label={label} hint={t('hint.mainFood')}>
-      <Select value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{found ? t('food.autoIs', { food: t(`food.${found}`) }) : t('food.auto')}</option>
-        <option value="none">{t('food.none')}</option>
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {t(`food.${o}`)}
-          </option>
-        ))}
-      </Select>
-    </Field>
   );
 }
 
@@ -927,7 +509,7 @@ function ComponentEditor({ component, onClose }: { component: Component | null; 
         }}
       >
         <div className="grid gap-4 sm:grid-cols-[1fr_200px]">
-          <Field label={t('recipes.name')}>
+          <Field label={t('recipes.name')} hint={t('hint.recipeOrComponent')}>
             <Input value={name} onChange={(e) => setName(e.target.value)} required />
           </Field>
           <Field label={t('components.category')}>

@@ -2,8 +2,8 @@
 
 - R-MENU-01: the engine fills the free meals; fixed, placed, selected and (when one meal is redone) proposed dishes
   are locked: they count in the rules but never change.
-- R-MENU-02: share of a menu: discoveries first (N a week), then composed plates (N a week), recipes of the base for
-  the rest; when one kind is short, the others take over.
+- R-MENU-02: what is known comes first: rated recipes and known plates. At most N discoveries and N new plates a week,
+  more only when what is known is not enough. The share of the plates in the menu is a percentage, or left to the AI.
 - R-MENU-03: blocking rules: allergies and dislikes, equipment, failed dish, duplicate, time of the meal, structure
   of a plate. A menu with one of them is never given.
 - R-MENU-04: wished rules, each adjustable in Administration (0 or off = no rule): same starch and same protein at
@@ -44,10 +44,10 @@ TEXT = {
         "row": "« {dish} » : même féculent que le repas d'à côté ({food}).",
         "protein": "« {dish} » : trop souvent la même protéine dans la semaine ({food}).",
         "component": "« {dish} » : {food} déjà servi dans la semaine.",
-        "want_new": "prendre une découverte sur ce repas.",
         "want_plate": "composer une assiette sur ce repas.",
         "less_new": "trop de découvertes : prendre une recette ou une assiette.",
         "less_plate": "trop d'assiettes composées : prendre une recette.",
+        "less_new_plate": "trop d'assiettes nouvelles : prendre une assiette connue ou une recette.",
         "replaced": "« {old} » ne convenait pas, remplacé par « {new} ».",
         "filled": "plat choisi sans l'IA : « {new} ».",
         "none": "aucun plat possible{limit} : à choisir à la main.",
@@ -69,10 +69,10 @@ TEXT = {
         "row": "“{dish}”: same starch as the meal next to it ({food}).",
         "protein": "“{dish}”: same protein too often in the week ({food}).",
         "component": "“{dish}”: {food} already served in the week.",
-        "want_new": "take a discovery on this meal.",
         "want_plate": "compose a plate on this meal.",
         "less_new": "too many discoveries: take a recipe or a plate.",
         "less_plate": "too many composed plates: take a recipe.",
+        "less_new_plate": "too many new plates: take a known plate or a recipe.",
         "replaced": "“{old}” did not fit, replaced by “{new}”.",
         "filled": "dish chosen without the AI: “{new}”.",
         "none": "no possible dish{limit}: to choose by hand.",
@@ -95,10 +95,10 @@ SHORT = {
         "quiet": "Le temps de cuisiner",
         "season": "Hors saison",
         "recent": "Servi il y a peu",
-        "want_new": "Il manque une découverte",
         "want_plate": "Il manque une assiette",
         "less_new": "Trop de découvertes",
         "less_plate": "Trop d'assiettes composées",
+        "less_new_plate": "Trop d'assiettes nouvelles",
         "replaced": "Plat remplacé",
         "filled": "Plat choisi sans l'IA",
         "none": "Aucun plat possible",
@@ -116,10 +116,10 @@ SHORT = {
         "quiet": "Time to cook",
         "season": "Out of season",
         "recent": "Served recently",
-        "want_new": "One discovery missing",
         "want_plate": "One plate missing",
         "less_new": "Too many discoveries",
         "less_plate": "Too many composed plates",
+        "less_new_plate": "Too many new plates",
         "replaced": "Dish replaced",
         "filled": "Dish chosen without the AI",
         "none": "No possible dish",
@@ -131,7 +131,7 @@ DETAIL = {
     "fr": {
         "excluded": "contient **{term}**, exclu (allergie ou goût).",
         "equipment": "demande **{item}**, absent des équipements.",
-        "failed": "recette **rejetée**.",
+        "failed": "plat noté **Raté**.",
         "duplicate": "ce plat est servi **deux fois** dans la semaine.",
         "time": "**{n} min**, pour {max} min au plus.",
         "effort": "plat **{effort}**, pour un repas {most} au plus.",
@@ -151,7 +151,7 @@ DETAIL = {
     "en": {
         "excluded": "contains **{term}**, excluded (allergy or dislike).",
         "equipment": "needs **{item}**, not in the equipment list.",
-        "failed": "a **failed** recipe.",
+        "failed": "a dish rated **Failed**.",
         "duplicate": "this dish is served **twice** in the week.",
         "time": "**{n} min**, for {max} min at most.",
         "effort": "**{effort}** dish, for a meal {most} at most.",
@@ -225,7 +225,7 @@ class Meal:
 
 @dataclass(frozen=True)
 class Option:
-    """A dish the engine may take: a recipe of the base (known) or a discovery in stock (new)."""
+    """A dish the engine may take: a rated recipe (known) or a recipe never rated (new)."""
 
     ref: str
     kind: str  # known | new
@@ -291,8 +291,12 @@ class Brief:
     pieces: dict[int, Piece]
     locked: list[Locked] = field(default_factory=list)
     rules: Rules = field(default_factory=Rules)
-    new_wanted: int = 0
-    plates_wanted: int = 0
+    plates: dict[str, tuple[int, ...]] = field(default_factory=dict)  # R-PLATE-04: known plates, ref -> components
+    # R-MENU-02
+    new_max: int = 0
+    plates_wanted: int | None = None  # None = as many as the AI likes
+    new_plates_max: int = 0
+    recent_plates: set[tuple[int, ...]] = field(default_factory=set)  # served recently
     check: CheckContext = field(default_factory=lambda: CheckContext([], []))
     used_names: list[str] = field(default_factory=list)  # selected dishes without a meal yet
     language: str = "fr"
@@ -310,6 +314,7 @@ class Served:
     recent: bool
     dish: Dish
     effort: str = ""
+    known_plate: bool = False
 
 
 Menu = dict[int, Choice]
@@ -354,9 +359,10 @@ def served(b: Brief, c: Choice) -> Served | None:
             minutes=plate.minutes([p.minutes for p in pieces]),
             fresh=tuple(i for p in pieces if not p.year_round for i in p.ingredients),
             component_ids=ids,
-            recent=False,
-            dish=Dish(name, names, equipment, None, "validated", ids),
+            recent=ids in b.recent_plates,
+            dish=Dish(name, names, equipment, None, plate_key=ids),
             effort=timing.PLATE_EFFORT,
+            known_plate=ids in {tuple(sorted(x)) for x in b.plates.values()},
         )
     o = b.options.get(c.ref)
     if o is None:
@@ -372,18 +378,37 @@ def complete_plates(pieces: Iterable[Piece]) -> bool:
     return set(plate.NEEDED) <= {p.category for p in pieces}
 
 
-def shares(meals: int, new_per_week: int, plates_per_week: int, known: int, new: int, plates: bool) -> tuple[int, int]:
-    """R-MENU-02: (discoveries, composed plates) for this many meals; the rest are recipes of the base.
-    known, new: dishes available; plates: whether a full plate can be composed."""
-    take_new = min(new_per_week, new, meals)
-    take_plates = min(plates_per_week, meals - take_new) if plates else 0
-    missing = meals - take_new - take_plates - known  # not enough recipes
+@dataclass(frozen=True)
+class Shares:
+    """R-MENU-02, for the meals to fill."""
+
+    new_max: int  # discoveries, at most
+    plates: int | None  # composed plates wanted; None = as many as the AI likes
+    new_plates_max: int  # plates never made before, at most
+
+
+def shares(
+    meals: int, known: int, new: int, new_left: int, plates: int | None, known_plates: int, new_plates_left: int | None
+) -> Shares:
+    """R-MENU-02. known, new, known_plates: dishes available. new_left, new_plates_left: what the week still allows
+    (new_plates_left None = no plate can be composed). plates: plates wanted, None = free."""
+    composable = new_plates_left is not None
+    if plates is not None:
+        plates = min(plates, meals) if composable else min(plates, known_plates, meals)
+    new_max = min(new_left, new, meals)
+    # Without any known plate, they are all new.
+    new_plates = 0 if new_plates_left is None else meals if not known_plates else min(new_plates_left, meals)
+    if composable and plates is not None:
+        new_plates = max(new_plates, plates - known_plates)
+    room = known_plates + new_plates if plates is None else plates
+    missing = meals - known - new_max - room  # what is known is not enough
     if missing > 0:
-        more = min(missing, new - take_new)
-        take_new += more
-        if plates:
-            take_plates += missing - more
-    return take_new, take_plates
+        more = min(missing, new - new_max)
+        new_max, missing = new_max + more, missing - more
+    if missing > 0 and composable:
+        new_plates = min(new_plates + missing, meals)
+        plates = None if plates is None else min(plates + missing, meals)
+    return Shares(new_max, plates, new_plates)
 
 
 def shortlist(options: list[Option], meals: list[Meal], size: int) -> list[Option]:
@@ -528,24 +553,21 @@ def variety(b: Brief, menu: Menu) -> list[Remark]:
 
 
 def _share_remarks(b: Brief, dishes: dict[int, Served]) -> list[Remark]:
-    """R-MENU-02: too few or too many discoveries or plates, on the last meals concerned."""
-    by_kind = {k: [p for p, s in dishes.items() if s.kind == k] for k in ("known", "new", "plate")}
-    out: list[Remark] = []
-    extra_new, extra_plates = len(by_kind["new"]) - b.new_wanted, len(by_kind["plate"]) - b.plates_wanted
+    """R-MENU-02: too many discoveries, too many or too few plates, on the last meals concerned."""
     if len(b.meals) < 2:
         return []  # one meal: any kind will do
-    if extra_new > 0:
-        out += [Remark(p, _text(b, "less_new"), short=_short(b, "less_new")) for p in by_kind["new"][-extra_new:]]
-    if extra_plates > 0:
-        out += [
-            Remark(p, _text(b, "less_plate"), short=_short(b, "less_plate")) for p in by_kind["plate"][-extra_plates:]
-        ]
-    spare = list(by_kind["known"])
-    for wanted, key in ((-extra_new, "want_new"), (-extra_plates, "want_plate")):
-        for _ in range(max(wanted, 0)):
-            if spare:
-                out.append(Remark(spare.pop(), _text(b, key), short=_short(b, key)))
-    return out
+    by_kind = {k: [p for p, s in dishes.items() if s.kind == k] for k in ("known", "new", "plate")}
+
+    def tell(positions: list[int], count: int, key: str) -> list[Remark]:
+        return [Remark(p, _text(b, key), short=_short(b, key)) for p in (positions[-count:] if count > 0 else [])]
+
+    out = tell(by_kind["new"], len(by_kind["new"]) - b.new_max, "less_new")
+    if b.plates_wanted is not None:
+        extra = len(by_kind["plate"]) - b.plates_wanted
+        out += tell(by_kind["plate"], extra, "less_plate") + tell(by_kind["known"], -extra, "want_plate")
+    fresh = [p for p in by_kind["plate"] if not dishes[p].known_plate]
+    told = {r.position for r in out}
+    return out + [r for r in tell(fresh, len(fresh) - b.new_plates_max, "less_new_plate") if r.position not in told]
 
 
 def review(b: Brief, menu: Menu) -> list[Remark]:
@@ -561,11 +583,16 @@ def score(remarks: list[Remark]) -> tuple[int, int]:
 # ---------------------------------------------------------------- finishing (R-MENU-05)
 
 
-def _candidates(b: Brief) -> list[Choice]:
-    out = [Choice(ref=ref) for ref in b.options]
+def candidates(b: Brief, new_plates: bool = True) -> list[Choice]:
+    """Every dish that may fill a meal without the AI, what is known first."""
+    known = [Choice(ref=o.ref) for o in b.options.values() if o.kind == "known"]
+    plates = [Choice(component_ids=ids) for ids in b.plates.values()]
+    new = [Choice(ref=o.ref) for o in b.options.values() if o.kind == "new"]
+    if not new_plates:
+        return known + plates + new
     by = {c: [p.id for p in b.pieces.values() if p.category == c] for c in plate.NEEDED}
     combos = list(product(*(by[c] for c in plate.NEEDED)))
-    return out + [Choice(component_ids=ids) for ids in combos[:: max(1, len(combos) // PLATES_TRIED)]]
+    return known + plates + new + [Choice(component_ids=ids) for ids in combos[:: max(1, len(combos) // PLATES_TRIED)]]
 
 
 def finish(b: Brief, menu: Menu) -> tuple[Menu, list[Remark]]:
@@ -580,7 +607,7 @@ def finish(b: Brief, menu: Menu) -> tuple[Menu, list[Remark]]:
         old = final.pop(meal.position, None)
         name = getattr(served(b, old) if old else None, "name", "")
         best: tuple[int, Choice] | None = None
-        for c in _candidates(b):
+        for c in candidates(b):
             trial = {**final, meal.position: c}
             now = {r.position for r in blocking(b, trial)}
             if meal.position in now or not now <= broken | {n.position for n in notes if n.by == "empty"}:

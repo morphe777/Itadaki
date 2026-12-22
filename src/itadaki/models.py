@@ -74,7 +74,7 @@ class Recipe(Base):
     steps: Mapped[list[str]] = mapped_column(JSON, default=list)
     tags: Mapped[list[str]] = mapped_column(JSON, default=list)
     equipment: Mapped[list[str]] = mapped_column(JSON, default=list)
-    status: Mapped[str] = mapped_column(String(16), default="to_test")  # validated | to_test | failed
+    status: Mapped[str] = mapped_column(String(16), default="discovery")  # R-RATE-01: discovery | RATINGS
     notes: Mapped[str] = mapped_column(Text, default="")
     source_url: Mapped[str] = mapped_column(String(500), default="")
     origin: Mapped[str] = mapped_column(String(16), default="manual")  # manual | import | ai
@@ -83,7 +83,9 @@ class Recipe(Base):
     prep_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)  # R-TIME-01: None = unknown
     cook_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     effort: Mapped[str] = mapped_column(String(10), default="")  # R-EFFORT-01: "" = unknown
-    last_rating: Mapped[str] = mapped_column(String(8), default="")  # R-RATE-01: rating of the last meal served
+    to_change: Mapped[str] = mapped_column(Text, default="")  # R-RATE-01: what to change, « to improve » only
+    source_rating: Mapped[float | None] = mapped_column(Float, nullable=True)  # R-DISC-03: of its page, out of 5
+    source_reviews: Mapped[int] = mapped_column(Integer, default=0)
     original_name: Mapped[str] = mapped_column(String(200), default="")  # R-DISC-06: original title, in our alphabet
     # R-FOOD-01: set by hand; "" = read in the ingredients, "none" = none.
     main_starch: Mapped[str] = mapped_column(String(16), default="")
@@ -119,7 +121,7 @@ class RecipeVersion(Base):
     base_servings: Mapped[int] = mapped_column(Integer, default=4)
     ingredients: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     steps: Mapped[list[str]] = mapped_column(JSON, default=list)
-    rating: Mapped[str] = mapped_column(String(8), default="")  # R-RATE-01: "" | failed | good | again
+    rating: Mapped[str] = mapped_column(String(8), default="")  # R-RATE-01: "" | failed | improve | again
     comment: Mapped[str] = mapped_column(Text, default="")
 
 
@@ -135,6 +137,7 @@ class Component(Base):
     equipment: Mapped[list[str]] = mapped_column(JSON, default=list)
     minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)  # R-TIME-02: preparation + cooking
     year_round: Mapped[bool] = mapped_column(default=False)  # R-SEASON-01: frozen, canned…: no season
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     ingredients: Mapped[list[ComponentIngredient]] = relationship(
         back_populates="component", cascade="all, delete-orphan", order_by="ComponentIngredient.position"
     )
@@ -152,6 +155,19 @@ class ComponentIngredient(Base):
     component: Mapped[Component] = relationship(back_populates="ingredients")
 
 
+class Plate(Base):
+    """R-PLATE-04: a combination of components already eaten and rated. again = a known plate, kept with the recipes;
+    failed = never proposed again; improve = forgotten: like a plate never made."""
+
+    __tablename__ = "plates"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(200), unique=True)  # sorted component ids: « 3-14-25 »
+    component_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(16))  # R-RATE-01: failed | improve | again
+    photo: Mapped[str] = mapped_column(String(64), default="")
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
 class Idea(Base):
     """A dish name only (« Tajine de légumes »), turned into a full recipe by the AI when kept."""
 
@@ -161,6 +177,7 @@ class Idea(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
 
 class IngredientCategory(Base):
@@ -217,7 +234,7 @@ class Slot(Base):
     leftovers: Mapped[int] = mapped_column(Integer, default=0)  # R-LEFT-01: people more to cook for
     # R-WEEK-06: covered, fixed meal, profile or leftovers changed by hand; until then it follows the typical week.
     by_hand: Mapped[bool] = mapped_column(default=False)
-    # R-RATE-01: rating of the meal ("" | failed | good | again), optional comment.
+    # R-RATE-01: rating of the meal ("" | failed | improve | again), optional comment.
     rating: Mapped[str] = mapped_column(String(8), default="")
     rating_comment: Mapped[str] = mapped_column(Text, default="")
     rated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
@@ -233,15 +250,11 @@ class Proposal(Base):
     kind: Mapped[str] = mapped_column(String(8))  # recipe | plate
     recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
     component_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
-    source: Mapped[str] = mapped_column(String(12))  # known | plate | new | manual | base (R-IDEAS-01)
-    bonus: Mapped[bool] = mapped_column(default=False)
+    source: Mapped[str] = mapped_column(String(12))  # known | plate | new | manual
     status: Mapped[str] = mapped_column(String(10), default="proposed")  # proposed | kept | rejected
     # R-PLACE-01: position of the slot the engine planned this dish for; None when it planned none.
     planned_position: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     reason: Mapped[str] = mapped_column(Text, default="")
-    # R-PROP-01: a discovery (source "new") is a draft recipe until kept; only then does it enter the base.
-    draft: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
-    discovery_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the discovery the draft comes from
     week: Mapped[Week] = relationship(back_populates="proposals")
     recipe: Mapped[Recipe | None] = relationship()
 
@@ -283,22 +296,17 @@ class EngineRun(Base):
 
 
 class Discovery(Base):
-    """R-DISC-01: a dish found by the discovery engine: a complete recipe in stock, outside the recipes until used.
+    """R-DISC-02: a title the discovery engine worked on, kept so that it is never searched again.
 
-    status: ready (in stock) | used (entered the recipes) | rejected (by the user, never again) | discarded (no
-    complete recipe found for this title, kept so it is not searched again)."""
+    status: used (its recipe is in the base, a discovery until it is rated) | discarded (no complete recipe found) |
+    rejected (by the user, before 0.8.5: a rejected discovery is now a failed recipe)."""
 
     __tablename__ = "discoveries"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     original_name: Mapped[str] = mapped_column(String(200), default="")
     country: Mapped[str] = mapped_column(String(2), default="")
-    status: Mapped[str] = mapped_column(String(10), default="ready", index=True)
-    recipe: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # RecipeOut
-    source_url: Mapped[str] = mapped_column(String(500), default="")
-    photo: Mapped[str] = mapped_column(String(64), default="")
-    rating: Mapped[float | None] = mapped_column(Float, nullable=True)  # of the page, out of 5
-    reviews: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(10), index=True)
     reason: Mapped[str] = mapped_column(Text, default="")  # why a title was discarded
     missing_equipment: Mapped[list[str]] = mapped_column(JSON, default=list)  # R-EQUIP-05: what it lacked
     idea_id: Mapped[int | None] = mapped_column(ForeignKey("ideas.id", ondelete="SET NULL"), nullable=True)

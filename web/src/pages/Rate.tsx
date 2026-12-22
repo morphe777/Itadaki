@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Frown, Heart, ThumbsUp } from 'lucide-react';
+import { Check, Frown, Heart, Wrench } from 'lucide-react';
 import { useState } from 'react';
 import { Thumb } from '@/components/RecipePhoto';
 import { Button } from '@/components/ui/button';
@@ -23,7 +23,7 @@ export interface PendingMeal {
 
 const CHOICES = [
   { value: 'failed', icon: Frown, tone: 'border-danger text-danger' },
-  { value: 'good', icon: ThumbsUp, tone: 'border-success text-success' },
+  { value: 'improve', icon: Wrench, tone: 'border-success text-success' },
   { value: 'again', icon: Heart, tone: 'border-primary text-primary' },
 ] as const;
 
@@ -65,6 +65,7 @@ function RateCard({ meal, onRated }: { meal: PendingMeal; onRated: (r: Rating) =
       onRated(rating);
       qc.invalidateQueries({ queryKey: ['ratings-pending'] });
       qc.invalidateQueries({ queryKey: ['recipes'] });
+      qc.invalidateQueries({ queryKey: ['plates'] });
     },
     onError: (e: Error) => toast(errorText(lang, e), { tone: 'error' }),
   });
@@ -98,17 +99,20 @@ function RateCard({ meal, onRated }: { meal: PendingMeal; onRated: (r: Rating) =
   );
 }
 
-/** After the two taps, a comment may be added (optional). */
+/** After the two taps: what to change next time (kept on the recipe), or a comment. Both optional. */
 function CommentCard({ meal }: { meal: PendingMeal & { rating: Rating } }) {
   const t = useT();
   const lang = useLang();
   const [comment, setComment] = useState('');
+  const label = t(meal.rating === 'improve' ? 'rate.toChange' : 'rate.comment');
+  const qc = useQueryClient();
   const save = useMutation({
     mutationFn: () =>
       api.put(`/weeks/${meal.week_id}/slots/${meal.slot_id}/rating`, {
         rating: meal.rating,
         comment: comment.trim(),
       }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['recipes'] }),
   });
   return (
     <section className="flex flex-col gap-2 rounded-[20px] border border-border bg-surface-sunken/40 p-4">
@@ -127,8 +131,8 @@ function CommentCard({ meal }: { meal: PendingMeal & { rating: Rating } }) {
           }}
         >
           <Input
-            aria-label={t('rate.comment')}
-            placeholder={t('rate.comment')}
+            aria-label={label}
+            placeholder={label}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
           />

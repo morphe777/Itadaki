@@ -125,13 +125,14 @@ class FakeLLM:
             by.setdefault(c["category"], []).append(c["id"])
         share = payload["share"]
         n = len(payload["meals"])
-        kinds = ["known"] * (n - share["plates"] - share["discoveries"])
-        kinds += ["plate"] * share["plates"] + ["new"] * share["discoveries"]
+        plates, news = share["plates"] or 0, share["discoveries_max"]
+        kinds = ["known"] * (n - plates - news) + ["plate"] * plates + ["new"] * news
+        made = [p["components"] for p in payload["known_plates"]]
         out: list[ChoiceOut] = []
         for i, meal in enumerate(payload["meals"]):
             kind = kinds[i] if i < len(kinds) else "known"
             if kind == "plate":
-                ids = [by[c][i % len(by[c])] for c in ("protein", "starch", "vegetable")]
+                ids = made.pop(0) if made else [by[c][i % len(by[c])] for c in ("protein", "starch", "vegetable")]
                 out.append(ChoiceOut(slot=meal["slot"], components=ids, reason="ok"))
                 continue
             limit, most = meal.get("max_minutes"), meal.get("max_effort", "elaborate")
@@ -146,7 +147,7 @@ class FakeLLM:
                     self.chosen.add(fits[0]["ref"])
                     out.append(ChoiceOut(slot=meal["slot"], dish=fits[0]["ref"], reason="ok"))
                     break
-        return ChefOut(meals=out, spare=[d["ref"] for d in [*known, *new][: payload["spare_count"]]])
+        return ChefOut(meals=out)
 
 
 def _png(red: int, green: int, blue: int) -> bytes:

@@ -41,8 +41,11 @@ const recipesRoute = createRoute({
   // R-SEARCH-03: the search opens a tab and, when given, a recipe or a component.
   validateSearch: (
     s: Record<string, unknown>,
-  ): { tab?: 'recipes' | 'discoveries' | 'ideas' | 'components'; open?: number } => ({
-    tab: s.tab === 'discoveries' || s.tab === 'ideas' || s.tab === 'components' ? s.tab : undefined,
+  ): { tab?: 'recipes' | 'discoveries' | 'plates' | 'ideas' | 'components'; open?: number } => ({
+    tab:
+      s.tab === 'discoveries' || s.tab === 'plates' || s.tab === 'ideas' || s.tab === 'components'
+        ? s.tab
+        : undefined,
     open: typeof s.open === 'number' ? s.open : undefined,
   }),
   component: RecipesPage,

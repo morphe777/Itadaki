@@ -62,7 +62,7 @@ def test_R_PLACE_02_an_elaborate_dish_is_placed_on_the_quiet_meal(client):
 def test_R_ESTIM_01_the_engine_fills_what_is_unknown_once_and_replaces_nothing(client, box):
     ids = seed(client)
     given = recipe(client, "Ragoût", prep_minutes=30, cook_minutes=180)
-    configure(client, typical_week=typical(client, {"thu-dinner": {"max_minutes": 30}}), bonus_count=0)
+    configure(client, typical_week=typical(client, {"thu-dinner": {"max_minutes": 30}}))
     w = open_week(client)
     run_engine(client, w["id"])
     recipes = {r["id"]: r for r in client.get("/api/recipes").json()}
@@ -83,15 +83,15 @@ def test_R_ESTIM_01_a_failure_does_not_stop_the_menu(client, box):
 
     seed(client)
     box.llm = Broken()
-    configure(client, typical_week=typical(client, {"sat-dinner": {}}), bonus_count=0)
+    configure(client, typical_week=typical(client, {"sat-dinner": {}}))
     w = run_engine(client, open_week(client)["id"])
-    assert w["last_run"]["status"] == "done" and any(not p["bonus"] for p in w["proposals"])
+    assert w["last_run"]["status"] == "done" and w["proposals"]
 
 
-def test_R_ESTIM_01_a_discovery_of_an_older_version_gets_its_effort(client, box, tmp_path):
+def test_R_ESTIM_01_a_discovery_without_effort_gets_one(client, box, tmp_path):
     stock(client, 1)
     db = sqlite3.connect(tmp_path / "data" / "itadaki.db")
-    db.execute("UPDATE discoveries SET recipe = json_remove(recipe, '$.effort')")
+    db.execute("UPDATE recipes SET effort = ''")
     db.commit()
     db.close()
     assert client.get("/api/discoveries").json()["items"][0]["effort"] == ""
@@ -115,7 +115,7 @@ def test_R_PLACE_02_blocking_unknown_time_and_too_much_work():
 def test_R_MENU_10_discoveries_and_elaborate_dishes_go_to_the_quiet_meals():
     meals = [menu.Meal(0, MONDAY, "jeudi soir", 60), menu.Meal(1, MONDAY, "samedi soir")]
     options = [known(1, "Soupe", minutes=20, effort="simple"), new(1, "Bibimbap", minutes=40, effort="normal")]
-    b = brief(meals=meals, options=options, new_wanted=1)
+    b = brief(meals=meals, options=options, new_max=1)
     assert {r.position for r in menu.wishes(b, {0: menu.Choice("d1"), 1: menu.Choice("r1")})} == {0, 1}
     assert menu.wishes(b, {0: menu.Choice("r1"), 1: menu.Choice("d1")}) == []
 
@@ -123,7 +123,7 @@ def test_R_MENU_10_discoveries_and_elaborate_dishes_go_to_the_quiet_meals():
 def test_R_LEFT_01_leftovers_count_in_the_list_the_kitchen_and_the_engine(client, box):
     ids = seed(client)
     week = typical(client, {"tue-dinner": {"leftovers": 2}, "wed-dinner": {}})
-    configure(client, typical_week=week, people=[{"name": "A", "presence": ["tue-dinner"]}] * 2, bonus_count=0)
+    configure(client, typical_week=week, people=[{"name": "A", "presence": ["tue-dinner"]}] * 2)
     w = open_week(client)
     url = f"/api/weeks/{w['id']}"
     tue, wed = (s for s in w["slots"] if s["covered"])
@@ -155,7 +155,7 @@ def test_R_WEEK_07_profiles_are_set_in_administration(client, box):
     cfg = client.get("/api/config").json()
     assert [p["id"] for p in cfg["profiles"]] == ["sport", "treat", "light"]
     week = typical(client, {"fri-dinner": {"profile": "apero"}, "sat-dinner": {"profile": "sport"}})
-    configure(client, profiles=[*cfg["profiles"], mine], typical_week=week, bonus_count=0)
+    configure(client, profiles=[*cfg["profiles"], mine], typical_week=week)
     w = open_week(client)
     run_engine(client, w["id"])
     meals = next(p for t, p in box.llm.calls if t == "chef")["meals"]

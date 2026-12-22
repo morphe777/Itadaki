@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
@@ -15,11 +17,11 @@ from itadaki.domain import (
     country,
     equipment,
     foods,
-    ideas,
     ingredients,
     kitchen,
     plate,
     rating,
+    season,
     shopping,
     timing,
     versions,
@@ -27,6 +29,7 @@ from itadaki.domain import (
 from itadaki.domain.config import AppConfig, Secrets, secret_hint, slot_key
 from itadaki.domain.menu import Choice
 from itadaki.domain.week import (
+    SlotSpec,
     SlotState,
     align_week_start,
     counter,
@@ -40,11 +43,11 @@ from itadaki.models import (
     RUN_REVIEW,
     Component,
     ComponentIngredient,
-    Discovery,
     DiscoveryRun,
     EngineRun,
     Idea,
     IngredientCategory,
+    Plate,
     Proposal,
     PushSubscription,
     Recipe,
@@ -58,7 +61,8 @@ from itadaki.models import (
 
 CONFIG_KEY = "app_config"
 COMPONENT_CATEGORIES = plate.CATEGORIES
-RECIPE_STATUSES = ("validated", "to_test", "failed")
+# R-IMPORT-01: the statuses of a dataset written before 0.8.5.
+FORMER_STATUSES = {"validated": "again", "to_test": rating.DISCOVERY}
 
 
 def not_found(what: str) -> HTTPException:
@@ -147,14 +151,37 @@ def recipe_dict(r: Recipe) -> dict[str, Any]:
         "prep_minutes": r.prep_minutes,
         "cook_minutes": r.cook_minutes,
         "effort": r.effort,  # R-EFFORT-01
-        "last_rating": r.last_rating,  # R-RATE-01
+        "to_change": r.to_change,  # R-RATE-01
+        "minutes": recipe_minutes(r),
+        "source_rating": r.source_rating,  # R-DISC-03: of the page it comes from
+        "source_reviews": r.source_reviews,
         "original_name": r.original_name,
         "main_starch": r.main_starch,  # R-FOOD-01: set by hand, "" = automatic
         "main_protein": r.main_protein,
         "starch": recipe_starch(r),
         "protein": recipe_protein(r),
+        "side_missing": side_missing(_amounts(r), recipe_starch(r)),  # R-DISH-01
+        "created_at": r.created_at,
         "updated_at": r.updated_at,
     }
+
+
+def recipe_minutes(r: Recipe) -> int | None:
+    """R-TIME-01"""
+    return timing.total_minutes(r.prep_minutes, r.cook_minutes)
+
+
+def side_missing(items: list[foods.Amount], starch: str) -> bool:
+    """R-DISH-01: a recipe is a whole dish, eaten alone: with ingredients but neither starch nor vegetable, its side
+    is probably missing. Said, never refused."""
+    return bool(items) and not starch and not any(season.is_vegetable(name) for name, _, _ in items)
+
+
+def check_unchanged(read_at: datetime | None, current: dict[str, Any]) -> None:
+    """R-MCP-02: an update made from an older reading is refused, with the item as it is now. None = not checked."""
+    if read_at is not None and read_at != current["updated_at"]:
+        message = "changed since it was read: start again from current"
+        raise HTTPException(409, jsonable_encoder({"message": message, "current": current}))
 
 
 def _amounts(r: Recipe) -> list[foods.Amount]:
@@ -181,7 +208,7 @@ def _name_and_detail(i: dict[str, Any]) -> dict[str, str]:
 def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
     """catalog: the equipment list of Administration (R-EQUIP-01)."""
     plain = ("name", "base_servings", "steps", "tags", "status", "notes", "source_url", "original_name")
-    for key in (*plain, "main_starch", "main_protein", "effort"):
+    for key in (*plain, "main_starch", "main_protein", "effort", "to_change"):
         if key in data and data[key] is not None:
             setattr(r, key, data[key])
     wanted_equipment = data["equipment"] if data.get("equipment") is not None else (r.equipment or [])
@@ -191,13 +218,16 @@ def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
             setattr(r, key, data[key])
     wanted = data["country"] if data.get("country") is not None else (r.country or "")
     r.country, r.tags = country.split_country(wanted, r.tags or [])  # R-COUNTRY-01
-    if r.status not in RECIPE_STATUSES:
+    if r.status not in rating.STATUSES:
         raise HTTPException(422, "unknown recipe status")
+    if r.status != "improve":
+        r.to_change = ""
     if "ingredients" in data and data["ingredients"] is not None:
         r.ingredients = [
             RecipeIngredient(position=n, quantity=i.get("quantity"), unit=i.get("unit") or "", **_name_and_detail(i))
             for n, i in enumerate(data["ingredients"])
         ]
+    r.updated_at = datetime.now(UTC)  # even when only its ingredients changed
     return r
 
 
@@ -276,7 +306,6 @@ def promote_version(r: Recipe, v: RecipeVersion, catalog: list[str]) -> None:
     new_version(r, "Ancienne version principale")
     apply_recipe(r, {"base_servings": v.base_servings, "steps": v.steps, "ingredients": v.ingredients}, catalog)
     r.versions.remove(v)
-    r.updated_at = datetime.now(UTC)  # the recipe changed even when only its ingredients did
 
 
 def search_recipes(db: Session, query: str = "", status: str = "", tag: str = "") -> list[Recipe]:
@@ -297,7 +326,7 @@ def search_recipes(db: Session, query: str = "", status: str = "", tag: str = ""
 
 
 def new_recipe_from_ai(db: Session, out: RecipeOut, note: str) -> Recipe:
-    r = Recipe(origin="ai", status="to_test", notes=note)
+    r = Recipe(origin="ai", status=rating.DISCOVERY, notes=note)
     apply_recipe(r, out.model_dump(), get_config(db).equipment)
     db.add(r)
     db.flush()
@@ -307,72 +336,11 @@ def new_recipe_from_ai(db: Session, out: RecipeOut, note: str) -> Recipe:
 # ---------------------------------------------------------------- discoveries (R-DISC-01..05)
 
 
-def main_foods(recipe: dict[str, Any]) -> tuple[str, str]:
-    """R-FOOD-01: main starch and protein of a recipe written by the AI."""
-    items = [(str(i["name"]), i.get("quantity"), str(i.get("unit") or "")) for i in recipe.get("ingredients", [])]
-    return foods.starch_of(items), foods.protein_of(items)
-
-
-def discovery_dict(d: Discovery) -> dict[str, Any]:
-    data = d.recipe or {}
-    starch, protein = main_foods(data)
-    return {
-        "id": d.id,
-        "name": d.name,
-        "original_name": d.original_name,
-        "country": d.country,
-        "status": d.status,
-        "photo_url": photos.url_of(d.photo),
-        "source_url": d.source_url,
-        "rating": d.rating,
-        "reviews": d.reviews,
-        "minutes": timing.total_minutes(data.get("prep_minutes"), data.get("cook_minutes")),
-        "effort": data.get("effort") or "",
-        "base_servings": data.get("base_servings"),
-        "ingredients": data.get("ingredients", []),
-        "steps": data.get("steps", []),
-        "tags": data.get("tags", []),
-        "equipment": data.get("equipment", []),
-        "tips": data.get("tips", ""),
-        "starch": starch,
-        "protein": protein,
-        "created_at": d.created_at,
-    }
-
-
-def use_discovery(db: Session, d: Discovery, note: str = "") -> Recipe:
-    """A discovery chosen by the family enters the recipes, « to test », with its photo, its source and its original
-    name; the idea it came from is marked as turned into a recipe. Used once: the same recipe is given back."""
-    known = db.get(Recipe, d.recipe_id) if d.recipe_id else None
-    if known is not None:
-        return known
-    if d.recipe is None:
-        raise HTTPException(409, "this discovery has no recipe")
-    tips = str(d.recipe.get("tips") or "")
-    r = new_recipe_from_ai(db, RecipeOut.model_validate(d.recipe), "\n".join(x for x in (tips, note) if x))
-    r.origin, r.source_url, r.original_name = "discovery", d.source_url, d.original_name
-    r.photo, d.photo = d.photo, ""  # the file now belongs to the recipe
-    r.country = r.country or d.country
-    db.flush()
-    d.status, d.recipe_id = "used", r.id
-    idea = db.get(Idea, d.idea_id) if d.idea_id else None
-    if idea is not None and idea.recipe_id is None:
-        idea.recipe_id = r.id
-    return r
-
-
-def load_discovery(db: Session, discovery_id: int) -> Discovery:
-    d = db.get(Discovery, discovery_id)
-    if d is None:
-        raise not_found("discovery")
-    return d
-
-
-def reject_discovery(d: Discovery) -> None:
-    """R-DISC-02: rejected by the family: never proposed nor searched again."""
-    if d.status != "ready":
-        raise HTTPException(409, "this discovery is no longer in stock")
-    d.status = "rejected"
+def reject_discovery(r: Recipe) -> None:
+    """R-DISC-02: rejected by the family: never proposed nor searched again, like a failed recipe."""
+    if r.status != rating.DISCOVERY:
+        raise HTTPException(409, "this recipe is no longer a discovery")
+    r.status = "failed"
 
 
 # ---------------------------------------------------------------- components
@@ -392,6 +360,7 @@ def component_dict(c: Component) -> dict[str, Any]:
             {"name": i.name, "quantity_per_person": i.quantity_per_person, "unit": i.unit, "detail": i.detail}
             for i in c.ingredients
         ],
+        "updated_at": c.updated_at,
     }
 
 
@@ -416,6 +385,7 @@ def apply_component(c: Component, data: dict[str, Any], catalog: list[str]) -> C
             )
             for n, i in enumerate(data["ingredients"])
         ]
+    c.updated_at = datetime.now(UTC)  # even when only its ingredients changed
     return c
 
 
@@ -477,11 +447,11 @@ def load_week(db: Session, week_id: int) -> Week:
 
 
 def slot_photo(db: Session, s: Slot) -> str:
-    """R-PHOTO-01: the photo shown on a slot: the recipe placed there, else its fixed recipe."""
+    """R-PHOTO-01: the photo shown on a slot: the dish placed there, else its fixed recipe."""
     proposal = db.get(Proposal, s.proposal_id) if s.proposal_id else None
-    recipe = proposal.recipe if proposal is not None else None
-    if recipe is None and s.fixed_recipe_id:
-        recipe = db.get(Recipe, s.fixed_recipe_id)
+    if proposal is not None:
+        return proposal_photo(db, proposal)
+    recipe = db.get(Recipe, s.fixed_recipe_id) if s.fixed_recipe_id else None
     return photos.url_of(recipe.photo) if recipe is not None else ""
 
 
@@ -495,47 +465,38 @@ def slot_country(db: Session, s: Slot) -> str:
 
 
 def proposal_country(p: Proposal) -> str:
-    """R-COUNTRY-01: the country of the recipe, or of the discovery draft (its tags count too)."""
-    if p.recipe:
-        return p.recipe.country
-    draft = p.draft or {}
-    return country.split_country(str(draft.get("country") or ""), list(draft.get("tags") or []))[0]
+    """R-COUNTRY-01"""
+    return p.recipe.country if p.recipe else ""
+
+
+def known_plate_of(db: Session, p: Proposal) -> Plate | None:
+    """R-PLATE-04: the known plate this proposal is, if it is one."""
+    found = plate_of(db, p.component_ids) if p.kind == "plate" else None
+    return found if found is not None and found.status == "again" else None
 
 
 def proposal_photo(db: Session, p: Proposal) -> str:
-    """R-PHOTO-01: the photo of the recipe, or of the discovery still in stock."""
+    """R-PHOTO-01: the photo of the recipe; R-PLATE-04: of the known plate, a new one has none."""
     if p.recipe:
         return photos.url_of(p.recipe.photo)
-    found = db.get(Discovery, p.discovery_id) if p.discovery_id else None
-    used = db.get(Recipe, found.recipe_id) if found and found.recipe_id else None  # kept in another week meanwhile
-    return photos.url_of(used.photo if used else found.photo if found else "")
-
-
-def proposal_original_name(db: Session, p: Proposal) -> str:
-    if p.recipe:
-        return p.recipe.original_name
-    return str((p.draft or {}).get("original_name") or "")
+    known = known_plate_of(db, p)
+    return photos.url_of(known.photo) if known is not None else ""
 
 
 def proposal_minutes(p: Proposal) -> int | None:
-    """R-TIME-01: time of the dish (recipe or discovery draft); R-TIME-02 for a composed plate."""
+    """R-TIME-01: time of the recipe; R-TIME-02 for a composed plate."""
     if p.kind == "plate":
         db = object_session(p)
         comps = [db.get(Component, i) for i in p.component_ids] if db is not None else []
         return plate.minutes([c.minutes for c in comps if c is not None])
-    if p.recipe:
-        return timing.total_minutes(p.recipe.prep_minutes, p.recipe.cook_minutes)
-    draft = p.draft if p.kind == "recipe" and isinstance(p.draft, dict) else {}
-    return timing.total_minutes(draft.get("prep_minutes"), draft.get("cook_minutes"))
+    return recipe_minutes(p.recipe) if p.recipe else None
 
 
 def proposal_effort(p: Proposal) -> str:
     """R-EFFORT-01"""
     if p.kind == "plate":
         return timing.PLATE_EFFORT
-    if p.recipe:
-        return p.recipe.effort
-    return str((p.draft or {}).get("effort") or "")
+    return p.recipe.effort if p.recipe else ""
 
 
 def slot_max_effort(cfg: AppConfig, s: Slot) -> str:
@@ -555,9 +516,7 @@ def slot_max_minutes(cfg: AppConfig, s: Slot) -> int | None:
 
 def proposal_label(db: Session, p: Proposal) -> str:
     if p.kind == "recipe":
-        if p.recipe:
-            return p.recipe.name
-        return str(p.draft.get("name", "?")) if p.draft else "?"
+        return p.recipe.name if p.recipe else "?"
     comps = [db.get(Component, i) for i in p.component_ids]
     return " + ".join(c.name for c in comps if c is not None)
 
@@ -658,32 +617,6 @@ def select_proposal(db: Session, week: Week, cfg: AppConfig, proposal_id: int) -
     return place_one(week, cfg, p)
 
 
-def other_dish(db: Session, week: Week, cfg: AppConfig, proposal_id: int) -> Proposal:
-    """R-PROP-02: « Other dish », without AI: the proposal is rejected and its planned meal gets the next unused
-    other idea (bonus dish still proposed, not placed) that fits that meal (R-PLACE-02). 409 when there is none."""
-    p = next((x for x in week.proposals if x.id == proposal_id), None)
-    if p is None:
-        raise not_found("proposal")
-    meal = next((s for s in week.slots if s.position == p.planned_position), None)
-    placed = {s.proposal_id for s in week.slots if s.proposal_id}
-    spare = next(
-        (
-            x
-            for x in week.proposals
-            if x.bonus
-            and x.status == "proposed"
-            and x.id not in placed
-            and (meal is None or _under_limits(cfg, x, meal))
-        ),
-        None,
-    )
-    if spare is None:
-        raise HTTPException(409, "no other idea left")
-    set_proposal_status(db, week, p.id, "rejected", by_user=False)
-    spare.bonus, spare.planned_position = False, p.planned_position
-    return spare
-
-
 def clear_pending(week: Week) -> int:
     """R-PROP-03: « Clear all » removes the proposals still waiting for a choice; placed, selected and rejected
     dishes stay. Returns how many were removed."""
@@ -693,16 +626,26 @@ def clear_pending(week: Week) -> int:
     return len(pending)
 
 
-def served_before(db: Session, week: Week) -> dict[int, date]:
-    """The last day each recipe was served (placed on a meal) in the weeks before this one."""
-    last: dict[int, date] = {}
+def _served_before(db: Session, week: Week) -> Iterator[tuple[date, Proposal]]:
+    """The dishes placed on a meal in the weeks before this one, with their day."""
     for w in db.scalars(select(Week).where(Week.start_date < week.start_date)):
         by_id = {x.id: x for x in w.proposals}
         for s in w.slots:
-            p = by_id.get(s.proposal_id) if s.proposal_id else None
-            if p is not None and p.recipe_id:
-                last[p.recipe_id] = max(s.day, last.get(p.recipe_id, date.min))
-    return last
+            if s.proposal_id in by_id:
+                yield s.day, by_id[s.proposal_id]
+
+
+def served_before(db: Session, week: Week) -> tuple[dict[int, date], dict[tuple[int, ...], date]]:
+    """The last day each recipe, and each plate (its sorted components), was served before this week."""
+    recipes: dict[int, date] = {}
+    plates: dict[tuple[int, ...], date] = {}
+    for day, p in _served_before(db, week):
+        if p.recipe_id:
+            recipes[p.recipe_id] = max(day, recipes.get(p.recipe_id, date.min))
+        elif p.kind == "plate":
+            key = tuple(sorted(p.component_ids))
+            plates[key] = max(day, plates.get(key, date.min))
+    return recipes, plates
 
 
 def recent_limit(week: Week, cfg: AppConfig) -> date:
@@ -712,39 +655,12 @@ def recent_limit(week: Week, cfg: AppConfig) -> date:
 
 def check_context(db: Session, cfg: AppConfig) -> checker.CheckContext:
     """What may never be proposed (R-CHK-01, 02, 04)."""
-    failed = [tuple(x["component_ids"]) for x in rated_plates(db) if x["rating"] == "failed"]
-    return checker.CheckContext(cfg.excluded_terms(), cfg.equipment, failed_plates=failed)
+    return checker.CheckContext(cfg.excluded_terms(), cfg.equipment, failed_plates=rated_plates(db, "failed"))
 
 
 def recipe_dish(r: Recipe) -> checker.Dish:
     names = [f"{i.name} {i.detail}".strip() for i in r.ingredients]
     return checker.Dish(r.name, names, r.equipment, r.id, r.status)
-
-
-def top_up_ideas(db: Session, week: Week, cfg: AppConfig) -> int:
-    """R-IDEAS-01: complete the other ideas of the week, up to the number of Administration, with recipes of the
-    base that may be proposed."""
-    waiting = [p for p in week.proposals if p.bonus and p.status == "proposed"]
-    missing = cfg.ideas_total - len(waiting)
-    if missing <= 0:
-        return 0
-    in_week = {p.recipe_id for p in week.proposals if p.recipe_id}
-    in_week |= {s.fixed_recipe_id for s in week.slots if s.fixed_recipe_id}
-    last, since, ctx = served_before(db, week), recent_limit(week, cfg), check_context(db, cfg)
-    candidates = [
-        ideas.Candidate(r.id, r.country, last.get(r.id))
-        for r in db.scalars(select(Recipe))
-        if r.id not in in_week
-        and not (r.id in last and last[r.id] >= since)
-        and not checker.forbidden(recipe_dish(r), ctx)
-    ]
-    countries = {proposal_country(p) for p in week.proposals if p.status != "rejected"}
-    reason = "Idée prise dans les recettes." if cfg.language == "fr" else "Idea taken from the recipes."
-    chosen = ideas.pick(candidates, countries, missing)
-    for rid in chosen:
-        week.proposals.append(Proposal(kind="recipe", recipe_id=rid, source="base", bonus=True, reason=reason))
-    db.flush()
-    return len(chosen)
 
 
 def follow_typical_week(db: Session, cfg: AppConfig, today: date) -> None:
@@ -798,6 +714,7 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "event": s.event,
                 "fixed": s.fixed,
                 "fixed_recipe_id": s.fixed_recipe_id,
+                "typical_fixed": _typical_values(cfg, s)["fixed"],  # R-WEEK-10
                 "proposal_id": s.proposal_id,
                 "off_track": s.off_track,
                 "photo_url": slot_photo(db, s),
@@ -812,20 +729,19 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "id": p.id,
                 "kind": p.kind,
                 "recipe_id": p.recipe_id,
-                "recipe_status": p.recipe.status if p.recipe else ("to_test" if p.draft else None),
-                "draft": p.draft,
+                "recipe_status": p.recipe.status if p.recipe else None,
+                "known_plate": known_plate_of(db, p) is not None,  # R-PLATE-04
                 "component_ids": p.component_ids,
                 "label": proposal_label(db, p),
                 "country": proposal_country(p),
                 "minutes": proposal_minutes(p),
                 "effort": proposal_effort(p),
                 "source": p.source,
-                "bonus": p.bonus,
                 "status": p.status,
                 "reason": p.reason,
                 "planned_position": p.planned_position,  # R-PLACE-01: the meal planned by the engine
                 "photo_url": proposal_photo(db, p),
-                "original_name": proposal_original_name(db, p),
+                "original_name": p.recipe.original_name if p.recipe else "",
             }
             for p in week.proposals
         ],
@@ -859,6 +775,8 @@ def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> 
             setattr(slot, key, data[key])
     if any(data.get(key) is not None for key in ("covered", "fixed", "profile", "leftovers")):
         slot.by_hand = True  # R-WEEK-06
+    if "fixed" in data:
+        _free_or_fix(get_config(db), slot, data["fixed"])
     if "guests" in data:  # R-WEEK-05: null = back to automatic
         if data["guests"] is not None and data["guests"] < 0:
             raise HTTPException(422, "guests must be >= 0")
@@ -878,7 +796,7 @@ def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> 
             if source is not None:
                 source.proposal_id = slot.proposal_id
             if p.status != "kept":
-                set_proposal_status(db, week, pid, "kept")  # R-PROP-01: a discovery enters the recipes
+                set_proposal_status(db, week, pid, "kept")
             slot.proposal_id = pid
             slot.off_track = ""
     if slot.off_track:
@@ -888,6 +806,31 @@ def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> 
         slot.off_track = ""
 
 
+def _typical_values(cfg: AppConfig, slot: Slot) -> dict[str, object]:
+    return initial_slot_values(
+        cfg, SlotSpec(slot.position, slot.day, slot.meal, slot_key(slot.day.weekday(), slot.meal))
+    )
+
+
+def _free_or_fix(cfg: AppConfig, slot: Slot, fixed: str | None) -> None:
+    """R-WEEK-10: "" frees a fixed meal for this week only, the typical week stays as it is; None puts the fixed meal of
+    the typical week back (a dish chosen meanwhile goes back to the « selected, to place » list)."""
+    if fixed == "":
+        slot.fixed_recipe_id = None
+    if fixed is not None:
+        return
+    values = _typical_values(cfg, slot)
+    if not values["fixed"]:
+        raise HTTPException(409, "no fixed meal in the typical week")
+    slot.covered = True
+    slot.fixed = str(values["fixed"])
+    slot.fixed_recipe_id = values["fixed_recipe_id"]  # type: ignore[assignment]
+    slot.proposal_id = None
+    slot.off_track = ""
+    # Back to the typical week, unless something else was changed by hand.
+    slot.by_hand = (slot.profile, slot.leftovers) != (values["profile"], values["leftovers"])
+
+
 def set_week_guests(week: Week, guests: int | None) -> None:
     """R-WEEK-09: the same number of guests on every meal of the week, whatever was set on each; None = automatic."""
     for slot in week.slots:
@@ -895,31 +838,41 @@ def set_week_guests(week: Week, guests: int | None) -> None:
 
 
 def set_proposal_status(db: Session, week: Week, proposal_id: int, status: str, by_user: bool = True) -> None:
-    """by_user: the family said so itself; only then is a discovery rejected for good (R-DISC-02)."""
+    """R-DISC-02: a discovery proposed by the engine and rejected by the family itself (by_user) never comes back;
+    « Undo » makes it a discovery again. Taken off the menu once selected, it stays a discovery (R-PROP-01)."""
     p = next((x for x in week.proposals if x.id == proposal_id), None)
     if p is None:
         raise not_found("proposal")
     if status not in ("proposed", "kept", "rejected"):
         raise HTTPException(422, "unknown status")
-    p.status = status
-    found = db.get(Discovery, p.discovery_id) if p.discovery_id else None
-    if status == "kept" and p.draft is not None and p.recipe_id is None:
-        # R-PROP-01: a kept discovery enters the recipe base, « to test ».
-        note = f"Proposée par le moteur de menus, semaine du {week.start_date.isoformat()}."
-        if found is not None:
-            p.recipe = use_discovery(db, found, note)
-        else:  # a draft of a version before 0.5
-            p.recipe = new_recipe_from_ai(db, RecipeOut.model_validate(p.draft), note)
-        p.draft = None
-    elif found is not None and by_user and found.status in ("ready", "rejected"):
-        found.status = "rejected" if status == "rejected" else "ready"  # « Undo » puts it back in stock
+    before, p.status = p.status, status
+    if by_user and p.source == "new" and p.recipe is not None:
+        if (before, status, p.recipe.status) == ("proposed", "rejected", rating.DISCOVERY):
+            p.recipe.status = "failed"
+        elif before == "rejected" and status != "rejected" and p.recipe.status == "failed":
+            p.recipe.status = rating.DISCOVERY
     if status != "kept":
         for s in week.slots:
             if s.proposal_id == p.id:
                 s.proposal_id = None
 
 
-def add_manual_proposal(db: Session, week: Week, recipe_id: int | None, component_ids: list[int]) -> Proposal:
+def _already_in_week(db: Session, week: Week, recipe_id: int | None, component_ids: list[int]) -> bool:
+    """The dish is on the menu, or waiting to be placed."""
+    if recipe_id is not None:
+        return any(p.recipe_id == recipe_id for p in week.proposals if p.status == "kept") or any(
+            s.fixed_recipe_id == recipe_id for s in week.slots if s.covered and s.fixed
+        )
+    key = plate.key(component_ids)
+    return any(p.kind == "plate" and plate.key(p.component_ids) == key for p in week.proposals if p.status == "kept")
+
+
+def add_manual_proposal(
+    db: Session, week: Week, recipe_id: int | None, component_ids: list[int], once: bool = False
+) -> Proposal:
+    """once (R-PLACE-07, « Add to my week »): refused when the dish is already in the week."""
+    if once and _already_in_week(db, week, recipe_id, component_ids):
+        raise HTTPException(409, "already in this week")
     if recipe_id is not None:
         if db.get(Recipe, recipe_id) is None:
             raise not_found("recipe")
@@ -945,13 +898,11 @@ def store_menu(
     db: Session,
     week: Week,
     menu: dict[int, Choice],
-    bonus: list[str],
     replace_id: int | None,
     one_meal: bool,
 ) -> dict[str, str]:
-    """Persist the engine output: one proposal per meal, then the other ideas. A discovery stays a draft until kept
-    (R-PROP-01). one_meal: only this meal was asked, the other proposals stay.
-    Returns the dishes proposed, by position."""
+    """Persist the engine output: one proposal per meal. one_meal: only this meal was asked, the other proposals
+    stay. Returns the dishes proposed, by position."""
     if one_meal:
         if replace_id is not None and menu:  # nothing found: the dish stays
             set_proposal_status(db, week, replace_id, "rejected", by_user=False)
@@ -960,31 +911,17 @@ def store_menu(
         for p in list(week.proposals):
             if p.status == "proposed":
                 week.proposals.remove(p)
-
-    def add(choice: Choice, position: int | None) -> None:
-        common: dict[str, Any] = {
-            "bonus": position is None,
-            "reason": choice.reason,
-            "planned_position": position,  # R-PLACE-01
-        }
-        kind, item_id = choice.ref[:1], choice.ref[1:]
+    for position, choice in sorted(menu.items()):
+        common: dict[str, Any] = {"reason": choice.reason, "planned_position": position}  # R-PLACE-01
+        r = None if choice.component_ids else db.get(Recipe, int(choice.ref[1:]))
         if choice.component_ids:
             ids = list(choice.component_ids)
             week.proposals.append(Proposal(kind="plate", component_ids=ids, source="plate", **common))
-        elif kind == "r" and db.get(Recipe, int(item_id)) is not None:
-            week.proposals.append(Proposal(kind="recipe", recipe_id=int(item_id), source="known", **common))
-        elif kind == "d" and (d := db.get(Discovery, int(item_id))) is not None:
-            week.proposals.append(
-                Proposal(kind="recipe", draft=d.recipe, discovery_id=d.id, source="new", **common),
-            )
-
-    for position, choice in sorted(menu.items()):
-        add(choice, position)
-    for ref in bonus:
-        add(Choice(ref=ref), None)
+        elif r is not None:
+            source = "new" if r.status == rating.DISCOVERY else "known"
+            week.proposals.append(Proposal(kind="recipe", recipe=r, source=source, **common))
     db.flush()
-    top_up_ideas(db, week, get_config(db))  # R-IDEAS-01
-    last = {p.planned_position: p for p in week.proposals if p.status == "proposed" and not p.bonus}
+    last = {p.planned_position: p for p in week.proposals if p.status == "proposed"}
     return {str(k): proposal_label(db, last[k]) for k in menu if k in last}
 
 
@@ -1031,7 +968,7 @@ def dish_label(db: Session, week: Week, slot: Slot) -> str:
 
 
 def rate_slot(db: Session, week: Week, slot: Slot, value: str, comment: str, now: datetime) -> None:
-    """R-RATE-01: the rating of the meal; the recipe keeps it as its last rating (Failed = failed recipe)."""
+    """R-RATE-01: the rating of the meal; it becomes the status of the recipe, or of the plate (R-PLATE-04)."""
     if not slot.covered or slot.off_track:  # R-SHOP-03: a meal outside tracking has no rating
         raise HTTPException(409, "this meal is not tracked")
     recipe, comps = dish_of_slot(db, week, slot)
@@ -1041,9 +978,13 @@ def rate_slot(db: Session, week: Week, slot: Slot, value: str, comment: str, now
         raise HTTPException(422, "unknown rating")
     slot.rating, slot.rating_comment = value, comment.strip()
     slot.rated_at = now if value else None
-    if recipe is not None and value:
-        recipe.last_rating = value
-        recipe.status = rating.status_after(recipe.status, value)
+    if not value:
+        return
+    if recipe is not None:
+        recipe.status = value
+        recipe.to_change = slot.rating_comment if value == "improve" else ""
+    else:
+        rate_plate(db, [c.id for c in comps], value)
 
 
 def pending_ratings(db: Session, today: date) -> list[dict[str, Any]]:
@@ -1082,15 +1023,66 @@ def unrated_labels_of_day(db: Session, day: date) -> list[str]:
     return out
 
 
-def rated_plates(db: Session) -> list[dict[str, Any]]:
-    """R-RATE-01: composed plates rated Failed or Make again, by combination of components (last rating wins)."""
-    found: dict[tuple[int, ...], str] = {}
-    rows = db.scalars(select(Slot).where(Slot.rating != "", Slot.proposal_id.is_not(None)).order_by(Slot.rated_at))
-    for s in rows:
-        p = db.get(Proposal, s.proposal_id)
-        if p is not None and p.kind == "plate":
-            found[tuple(sorted(p.component_ids))] = s.rating
-    return [{"component_ids": list(k), "rating": v} for k, v in found.items() if v in ("failed", "again")]
+# ---------------------------------------------------------------- plates (R-PLATE-04)
+
+
+def plate_of(db: Session, ids: list[int]) -> Plate | None:
+    return db.scalar(select(Plate).where(Plate.key == plate.key(ids)))
+
+
+def rate_plate(db: Session, ids: list[int], value: str) -> Plate:
+    """The last rating of a combination wins, wherever and whenever it was served."""
+    p = plate_of(db, ids)
+    if p is None:
+        p = Plate(key=plate.key(ids), component_ids=sorted(ids))
+        db.add(p)
+    p.status = value
+    return p
+
+
+def plate_dict(db: Session, p: Plate) -> dict[str, Any]:
+    comps = by_category([c for c in (db.get(Component, i) for i in p.component_ids) if c is not None])
+    return {
+        "id": p.id,
+        "name": " + ".join(c.name for c in comps),
+        "component_ids": [c.id for c in comps],
+        "status": p.status,
+        "photo_url": photos.url_of(p.photo),
+        "minutes": plate.minutes([c.minutes for c in comps]),
+        "effort": timing.PLATE_EFFORT,
+        "equipment": sorted({e for c in comps for e in c.equipment}),
+        "tags": sorted({t for c in comps for t in c.tags}),
+        "updated_at": p.updated_at,
+    }
+
+
+def by_category(comps: list[Component]) -> list[Component]:
+    """Protein, starch, vegetables, sauce: a plate always reads the same way."""
+    return sorted(comps, key=lambda c: (plate.CATEGORIES.index(c.category), c.name))
+
+
+def change_known_plate(db: Session, p: Plate, ids: list[int]) -> None:
+    plate_components(db, ids)
+    other = plate_of(db, ids)
+    if other is not None and other is not p:
+        if other.status == "improve":  # forgotten: it gives way
+            db.delete(other)
+            db.flush()
+        else:
+            raise HTTPException(409, "this plate already exists")
+    p.key, p.component_ids = plate.key(ids), sorted(ids)
+
+
+def forget_plates_with(db: Session, ids: set[int]) -> list[str]:
+    """The plates made with a deleted component go with it. Returns their photos, to remove from the disk."""
+    gone = [p for p in db.scalars(select(Plate)) if ids & set(p.component_ids)]
+    for p in gone:
+        db.delete(p)
+    return [p.photo for p in gone if p.photo]
+
+
+def rated_plates(db: Session, status: str) -> list[tuple[int, ...]]:
+    return [tuple(p.component_ids) for p in db.scalars(select(Plate).where(Plate.status == status).order_by(Plate.id))]
 
 
 # ---------------------------------------------------------------- kitchen mode (R-COOK-01)
@@ -1229,7 +1221,8 @@ def import_dataset(db: Session, data: dict[str, Any]) -> dict[str, int]:
     for rec in data.get("recipes", []):
         if shopping.normalize_name(rec["name"]) in names:
             continue
-        r = apply_recipe(Recipe(origin="import"), rec, get_config(db).equipment)
+        status = FORMER_STATUSES.get(rec.get("status", ""), rec.get("status")) or rating.DISCOVERY
+        r = apply_recipe(Recipe(origin="import"), {**rec, "status": status}, get_config(db).equipment)
         db.add(r)
         names.add(shopping.normalize_name(r.name))
         counts["recipes"] += 1

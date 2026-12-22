@@ -570,24 +570,24 @@ function MissingAppliances() {
   );
 }
 
+/** An empty field is « no value ». */
+const num = (v: string) => (v.trim() === '' ? null : Number(v));
+
 function Constraints({ draft, set }: SectionProps) {
   const t = useT();
-  const num = (v: string) => (v.trim() === '' ? null : Number(v));
   return (
     <Section id="constraints" title={t('admin.constraints')} help={t('admin.constraintsHelp')}>
       <GroupField label={t('admin.equipment')} hint={t('hint.equipment')}>
         <EquipmentListEditor items={draft.equipment} onChange={(equipment) => set({ equipment })} />
       </GroupField>
       <MissingAppliances />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
         <Field label={t('admin.allergies')} hint={t('hint.allergies')}>
           <Input
             defaultValue={csv(draft.allergies)}
             onBlur={(e) => set({ allergies: fromCsv(e.target.value) })}
           />
         </Field>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-3">
         <Field label={t('admin.diet')} hint={t('hint.diet')}>
           <Input value={draft.diet} onChange={(e) => set({ diet: e.target.value })} />
         </Field>
@@ -625,13 +625,23 @@ function Engine({ draft, set }: SectionProps) {
           value={draft.new_per_week}
           onChange={(new_per_week) => set({ new_per_week })}
         />
+        <Field label={t('admin.platesPercent')} hint={t('hint.platesPercent')}>
+          <Input
+            type="number"
+            min={0}
+            max={100}
+            placeholder={t('admin.platesFree')}
+            value={draft.plates_percent ?? ''}
+            onChange={(e) => set({ plates_percent: num(e.target.value) })}
+          />
+        </Field>
         <NumberField
-          label={t('admin.platesPerWeek')}
-          hint={t('hint.platesPerWeek')}
+          label={t('admin.newPlatesPerWeek')}
+          hint={t('hint.newPlatesPerWeek')}
           min={0}
           max={14}
-          value={draft.plates_per_week}
-          onChange={(plates_per_week) => set({ plates_per_week })}
+          value={draft.new_plates_per_week}
+          onChange={(new_plates_per_week) => set({ new_plates_per_week })}
         />
         <NumberField
           label={t('admin.starchPerWeek')}
@@ -664,22 +674,6 @@ function Engine({ draft, set }: SectionProps) {
           max={26}
           value={draft.recent_weeks}
           onChange={(recent_weeks) => set({ recent_weeks })}
-        />
-        <NumberField
-          label={t('admin.ideasTotal')}
-          hint={t('hint.ideasTotal')}
-          min={0}
-          max={30}
-          value={draft.ideas_total}
-          onChange={(ideas_total) => set({ ideas_total })}
-        />
-        <NumberField
-          label={t('admin.bonus')}
-          hint={t('hint.bonus')}
-          min={0}
-          max={14}
-          value={draft.bonus_count}
-          onChange={(bonus_count) => set({ bonus_count })}
         />
         <NumberField
           label={t('admin.shortlist')}

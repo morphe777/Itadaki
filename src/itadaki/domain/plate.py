@@ -5,6 +5,8 @@
   it chooses the number of vegetables.
 - R-PLATE-03: the vegetables of a plate share one portion: with three of them, a third of the portion of each. The other
   components are always whole.
+- R-PLATE-04: a plate is known by its components, whatever their order; rated « make again », it is kept with the
+  recipes, with its photo.
 - R-TIME-02: the components cook side by side: the time of a plate is the one of its longest component, unknown when
   no component has a time.
 """
@@ -16,6 +18,11 @@ from collections import Counter
 CATEGORIES = ("protein", "starch", "vegetable", "sauce")
 NEEDED = ("protein", "starch", "vegetable")
 VEGETABLES_MAX = 4
+
+
+def key(ids: list[int]) -> str:
+    """R-PLATE-04: the same components are the same plate."""
+    return "-".join(map(str, sorted(ids)))
 
 
 def valid_by_hand(categories: list[str]) -> bool:

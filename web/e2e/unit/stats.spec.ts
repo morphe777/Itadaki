@@ -42,20 +42,18 @@ test('three colors of the counter', () => {
   ]);
 });
 
-test('a free meal shows the proposal planned there, never a bonus one', () => {
+test('a free meal shows the proposal planned there, never a rejected one', () => {
   const ps = [
     {
       id: 1,
-      status: 'proposed' as const,
-      bonus: true,
+      status: 'rejected' as const,
       planned_position: 2,
       recipe_status: null,
-      source: 'base',
+      source: 'known',
     },
     {
       id: 2,
       status: 'proposed' as const,
-      bonus: false,
       planned_position: 2,
       recipe_status: null,
       source: 'known',
@@ -80,30 +78,27 @@ test('world tour: most frequent first, unknown country last', () => {
   ]);
 });
 
-test('discoveries count placed dishes still to test', () => {
+test('discoveries count placed recipes never rated', () => {
   const ps = [
     {
       id: 1,
       status: 'kept' as const,
-      bonus: false,
       planned_position: 0,
-      recipe_status: 'to_test',
+      recipe_status: 'discovery',
       source: 'new',
     },
     {
       id: 2,
       status: 'kept' as const,
-      bonus: false,
       planned_position: 1,
-      recipe_status: 'validated',
+      recipe_status: 'again',
       source: 'known',
     },
     {
       id: 3,
       status: 'proposed' as const,
-      bonus: false,
       planned_position: 2,
-      recipe_status: 'to_test',
+      recipe_status: 'discovery',
       source: 'new',
     },
   ];

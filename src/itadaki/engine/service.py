@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -16,23 +17,23 @@ from sqlalchemy.orm import Session
 
 from itadaki import webpage
 from itadaki.config import Settings
-from itadaki.domain import checker, menu, season, timing
+from itadaki.domain import checker, menu, plate, rating, season, timing
 from itadaki.domain.config import AiProvider, AppConfig, Secrets
 from itadaki.domain.shopping import normalize_name
 from itadaki.domain.week import slot_guests
 from itadaki.engine import websearch
-from itadaki.engine.graph import CRITICS, EngineInput, critics, describe, run_engine
+from itadaki.engine.graph import CRITICS, EngineInput, critics, describe, run_engine, share_of
 from itadaki.engine.llm import LLM, ClaudeLLM, OpenAICompatibleLLM
 from itadaki.engine.prompts import prompt
 from itadaki.engine.schemas import EstimateOut, EstimatesOut, RecipeOut
-from itadaki.models import RUN_WEEK, Discovery, EngineRun, Idea, Proposal, Recipe, Slot, Week
+from itadaki.models import RUN_WEEK, EngineRun, Idea, Proposal, Recipe, Slot, Week
 from itadaki.remarks import brief_of, dish_names, meal_label, note, pieces_of, rules_of, stored
 from itadaki.remarks import locked as locked_dish
 from itadaki.services import (
     check_context,
     get_config,
     is_free,
-    main_foods,
+    known_plate_of,
     new_recipe_from_ai,
     proposal_label,
     rated_plates,
@@ -142,7 +143,7 @@ def _meals(
     free = [s for s in sorted(week.slots, key=lambda s: s.position) if is_free(s)]
     if only is not None:  # one meal: the proposals of the others stay, so they count
         for p in week.proposals:
-            if p.status == "proposed" and not p.bonus and p.planned_position is not None:
+            if p.status == "proposed" and p.planned_position is not None:
                 on_slot.setdefault(p.planned_position, p.id)
         targets = [s for s in week.slots if s.position == only and s.covered and not s.fixed and not s.off_track]
     else:
@@ -194,7 +195,7 @@ ESTIMATED_AT_ONCE = 25  # recipes in one AI call
 
 
 def estimate_missing(sessions: Callable[[], Any], llm: LLM) -> int:
-    """R-ESTIM-01: the AI gives the times and the effort nobody gave, for the recipes and the discoveries in stock.
+    """R-ESTIM-01: the AI gives the times and the effort nobody gave.
     Asked once: what is known is never asked nor replaced. A failure does not stop the menu. Returns how many."""
     with sessions() as db, db.begin():
         overrides = get_config(db).prompts
@@ -203,11 +204,6 @@ def estimate_missing(sessions: Callable[[], Any], llm: LLM) -> int:
             if not r.effort or (r.prep_minutes is None and r.cook_minutes is None):
                 items = [f"{i.quantity or ''} {i.unit} {i.name} {i.detail}".strip() for i in r.ingredients]
                 asked.append({"id": f"r{r.id}", "name": r.name, "ingredients": items, "steps": r.steps})
-        for d in db.scalars(select(Discovery).where(Discovery.status == "ready").order_by(Discovery.id)):
-            data = d.recipe or {}
-            if data and not data.get("effort"):
-                names = [i["name"] for i in data.get("ingredients", [])]
-                asked.append({"id": f"d{d.id}", "name": d.name, "ingredients": names, "steps": data.get("steps", [])})
     done = 0
     for n in range(0, len(asked), ESTIMATED_AT_ONCE):
         batch = asked[n : n + ESTIMATED_AT_ONCE]
@@ -232,14 +228,7 @@ def estimate_missing(sessions: Callable[[], Any], llm: LLM) -> int:
 
 def _store_estimate(db: Session, e: EstimateOut) -> int:
     """Fills only what is still unknown: the family may have answered meanwhile."""
-    key = int(e.id[1:])
-    if e.id.startswith("d"):
-        d = db.get(Discovery, key)
-        if d is None or not d.recipe:
-            return 0
-        d.recipe = {**d.recipe, "effort": d.recipe.get("effort") or e.effort}
-        return 1
-    r = db.get(Recipe, key)
+    r = db.get(Recipe, int(e.id[1:]))
     if r is None:
         return 0
     r.effort = r.effort or e.effort
@@ -268,7 +257,7 @@ def _context(db: Session, week: Week, cfg: AppConfig, locked: list[menu.Locked])
             "people": [{"name": p.name, "dislikes": p.dislikes} for p in cfg.people],
         },
         "rules": asdict(rules_of(cfg)),
-        "rated_plates": rated_plates(db),
+        "failed_plates": [list(x) for x in rated_plates(db, "failed")],
     }
 
 
@@ -287,6 +276,34 @@ def _facts(cfg: AppConfig, s: Slot) -> dict[str, Any]:
     }
 
 
+def _shares(
+    db: Session,
+    cfg: AppConfig,
+    meals: int,
+    kept: list[Proposal],
+    dishes: Counter[str],
+    known_plates: int,
+    compose: bool,
+) -> menu.Shares:
+    """R-MENU-02 for the meals to fill, what is already selected for the week deducted. dishes: how many known and new
+    recipes may be served; compose: a new plate can be made."""
+    plates = [p for p in kept if p.kind == "plate"]
+    new = sum(1 for p in kept if p.recipe is not None and p.recipe.status == rating.DISCOVERY)
+    wanted = None
+    if cfg.plates_percent is not None:
+        wanted = max(round(cfg.plates_percent * (meals + len(kept)) / 100) - len(plates), 0)
+    fresh = sum(1 for p in plates if known_plate_of(db, p) is None)
+    return menu.shares(
+        meals,
+        dishes["known"],
+        dishes["new"],
+        max(cfg.new_per_week - new, 0),
+        wanted,
+        known_plates,
+        max(cfg.new_plates_per_week - fresh, 0) if compose else None,
+    )
+
+
 def build_input(
     db: Session, week: Week, cfg: AppConfig, only: int | None, replace_id: int | None, instruction: str
 ) -> EngineInput:
@@ -299,7 +316,7 @@ def build_input(
         for s in slots
     ]
     ctx = check_context(db, cfg)
-    last, since = served_before(db, week), recent_limit(week, cfg)
+    (last, last_plates), since = served_before(db, week), recent_limit(week, cfg)
     rejected = [p for p in week.proposals if p.status == "rejected" or p.id == replace_id]
     kept = [p for p in week.proposals if p.status == "kept" and p.id != replace_id]
     gone = {normalize_name(proposal_label(db, p)) for p in rejected}
@@ -322,7 +339,7 @@ def build_input(
         offer(
             menu.Option(
                 ref=f"r{r.id}",
-                kind="known",
+                kind="new" if r.status == rating.DISCOVERY else "known",
                 name=r.name,
                 ingredients=tuple(recipe_dish(r).ingredients),
                 equipment=tuple(r.equipment),
@@ -330,31 +347,12 @@ def build_input(
                 starch=recipe_starch(r),
                 protein=recipe_protein(r),
                 recent=r.id in last and last[r.id] >= since,
-                again=r.last_rating == "again",
+                again=r.status == "again",
                 last_served=last.get(r.id),
                 effort=r.effort,
             ),
             r.status,
-            {"country": r.country, "tags": r.tags, "rating": r.last_rating, "status": r.status},
-        )
-    for d in db.scalars(select(Discovery).where(Discovery.status == "ready").order_by(Discovery.id)):
-        data = d.recipe or {}
-        starch, protein = main_foods(data)
-        items = data.get("ingredients", [])
-        offer(
-            menu.Option(
-                ref=f"d{d.id}",
-                kind="new",
-                name=d.name,
-                ingredients=tuple(f"{i['name']} {i.get('detail') or ''}".strip() for i in items),
-                equipment=tuple(data.get("equipment", [])),
-                minutes=timing.total_minutes(data.get("prep_minutes"), data.get("cook_minutes")),
-                effort=data.get("effort") or "",
-                starch=starch,
-                protein=protein,
-            ),
-            "to_test",
-            {"country": d.country, "tags": data.get("tags", []), "rating": "", "status": "to_test"},
+            {"country": r.country, "tags": r.tags, "rating": "" if r.status == rating.DISCOVERY else r.status},
         )
     pieces = []
     for piece in pieces_of(db):
@@ -368,26 +366,32 @@ def build_input(
 
     known = menu.shortlist([o for o in options if o.kind == "known"], meals, cfg.shortlist_size)
     new = menu.shortlist([o for o in options if o.kind == "new"], meals, cfg.shortlist_size)
-    plates = menu.complete_plates(pieces)
-    if not known and not new and not plates:
+    composable = menu.complete_plates(pieces)
+    # R-PLATE-04: the known plates that may be served, never one already there or rejected this week.
+    by_id = {p.id: p for p in pieces}
+    seen = {plate.key(p.component_ids) for p in [*rejected, *kept] if p.kind == "plate"}
+    seen |= {plate.key(list(x.component_ids)) for x in locked if x.component_ids}
+    usable = {
+        f"p{n}": ids
+        for n, ids in enumerate(rated_plates(db, "again"), 1)
+        if all(i in by_id for i in ids) and plate.key(list(ids)) not in seen
+    }
+    if not known and not new and not composable and not usable:
         raise HTTPException(409, "no dish to propose: add recipes, components or discoveries")
     on_week = [p for p in kept if p.recipe is not None or p.kind == "plate"]
-    new_wanted, plates_wanted = menu.shares(
-        len(meals),
-        max(cfg.new_per_week - sum(1 for p in on_week if p.source == "new"), 0),
-        max(cfg.plates_per_week - sum(1 for p in on_week if p.kind == "plate"), 0),
-        len(known),
-        len(new),
-        plates,
-    )
+    dishes = Counter({"known": len(known), "new": len(new)})
+    share = _shares(db, cfg, len(meals), on_week, dishes, len(usable), composable)
     brief = menu.Brief(
         meals=meals,
         options={o.ref: o for o in [*known, *new]},
         pieces={p.id: p for p in pieces},
         locked=locked,
         rules=rules_of(cfg),
-        new_wanted=new_wanted,
-        plates_wanted=plates_wanted,
+        plates=usable,
+        new_max=share.new_max,
+        plates_wanted=share.plates,
+        new_plates_max=share.new_plates_max,
+        recent_plates={k for k, day in last_plates.items() if day >= since},
         check=ctx,
         used_names=[proposal_label(db, p) for p in waiting],
         language=cfg.language,
@@ -396,9 +400,7 @@ def build_input(
     payload = {
         **_context(db, week, cfg, locked),
         "instruction": instruction,
-        "previous": [
-            proposal_label(db, p) for p in week.proposals if p.status == "proposed" and not p.bonus and only is None
-        ],
+        "previous": [proposal_label(db, p) for p in week.proposals if p.status == "proposed" and only is None],
     }
     return EngineInput(
         brief=brief,
@@ -432,11 +434,45 @@ def build_input(
             }
             for p in pieces
         ],
-        bonus_count=0 if only is not None else cfg.bonus_count,
+        known_plates=[
+            {
+                "components": list(ids),
+                "name": " + ".join(by_id[i].name for i in ids),
+                "minutes": plate.minutes([by_id[i].minutes for i in ids]),
+                "recent": ids in brief.recent_plates,
+            }
+            for ids in usable.values()
+        ],
         max_iterations=cfg.max_iterations,
         prompts=cfg.prompts,
         dropped=dropped,
     )
+
+
+def other_dish(db: Session, week: Week, cfg: AppConfig, proposal_id: int) -> None:
+    """R-PROP-02: « Other dish », without AI: another dish for the same meal, by the rules of the engine. First of the
+    same kind (known recipe, discovery, plate), then a known one, then a discovery; the fewest remarks wins, then the
+    order of the list (R-RATE-01). Never a plate nobody made: only the AI composes. 409 when nothing fits."""
+    only, replace_id = target_of(week, proposal_id, None)
+    old = next(p for p in week.proposals if p.id == proposal_id)
+    b = build_input(db, week, cfg, only, replace_id, "").brief
+    position = b.meals[0].position
+    kind = (
+        "plate" if old.kind == "plate" else "new" if old.recipe and old.recipe.status == rating.DISCOVERY else "known"
+    )
+    order = [kind, *(k for k in ("known", "plate", "new") if k != kind)]
+    best: tuple[int, int, menu.Choice] | None = None
+    for c in menu.candidates(b, new_plates=False):
+        trial = {position: c}
+        s = menu.served(b, c)
+        if s is None or menu.blocking(b, trial):
+            continue
+        cost = (order.index(s.kind), len(menu.wishes(b, trial)))
+        if best is None or cost < best[:2]:
+            best = (*cost, c)
+    if best is None:
+        raise HTTPException(409, "no other idea left")
+    store_menu(db, week, {position: best[2]}, proposal_id, one_meal=True)
 
 
 NO_STOCK = {
@@ -511,7 +547,7 @@ def execute_run(
             cfg = get_config(db)
             inp = build_input(db, week, cfg, only, replace_id, run.instruction)
             run.max_turns = cfg.max_iterations
-            stock = db.scalar(select(Discovery.id).where(Discovery.status == "ready").limit(1))
+            stock = db.scalar(select(Recipe.id).where(Recipe.status == rating.DISCOVERY).limit(1))
             seen = dish_names(db, week)  # R-MENU-12: the dishes the AI reads around those it chooses
 
         def on_step(step: str, turn: int) -> None:
@@ -536,11 +572,12 @@ def execute_run(
         trace = {  # R-MENU-07
             "meals": [{"slot": m.position, "label": m.label, "max_minutes": m.max_minutes} for m in b.meals],
             "locked": [{"slot": x.position, "dish": x.name} for x in b.locked],
-            "share": {"discoveries": b.new_wanted, "plates": b.plates_wanted},
+            "share": share_of(b),
             "offered": {
                 "known": sum(1 for o in b.options.values() if o.kind == "known"),
                 "new": sum(1 for o in b.options.values() if o.kind == "new"),
                 "components": len(b.pieces),
+                "plates": len(b.plates),
             },
             "dropped": inp.dropped,
             "turns": result.turns,
@@ -551,7 +588,7 @@ def execute_run(
             run = db.get(EngineRun, run_id)
             week = db.get(Week, run.week_id)
             others = [] if only is None else [r for r in stored(week, seen) if r["position"] != only]
-            names = seen | store_menu(db, week, result.menu, result.bonus, replace_id, only is not None)
+            names = seen | store_menu(db, week, result.menu, replace_id, only is not None)
             week.engine_remarks = [*others, *_keep(notes, names)]
             if result.reviewed:
                 week.reviewed = names
@@ -617,7 +654,7 @@ def interrupt_stale_runs(db: Session) -> None:
 
 
 def idea_to_recipe(db: Session, idea: Idea, cfg: AppConfig, llm: LLM) -> Recipe:
-    """A kept idea becomes a full recipe written by the AI, at « to test » until the user validates it."""
+    """A kept idea becomes a full recipe written by the AI, a discovery until its meal is rated."""
     out = llm.structured(
         task="idea_to_recipe",
         system=prompt(cfg.prompts, "idea_to_recipe"),
@@ -630,7 +667,7 @@ def idea_to_recipe(db: Session, idea: Idea, cfg: AppConfig, llm: LLM) -> Recipe:
 
 
 def url_to_recipe(db: Session, page: webpage.Page, cfg: AppConfig, llm: LLM) -> Recipe:
-    """R-IMPORT-02: the recipe of a web page, written in the normalized format by the AI, at « to test »."""
+    """R-IMPORT-02: the recipe of a web page, written in the normalized format by the AI, a discovery."""
     content: dict[str, object] = {"url": page.url, "title": page.title}
     if page.recipe:
         content["recipe"] = page.recipe

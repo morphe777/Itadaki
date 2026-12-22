@@ -5,7 +5,11 @@ import { errorText, useLang, useT } from '@/i18n';
 import { api, type Proposal, type Slot, type Week } from '@/lib/api';
 import { parseIsoDate } from '@/lib/utils';
 
-export type SlotPatch = Partial<Omit<Slot, 'guests'>> & { guests?: number | null };
+export type SlotPatch = Partial<Omit<Slot, 'guests' | 'fixed'>> & {
+  guests?: number | null;
+  /** R-WEEK-10: '' = free this week, null = back to the typical week. */
+  fixed?: string | null;
+};
 
 export const dateLocale = (lang: string) => (lang === 'en' ? 'en-GB' : 'fr-FR');
 

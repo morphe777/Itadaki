@@ -16,7 +16,7 @@ class Dish:
     ingredients: list[str]
     equipment: list[str]
     recipe_id: int | None = None
-    status: str = "to_test"  # validated | to_test | failed
+    status: str = "discovery"  # R-RATE-01: discovery | failed | improve | again
     plate_key: tuple[int, ...] = ()
 
 

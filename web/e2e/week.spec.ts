@@ -38,7 +38,7 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
     if (d < 1 || d > 3) await boxes.nth(1).uncheck();
   }
   await page.getByLabel('Découvertes par semaine').fill('1');
-  await page.getByLabel("Autres idées choisies par l'IA").fill('3');
+  await page.getByLabel('Nouvelles assiettes par semaine').fill('1');
   await page.getByTestId('save-config').click();
   await expect(page.getByText('Enregistré.')).toBeVisible();
 
@@ -53,9 +53,10 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
 
   // The menu engine takes its dishes from the recipes and the stock: fill the stock first (R-DISC-05).
   await page.goto('/recettes?tab=discoveries');
+  await page.getByRole('button', { name: 'Vue vignettes' }).click();
   await page.getByLabel('Nouvelles recettes').fill('12');
   await page.getByRole('button', { name: 'Chercher maintenant' }).click();
-  await expect(page.getByTestId('discovery')).toHaveCount(12, { timeout: 15_000 });
+  await expect(page.getByTestId('dish-card')).toHaveCount(12, { timeout: 15_000 });
 
   // Week: 3 meals to find (Tue, Wed, Thu dinners), 2 guests each.
   await page.getByRole('link', { name: 'Semaine', exact: true }).click();
@@ -85,12 +86,13 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
   await expect(page.getByTestId('slot-0').getByText('ajouté')).toBeVisible();
   await expect(page.getByTestId('ready-percent')).toHaveText('33 %');
 
-  // ✕ in a row: the meal is free again; a recipe is then created and placed from the meal itself.
+  // ✕ in a row: the meal is free again; a recipe is then chosen from the meal itself.
+  await page.request.post('/api/recipes', { data: { name: 'Gratin inventé e2e' } });
   await page.getByTestId('slot-2').getByRole('button', { name: 'Rejeter' }).click();
   await expect(pending).toHaveCount(1);
   await page.getByTestId('slot-2').getByRole('button', { name: 'Choisir ou glisser un plat' }).click();
   await page.getByRole('textbox', { name: 'Ajouter' }).fill('Gratin inventé e2e');
-  await page.getByRole('button', { name: /Créer la recette « Gratin inventé e2e »/ }).click();
+  await page.getByRole('button', { name: /^Gratin inventé e2e/ }).click();
   await expect(page.getByTestId('slot-2').getByTestId('placed')).toContainText('Gratin inventé e2e');
 
   // R-PLACE-03: the dish of meal 0 dragged onto meal 2 swaps the two dishes.
@@ -206,7 +208,7 @@ test('proposals: other dish, a card dropped on a filled meal, iPad portrait at n
   await page.keyboard.press('Escape');
   await expect(slot2.getByText('Restes pour 2')).toBeVisible();
 
-  // ↻ in a row: replaced by an extra idea that fits the meal, without the AI.
+  // ↻ in a row: replaced by another dish that fits the meal, without the AI.
   const before = (await page.getByTestId('slot-4').getByTestId('row-proposal').textContent()) ?? '';
   await page.getByTestId('slot-4').getByRole('button', { name: 'Autre plat' }).click();
   await expect(page.getByTestId('slot-4').getByTestId('row-proposal')).not.toHaveText(before);
@@ -215,7 +217,6 @@ test('proposals: other dish, a card dropped on a filled meal, iPad portrait at n
   await page.getByTestId('slot-0').getByRole('button', { name: 'Sélectionner' }).click();
   const placed =
     (await page.getByTestId('slot-0').getByTestId('placed').locator('span.break-words').textContent()) ?? '';
-  await page.getByRole('tab', { name: /Créneaux libres/ }).click(); // few cards: the first one is on screen
   const free = page.getByTestId('proposal').and(page.locator('[data-status="proposed"]')).first();
   const label = (await free.locator('h3').textContent()) ?? '';
   await dragTo(page, free.getByRole('button', { name: /Déplacer/ }), page.getByTestId('slot-0'));
@@ -262,6 +263,7 @@ test('recipes: the photo and the country flag of a recipe show in the list', asy
   await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nom').first().fill('Tarte photo e2e');
+  await dialog.getByLabel('Statut', { exact: true }).selectOption({ label: 'À refaire' });
   await dialog.getByLabel('Pays', { exact: true }).selectOption('JP');
   await dialog.getByLabel('Préparation (min)').fill('10');
   await dialog.getByLabel('Cuisson (min)').fill('25');
@@ -294,6 +296,7 @@ test('equipment: managed in Administration, ticked in a recipe', async ({ page }
   await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nom').first().fill('Wok e2e');
+  await dialog.getByLabel('Statut', { exact: true }).selectOption({ label: 'À refaire' });
   await dialog.getByRole('button', { name: 'Wok', exact: true }).click();
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await page.getByRole('button', { name: 'Wok e2e' }).click();
@@ -469,7 +472,7 @@ test('rate a meal in two taps on an iPhone, then add a comment', async ({ page }
   await page.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.getByText('Commentaire enregistré.')).toBeVisible();
   const recipe = await (await page.request.get(`/api/recipes/${recipes[0].id}`)).json();
-  expect(recipe.last_rating).toBe('again');
+  expect(recipe.status).toBe('again');
 });
 
 test('notifications: the app can be added to the Home Screen, the reminder hour is set in Administration', async ({
@@ -509,7 +512,10 @@ test('deletion: asked in the app dialog above the recipe, Cancel and Escape keep
   const form = page.getByRole('dialog');
   await form.getByLabel('Nom').first().fill('Recette à supprimer');
   await form.getByRole('button', { name: 'Enregistrer' }).click();
-  await page.getByRole('button', { name: 'Recette à supprimer' }).click();
+  // Never rated: the recipe is a discovery, and its tab opens.
+  await expect(page.getByRole('tab', { name: 'Découvertes' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Recette à supprimer', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Modifier' }).click();
   const recipe = page.getByRole('dialog', { name: 'Recette à supprimer' });
   const ask = page.getByRole('dialog', { name: 'Supprimer', exact: true });
   const remove = recipe.getByRole('button', { name: 'Supprimer', exact: true }).last();
@@ -548,10 +554,9 @@ test('R-PLATE-01: starter components, a plate composed on a free meal, then chan
   const placed = page.getByTestId('placed').filter({ hasText: 'Nuggets de poulet + Riz + Haricots verts' });
   await expect(placed).toBeVisible();
 
+  // Placed, the plate keeps its pencil, in sight without hovering.
   const cell = page.locator('[data-drop]').filter({ has: placed });
-  await cell.hover();
-  await cell.getByTestId('slot-menu').click();
-  await page.getByRole('menuitem', { name: "Modifier l'assiette" }).click();
+  await cell.getByRole('button', { name: "Modifier l'assiette" }).click();
   const edit = page.getByRole('dialog', { name: "Modifier l'assiette" });
   await edit.getByLabel('Féculent').selectOption({ label: 'Purée' });
   await edit.getByRole('button', { name: 'Enregistrer' }).click();
@@ -586,9 +591,7 @@ test('R-PLATE-01: starter components, a plate composed on a free meal, then chan
   await expect(placedNow).toContainText(`Nuggets de poulet + Purée + ${second}`);
 });
 
-test('R-DISC-01: search for new recipes now, read one, add it to the recipes, reject another', async ({
-  page,
-}) => {
+test('R-DISC-01: search for new recipes now, read one, rate it by hand, reject another', async ({ page }) => {
   await login(page);
   await page.getByRole('link', { name: 'Administration' }).click();
   await page.getByLabel('Stock visé').fill('40');
@@ -596,20 +599,25 @@ test('R-DISC-01: search for new recipes now, read one, add it to the recipes, re
   await expect(page.getByText('Enregistré.')).toBeVisible();
   await page.goto('/recettes?tab=discoveries');
   await expect(page.getByTestId('discovery-stock')).toContainText('/ 40');
-  const before = await page.getByTestId('discovery').count();
+  await page.getByRole('button', { name: 'Vue vignettes' }).click();
+  const state = await (await page.request.get('/api/discoveries')).json();
+  const before = state.items.length;
+  await expect(page.getByTestId('dish-card')).toHaveCount(before);
   await page.getByLabel('Nouvelles recettes').fill('2');
   await page.getByRole('button', { name: 'Chercher maintenant' }).click();
-  const cards = page.getByTestId('discovery');
+  const cards = page.getByTestId('dish-card');
   await expect(cards).toHaveCount(before + 2);
   await expect(page.getByTestId('discovery-stock')).toHaveText(`Stock : ${before + 2} / 40`);
   await expect(page.getByText('Dernière recherche : 2 trouvées sur 2 demandées.')).toBeVisible();
 
-  // The card opens the whole recipe; added, it is in the recipes with its photo and its original title.
+  // The card opens the whole recipe; once rated, it is in the recipes with its photo and its original title.
   const name = (await cards.first().locator('.font-semibold').first().textContent()) ?? '';
   await page.getByRole('button', { name: `Voir ${name}` }).click();
   const dialog = page.getByRole('dialog', { name });
   await expect(dialog.getByText('Ingrédients pour 4 personnes')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Ajouter à mes recettes' }).click();
+  await dialog.getByRole('button', { name: 'Modifier' }).click();
+  await dialog.getByLabel('Statut', { exact: true }).selectOption({ label: 'À refaire' });
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(cards).toHaveCount(before + 1);
   const other = (await cards.first().locator('.font-semibold').first().textContent()) ?? '';
   await page.getByRole('button', { name: `Rejeter ${other}` }).click();
@@ -621,10 +629,11 @@ test('R-DISC-01: search for new recipes now, read one, add it to the recipes, re
   // R-DISC-07: the details say where each dish went.
   await page.getByRole('button', { name: 'Détail de la recherche' }).click();
   const details = page.getByRole('dialog', { name: 'Détail de la recherche' });
-  await expect(details.getByRole('listitem').filter({ hasText: name })).toContainText('Dans les recettes');
+  await expect(details.getByRole('listitem').filter({ hasText: name })).toContainText('Notée');
   await expect(details.getByRole('listitem').filter({ hasText: other })).toContainText('Rejetée');
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Recettes' }).click();
+  await page.getByRole('button', { name: 'Vue tableau' }).click();
   const row = page.getByRole('row').filter({ hasText: name });
   await expect(row).toContainText('Tesuto-don');
   await expect(row.locator('img')).toBeVisible();

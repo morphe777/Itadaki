@@ -65,6 +65,12 @@ _KEPT = (
     "passata",
 )
 
+# Vegetables that season nothing here (no season known), but do make a side dish.
+_OTHER = {
+    "champignon", "shiitake", "salade", "roquette", "avocat", "mais", "soja", "pousse", "gombo", "germe", "legume",
+    "bok", "pak", "edamame", "cresson", "crudite", "cornichon", "kimchi", "algue", "ratatouille",
+}  # fmt: skip
+
 SEASONS: dict[str, tuple[int, ...]] = {
     "winter": (12, 1, 2),
     "spring": (3, 4, 5),
@@ -81,6 +87,12 @@ def _months(name: str) -> tuple[int, ...] | None:
             if months is not None:
                 return months
     return None
+
+
+def is_vegetable(name: str) -> bool:
+    """R-DISH-01: a vegetable of the calendar, fresh or kept. Onion, garlic and shallot only season a dish."""
+    words = ingredients.key(name.replace("-", " ")).split()
+    return _months(name) is not None or bool(_OTHER & set(words) and "sauce" not in words)
 
 
 def out_of_season(names: list[str], month: int) -> list[str]:

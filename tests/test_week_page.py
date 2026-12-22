@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date
-
 from itadaki.domain import menu
-from itadaki.domain.ideas import Candidate, pick
-from tests.conftest import seed, stock
+from tests.conftest import make_known_plate, seed, stock
 from tests.test_api import configure, open_week, run_engine
 
 
@@ -27,35 +24,6 @@ def only_meals(client, limits):
         s["fixed"] = ""
         s["max_minutes"] = limits.get(s["key"])
     return cfg["typical_week"]
-
-
-def test_R_IDEAS_01_order_never_served_first_and_countries_vary():
-    cands = [
-        Candidate(1, "FR", None),
-        Candidate(2, "FR", None),
-        Candidate(3, "JP", None),
-        Candidate(4, "IT", date(2026, 11, 1)),
-        Candidate(5, "KR", date(2026, 10, 1)),
-    ]
-    assert pick(cands, {"JP"}, 5) == [1, 2, 3, 5, 4]  # FR new, then never served in order; served: oldest first
-    assert pick(cands, set(), 2) == [1, 3]  # second pick: a new country before another FR
-    assert pick([], set(), 3) == []
-
-
-def test_R_IDEAS_01_other_ideas_are_completed_from_the_base(client):
-    ids = seed(client)
-    extra = [recipe(client, f"Base {n}", country) for n, country in enumerate(["JP", "KR", "IT", "MX", "TH", "IN"])]
-    configure(
-        client, new_per_week=0, bonus_count=1, ideas_total=6, typical_week=only_meals(client, {"tue-dinner": None})
-    )
-    w = run_engine(client, open_week(client)["id"])
-    bonus = [p for p in w["proposals"] if p["bonus"]]
-    assert len(bonus) == 6  # the number of Administration
-    base = [p for p in bonus if p["source"] == "base"]
-    assert base and all(p["recipe_id"] != ids["Gratin raté"] for p in bonus)  # never a failed recipe
-    labels = [p["label"] for p in w["proposals"]]
-    assert len(labels) == len(set(labels))  # never twice in the week
-    assert {p["recipe_id"] for p in base} <= {*extra, *ids.values()}
 
 
 def test_R_PLACE_04_select_places_the_dish_at_once(client):
@@ -82,30 +50,64 @@ def test_R_PLACE_04_select_places_the_dish_at_once(client):
     assert next(p for p in w["proposals"] if p["id"] == pid)["status"] == "kept"
 
 
-def test_R_PROP_02_other_dish_takes_an_unused_idea_without_ai(client, box):
+def main_of(week):
+    return next(p for p in week["proposals"] if p["status"] == "proposed")
+
+
+def test_R_PROP_02_other_dish_comes_from_what_is_known_without_ai(client, box):
     seed(client)
-    for n in range(3):
-        recipe(client, f"Idée {n}")
-    configure(client, new_per_week=0, bonus_count=0, typical_week=only_meals(client, {"tue-dinner": None}))
+    configure(client, new_per_week=0, typical_week=only_meals(client, {"tue-dinner": None}))
     wid = open_week(client)["id"]
-    w = run_engine(client, wid)
+    first = main_of(run_engine(client, wid))
     calls = len(box.llm.calls)
-    main = next(p for p in w["proposals"] if not p["bonus"])
-    w = client.post(f"/api/weeks/{wid}/proposals/{main['id']}/other").json()
+    w = client.post(f"/api/weeks/{wid}/proposals/{first['id']}/other").json()
+    assert next(p for p in w["proposals"] if p["id"] == first["id"])["status"] == "rejected"
+    second = main_of(w)
+    assert second["planned_position"] == first["planned_position"]
+    assert {first["label"], second["label"]} == {"Hachis test", "Curry test"}  # the known ones first
+    third = main_of(client.post(f"/api/weeks/{wid}/proposals/{second['id']}/other").json())
+    assert third["label"] == "Pâtes test"  # then a discovery; never « Gratin raté »
+    assert client.post(f"/api/weeks/{wid}/proposals/{third['id']}/other").status_code == 409
     assert len(box.llm.calls) == calls  # no AI call
-    assert next(p for p in w["proposals"] if p["id"] == main["id"])["status"] == "rejected"
-    new = [p for p in w["proposals"] if not p["bonus"] and p["status"] == "proposed"]
-    assert len(new) == 1 and new[0]["planned_position"] == main["planned_position"]
-    # no idea left: 409
-    for p in w["proposals"]:
-        if p["bonus"]:
-            client.patch(f"/api/weeks/{wid}/proposals/{p['id']}", json={"status": "rejected"})
-    assert client.post(f"/api/weeks/{wid}/proposals/{new[0]['id']}/other").status_code == 409
+    # R-DISC-02: « Other dish » rejects nothing for good
+    assert client.get(f"/api/recipes/{third['recipe_id']}").json()["status"] == "discovery"
+
+
+def test_R_PROP_02_other_dish_follows_the_rules_of_the_engine(client):
+    configure(client, typical_week=only_meals(client, {"tue-dinner": 30, "wed-dinner": None}))
+    wid = open_week(client)["id"]
+    ids = [recipe(client, n, prep=m) for n, m in (("Un", 10), ("Deux", 10), ("Long", 90))]
+    w = client.post(f"/api/weeks/{wid}/proposals", json={"recipe_id": ids[0]}).json()
+    slot = next(s for s in w["slots"] if s["max_minutes"] == 30)
+    pid = w["proposals"][0]["id"]
+    client.patch(f"/api/weeks/{wid}/slots/{slot['id']}", json={"proposal_id": pid})
+    other = main_of(client.post(f"/api/weeks/{wid}/proposals/{pid}/other").json())
+    assert (other["label"], other["planned_position"]) == ("Deux", slot["position"])
+    assert client.post(f"/api/weeks/{wid}/proposals/{other['id']}/other").status_code == 409  # « Long »: too long
+
+
+def test_R_PROP_02_a_plate_gives_way_to_a_known_plate_first(client):
+    seed(client)
+    client.post("/api/components/starter")
+    typical = only_meals(client, {"tue-dinner": None})
+    configure(client, plates_percent=100, typical_week=typical)
+    wid = open_week(client)["id"]
+    new = main_of(run_engine(client, wid))
+    assert (new["kind"], new["known_plate"], new["photo_url"]) == ("plate", False, "")
+    by = {}
+    for c in client.get("/api/components").json():
+        by.setdefault(c["category"], []).append(c["id"])
+    known = make_known_plate(client, [by["protein"][3], by["starch"][3], by["vegetable"][3]])
+    w = client.post(f"/api/weeks/{wid}/proposals/{new['id']}/other").json()
+    other = main_of(w)
+    assert (other["kind"], other["known_plate"]) == ("plate", True)
+    assert sorted(other["component_ids"]) == sorted(known["component_ids"])
 
 
 def test_R_PROP_03_clear_all_keeps_placed_and_rejected_dishes(client):
     seed(client)
-    configure(client, new_per_week=0, bonus_count=1, typical_week=only_meals(client, {"tue-dinner": None}))
+    meals = {"tue-dinner": None, "wed-dinner": None, "thu-dinner": None}
+    configure(client, new_per_week=0, typical_week=only_meals(client, meals))
     wid = open_week(client)["id"]
     w = run_engine(client, wid)
     proposed = [p for p in w["proposals"] if p["status"] == "proposed"]
@@ -131,17 +133,17 @@ def test_R_ENG_03_a_run_asked_to_stop_stops_at_its_next_step(app, client, box):
     assert w["proposals"] == [] and box.llm.calls == []  # stopped before any AI call
 
 
-def test_R_PROP_01_a_discovery_dropped_on_a_meal_enters_the_recipes(client):
-    """Bug: dropping a discovery straight on a meal marked it kept without creating its recipe."""
+def test_R_PROP_01_a_discovery_dropped_on_a_meal_is_kept(client):
+    """Bug: dropping a discovery straight on a meal marked it kept without its recipe."""
     stock(client, 1)
-    configure(client, new_per_week=1, bonus_count=0, typical_week=only_meals(client, {"tue-dinner": None}))
+    configure(client, new_per_week=1, typical_week=only_meals(client, {"tue-dinner": None}))
     wid = open_week(client)["id"]
     w = run_engine(client, wid)
     new = next(p for p in w["proposals"] if p["source"] == "new")
     slot = next(s for s in w["slots"] if s["covered"])
     w = client.patch(f"/api/weeks/{wid}/slots/{slot['id']}", json={"proposal_id": new["id"]}).json()
     placed = next(p for p in w["proposals"] if p["id"] == new["id"])
-    assert placed["status"] == "kept" and placed["recipe_id"] is not None and placed["draft"] is None
+    assert placed["status"] == "kept" and placed["recipe_status"] == "discovery"
 
 
 def test_week_has_no_one_off_needs_any_more(client):
@@ -156,15 +158,15 @@ def test_R_MENU_01_redo_one_meal_leaves_the_others(client, box):
     seed(client)
     stock(client, 1)
     meals = {"tue-dinner": None, "wed-dinner": None}
-    configure(client, new_per_week=0, bonus_count=0, typical_week=only_meals(client, meals))
+    configure(client, new_per_week=0, typical_week=only_meals(client, meals))
     wid = open_week(client)["id"]
     w = run_engine(client, wid)
-    first, second = sorted((p for p in w["proposals"] if not p["bonus"]), key=lambda p: p["planned_position"])
+    first, second = sorted((p for p in w["proposals"]), key=lambda p: p["planned_position"])
     slot = next(s for s in w["slots"] if s["position"] == first["planned_position"])
     w = run_engine(client, wid, slot_id=slot["id"], instruction="léger")
     status = {p["id"]: p["status"] for p in w["proposals"]}
     assert (status[first["id"]], status[second["id"]]) == ("rejected", "proposed")
-    fresh = [p for p in w["proposals"] if p["status"] == "proposed" and not p["bonus"] and p["id"] != second["id"]]
+    fresh = [p for p in w["proposals"] if p["status"] == "proposed" and p["id"] != second["id"]]
     assert [p["planned_position"] for p in fresh] == [first["planned_position"]]
     chef = [p for t, p in box.llm.calls if t == "chef"][-1]
     assert [x["dish"] for x in chef["locked"]] == [second["label"]]  # it counts in the rules
@@ -186,12 +188,12 @@ def test_R_MENU_05_no_other_dish_keeps_the_one_there(client):
 def test_R_MENU_03_forbidden_dishes_are_never_offered(client, box):
     seed(client)
     people = [{"name": "A", "dislikes": ["poulet"]}]
-    configure(client, people=people, bonus_count=3, typical_week=only_meals(client, {"tue-dinner": None}))
+    configure(client, people=people, new_per_week=0, typical_week=only_meals(client, {"tue-dinner": None}))
     wid = open_week(client)["id"]
     w = run_engine(client, wid)
     chef = next(p for t, p in box.llm.calls if t == "chef")
     assert sorted(d["name"] for d in chef["dishes"]) == ["Hachis test", "Pâtes test"]
-    assert "Curry test" not in [p["label"] for p in w["proposals"]]  # R-IDEAS-01: nor in the other ideas
+    assert "Curry test" not in [p["label"] for p in w["proposals"]]
     trace = client.get(f"/api/weeks/{wid}/engine/trace").json()  # R-MENU-07
     assert {x["dish"] for x in trace["dropped"]} == {"Curry test", "Gratin raté"}
     assert trace["turns"][0]["menu"][0]["dish"] == "Hachis test"
@@ -202,19 +204,19 @@ def test_R_MENU_02_empty_stock_is_said_and_nothing_at_all_is_refused(client):
     wid = open_week(client)["id"]
     r = client.post(f"/api/weeks/{wid}/engine", json={})
     assert r.status_code == 409 and "no dish to propose" in r.text
-    seed(client)
+    client.post("/api/recipes", json={"name": "Hachis test", "status": "again"})
     assert any("Stock de découvertes vide" in x["text"] for x in run_engine(client, wid)["engine_remarks"])
 
 
 def test_R_DISC_02_another_dish_does_not_reject_a_discovery_for_good(client):
     stock(client, 2)
-    configure(client, new_per_week=2, bonus_count=1, typical_week=only_meals(client, {"tue-dinner": None}))
+    configure(client, new_per_week=2, typical_week=only_meals(client, {"tue-dinner": None}))
     wid = open_week(client)["id"]
-    p = next(p for p in run_engine(client, wid)["proposals"] if not p["bonus"])
+    p = next(p for p in run_engine(client, wid)["proposals"])
     assert p["photo_url"] and p["original_name"]
     run_engine(client, wid, replace_proposal_id=p["id"])
     assert len(client.get("/api/discoveries").json()["items"]) == 2
-    # rejected by hand: out of the stock; « Undo » puts it back
+    # rejected by hand: never again; « Undo » makes it a discovery again
     main = next(p for p in client.get(f"/api/weeks/{wid}").json()["proposals"] if p["status"] == "proposed")
     for status, left in (("rejected", 1), ("proposed", 2)):
         client.patch(f"/api/weeks/{wid}/proposals/{main['id']}", json={"status": status})
@@ -223,7 +225,7 @@ def test_R_DISC_02_another_dish_does_not_reject_a_discovery_for_good(client):
 
 def test_R_MENU_02_plates_are_composed_with_the_components(client):
     client.post("/api/components/starter")
-    configure(client, plates_per_week=2, bonus_count=0, typical_week=only_meals(client, {"tue-dinner": None}))
+    configure(client, plates_percent=100, typical_week=only_meals(client, {"tue-dinner": None}))
     p = run_engine(client, open_week(client)["id"])["proposals"][0]
     assert (p["kind"], p["source"], len(p["component_ids"])) == ("plate", "plate", 3)
 
@@ -233,13 +235,13 @@ def test_R_WEEK_07_profile_of_the_typical_week_reaches_the_engine_and_changes_by
     typical = only_meals(client, {"tue-dinner": None, "wed-dinner": None})
     for s in typical:
         s["profile"] = "sport" if s["key"] == "tue-dinner" else ""
-    configure(client, typical_week=typical, bonus_count=0)
+    configure(client, typical_week=typical)
     w = open_week(client)
     tue, wed = (s for s in w["slots"] if s["covered"])
     assert (tue["profile"], wed["profile"]) == ("sport", "")
     client.patch(f"/api/weeks/{w['id']}/slots/{wed['id']}", json={"profile": "light"})
     assert client.patch(f"/api/weeks/{w['id']}/slots/{wed['id']}", json={"profile": "x"}).status_code == 422
-    configure(client, bonus_count=0)  # R-WEEK-06: saving Administration leaves the meal changed by hand
+    configure(client)  # R-WEEK-06: saving Administration leaves the meal changed by hand
     run_engine(client, w["id"])
     for task in ("chef", "nutritionist"):
         payload = next(p for t, p in box.llm.calls if t == task)
@@ -282,7 +284,7 @@ def test_R_MENU_08_a_dish_waiting_to_be_placed_keeps_no_meal(client):
         client.patch(f"/api/weeks/{wid}/slots/{slot['id']}", json={"proposal_id": pid})
         client.patch(f"/api/weeks/{wid}/slots/{slot['id']}", json={"proposal_id": None})
     w = run_engine(client, wid)
-    proposed = [p for p in w["proposals"] if p["status"] == "proposed" and not p["bonus"]]
+    proposed = [p for p in w["proposals"] if p["status"] == "proposed"]
     assert {p["planned_position"] for p in proposed} == {s["position"] for s in slots}
     assert not any(p["label"].startswith("Retiré") for p in w["proposals"] if p["status"] == "proposed")  # not again
     assert [p["status"] for p in w["proposals"] if p["label"].startswith("Retiré")] == ["kept", "kept"]  # still there
@@ -303,6 +305,6 @@ def test_R_MENU_09_every_remark_of_a_given_menu_has_a_short_form():
     being_made = {"empty", "unknown", "plate", "time_unknown", "limit"}  # only while a menu is made
     for lang in ("fr", "en"):
         assert set(menu.TEXT[lang]) - being_made == set(menu.SHORT[lang]) - {"forbidden"}
-        never_shown = being_made | {"less_new", "less_plate", "want_new", "want_plate"}
+        never_shown = being_made | {"less_new", "less_plate", "less_new_plate", "want_plate"}
         assert set(menu.TEXT[lang]) - never_shown <= set(menu.DETAIL[lang])
         assert len(set(menu.SHORT[lang].values())) == len(menu.SHORT[lang])  # one name per type
