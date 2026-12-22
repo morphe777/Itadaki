@@ -2,6 +2,19 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the complete menu generation.
 
+## [0.8.7] - 2026-12-22
+### Added
+- Recipe form: « Suggest the steps ». The AI writes them, one per line, from the name, the description and the ingredients, and from similar recipes found on the internet. Nothing is saved until the form is.
+
+### Changed
+- Week: the « i » says that generating again replaces the proposals not selected yet, and explains the wish of « Other dish ».
+- Menu generation: « Cancel » acts at once. The menu stays as it was and another generation can start; what the AI still answers is ignored.
+
+### Fixed
+- Discoveries: the name of a dish is the one of the recipe found, no longer the title the search started from. A name that cites a food or an appliance missing from the recipe, or a time that is too short, is refused, and so is a dish already known under its new name.
+- Discoveries: the photo is searched with this final name.
+- Week: after a cancelled generation, the « Cancel » button of the next one works.
+
 ## [0.8.6] - 2026-12-22
 Before updating: copy the whole `/data` folder, database and photos. This version rewrites the units and the tags, and makes the big photos smaller; there is no way back without the copy.
 

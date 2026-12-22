@@ -193,3 +193,35 @@ test.describe('on a tablet', () => {
     await expect(page.getByTestId('dish-preview')).toContainText('Un descriptif.');
   });
 });
+
+test('R-STEPS-01: the steps are proposed in the form, asked before replacing, saved with it', async ({
+  page,
+}) => {
+  await login(page);
+  await page.goto('/recettes');
+  await page.getByRole('button', { name: 'Nouvelle recette' }).click();
+  const dialog = page.getByRole('dialog').first();
+  const propose = dialog.getByRole('button', { name: 'Proposer les étapes' });
+  await expect(propose).toBeDisabled(); // no name yet
+  await dialog.getByLabel('Nom', { exact: true }).fill('Dahl étapes e2e');
+  await dialog.getByRole('button', { name: 'Ajouter un ingrédient' }).click();
+  await dialog.getByRole('textbox', { name: 'Ingrédient', exact: true }).fill('Lentilles');
+  await propose.click();
+  const steps = dialog.getByLabel('Étapes (une par ligne)');
+  const text = 'Préparer : Lentilles.\nCuire 20 min à feu doux.\nServir.';
+  await expect(steps).toHaveValue(text);
+  await shot(page, 'steps');
+  await steps.fill('Ma façon.');
+  await propose.click();
+  const ask = page.getByRole('dialog', { name: 'Proposer les étapes' });
+  await ask.getByRole('button', { name: 'Annuler' }).click();
+  await expect(steps).toHaveValue('Ma façon.');
+  await propose.click();
+  await ask.getByRole('button', { name: 'Remplacer' }).click();
+  await expect(steps).toHaveValue(text);
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(dialog).toBeHidden();
+  const all = await (await page.request.get('/api/recipes')).json();
+  const saved = all.find((r: { name: string }) => r.name === 'Dahl étapes e2e');
+  expect(saved.steps).toEqual(text.split('\n'));
+});

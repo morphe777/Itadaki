@@ -51,6 +51,12 @@ _PROTEIN_WORDS: list[tuple[str, str]] = [
 _STARCH = [(re.compile(rf"\b{words}\b"), kind) for words, kind in _STARCH_WORDS]
 _PROTEIN = [(re.compile(rf"\b{words}\b"), kind) for words, kind in _PROTEIN_WORDS]
 
+# Foods a name promises without any doubt. Not « steak » (de chou-fleur), « nugget » (de tofu) nor « poisson » (lotte).
+_NAMED = re.compile(
+    r"\b(boeuf|veau|porc|jambon|lardon|saucisse|chorizo|poulet|dinde|canard|agneau|saumon|thon|cabillaud|truite|"
+    r"sardine|maquereau|crevette|calamar|poulpe|oeuf|tofu|lentille|pois? chiche)\b"
+)
+
 Amount = tuple[str, float | None, str]  # ingredient name, quantity, unit
 
 
@@ -61,6 +67,20 @@ def _kind(name: str, table: list[tuple[re.Pattern[str], str]], starch: bool) -> 
     if starch and ingredients.fold(name).startswith("pates"):  # « Pâtes »: the plural is the only sign
         return "pasta"
     return next((kind for pattern, kind in table if pattern.search(key)), "")
+
+
+def _kinds(text: str) -> set[str]:
+    return {kind for pattern, kind in _PROTEIN if pattern.search(text)}
+
+
+def _words(text: str) -> str:
+    return " ".join(ingredients.key(w) for w in re.split(r"[^\w]+", ingredients.fold(text)) if w)
+
+
+def proteins_absent(name: str, items: list[str]) -> list[str]:
+    """R-DISC-14: the meats, fish, eggs… a dish name cites while no ingredient is of that kind."""
+    present = set().union(*(_kinds(_words(i)) for i in items))
+    return [m.group().replace("oeuf", "œuf") for m in _NAMED.finditer(_words(name)) if not _kinds(m.group()) & present]
 
 
 def _main(items: list[Amount], table: list[tuple[re.Pattern[str], str]], starch: bool) -> str:

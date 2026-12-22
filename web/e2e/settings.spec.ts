@@ -135,7 +135,7 @@ test('R-DISC-12: a search going on shows the recipes found, the step, the dish a
     log: [
       { title: 'Dakgalbi', result: 'ready', reason: '' },
       { title: 'Jus vert', result: 'discarded', reason: 'demande « Centrifugeuse »' },
-      { title: 'Gyudon', result: 'ready', reason: '' },
+      { title: 'Gyudon aux poireaux', name: 'Gyudon', result: 'ready', reason: '' },
     ],
     combos: [],
     error: '',

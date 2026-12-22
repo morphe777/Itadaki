@@ -90,15 +90,7 @@ export function ReadyCard({
 const STEPS = ['prepare', 'compose', 'check', 'critique'] as const;
 
 /** R-ENG-02: the engine follow-up, in place of the ready card while it runs. */
-export function EngineCard({
-  run,
-  cancelling,
-  onCancel,
-}: {
-  run: NonNullable<Week['last_run']>;
-  cancelling: boolean;
-  onCancel: () => void;
-}) {
+export function EngineCard({ run, onCancel }: { run: NonNullable<Week['last_run']>; onCancel: () => void }) {
   const t = useT();
   const total = useElapsed(run.started_at);
   const inStep = useElapsed(run.step_started_at ?? run.started_at);
@@ -135,12 +127,11 @@ export function EngineCard({
         <Button
           size="sm"
           className="shrink-0 border-white/25 bg-transparent text-inherit hover:bg-white/10"
-          disabled={cancelling}
           onClick={onCancel}
           data-testid="engine-cancel"
         >
           <X />
-          {cancelling ? t('wk.cancelling') : t('wk.cancel')}
+          {t('wk.cancel')}
         </Button>
       </div>
     </section>

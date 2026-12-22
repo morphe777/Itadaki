@@ -76,6 +76,18 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "Respecte les "
         "exclusions (excluded) et les équipements disponibles (equipment). En français."
     ),
+    "recipe_steps": (
+        "Écris les étapes de la recette recipe pour un cuisinier de la maison. Sers-toi de son nom, de sa description, "
+        "de ses ingrédients et de ce que tu sais de ce plat. pages : des recettes proches trouvées sur internet, pour "
+        "t'inspirer de la technique, des temps et des températures ; ne garde rien d'une page qui parle d'un autre "
+        "plat, et ne recopie aucune phrase.\n"
+        "- Utilise tous les ingrédients de recipe et n'en ajoute aucun, sauf eau, sel, poivre et matière grasse de "
+        "cuisson. Liste vide : ceux qui sont habituels pour ce plat.\n"
+        "- N'écris pas les quantités : elles changent avec le nombre de personnes.\n"
+        "- equipment : les appareils de la cuisine ; ceux de recipe passent avant.\n"
+        "- steps : dans l'ordre, courtes et claires, à l'infinitif, avec les durées, les feux et les températures ; de "
+        "4 à 10 en général, une ou deux actions chacune, sans numéro. En français."
+    ),
     "url_to_recipe": (
         "Tu reçois une recette trouvée sur une page web (page) : la recette structurée de la page (recipe, "
         "schema.org) quand elle existe, sinon le texte de la page (text). Réécris-la au format de l'app, sans "
@@ -142,7 +154,10 @@ DEFAULT_PROMPTS: dict[str, str] = {
     "discovery_write": (
         "Tu reçois la page web d'une recette (page) pour le plat dish. Écris cette recette au format de l'app, en "
         "français, depuis cette seule page.\n"
-        "- name : le nom français de dish. original_name : son nom d'origine dans notre alphabet (« Oyakodon »).\n"
+        "- name : le nom français du plat tel que cette page le cuisine, clair pour quelqu'un qui ne le connaît pas. "
+        "Garde celui de dish s'il est juste, corrige-le sinon : il ne cite que des ingrédients et des appareils "
+        "présents dans la recette, et jamais une durée. original_name : son nom d'origine dans notre "
+        "alphabet (« Oyakodon »).\n"
         "- base_servings : le nombre de personnes de la page.\n"
         "- Ingrédients : name = ce qu'on achète (« Carotte »), detail = la découpe (« en julienne »), quantité et "
         "unité (g, kg, ml, cl, l, pièce, c. à s., c. à c.), converties depuis les unités américaines ou japonaises. "
@@ -161,10 +176,11 @@ DEFAULT_PROMPTS: dict[str, str] = {
     ),
     "discovery_review": (
         "Tu contrôles une recette (recipe) écrite depuis une page web (page) pour le plat dish. ok=false si ce n'est "
-        "pas le bon plat, si un ingrédient ou une étape importante de la page manque, si une quantité est fausse ou "
-        "absurde pour base_servings personnes, si le plat ne se mange pas seul (ni féculent ni légume), ou si un "
-        "cuisinier de la maison ne pourrait pas la suivre. Remarques courtes, en français. Un accompagnement usuel "
-        "ajouté à la page est permis. ok=true sinon : ne critique pas pour le plaisir."
+        "pas le bon plat (une variante du même plat est permise), si recipe.name cite un ingrédient ou un appareil "
+        "que la recette n'utilise pas, si un ingrédient ou une étape importante de la page manque, si une quantité "
+        "est fausse ou absurde pour base_servings personnes, si le plat ne se mange pas seul (ni féculent ni légume), "
+        "ou si un cuisinier de la maison ne pourrait pas la suivre. Remarques courtes, en français. Un "
+        "accompagnement usuel ajouté à la page est permis. ok=true sinon : ne critique pas pour le plaisir."
     ),
 }
 

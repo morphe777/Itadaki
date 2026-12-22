@@ -22,6 +22,9 @@
   last 200), so that the engine does not go round in circles.
 - R-DISC-11: the spelling of a keyword is corrected by the AI when it is added (« airfrayer » → « airfryer »), never its
   meaning; without an AI the word stays as typed.
+- R-DISC-14: a discovery is named after the recipe written from the page, not after the title searched. A name citing a
+  food or an appliance the recipe does not use, or a time shorter than its own, is refused, and so is the name of a
+  dish already known.
 """
 
 from __future__ import annotations
@@ -202,6 +205,31 @@ def problems(items: list[Amount], steps: list[str], servings: int, minutes: int 
     if per_person > _MAX_PER_PERSON or (weighed == len(items) and items and per_person < _MIN_PER_PERSON):
         out.append(f"quantités peu plausibles : {per_person:.0f} g par personne")
     return out
+
+
+_TIME_IN_NAME = re.compile(r"\b(\d{1,3}) ?(?:min|mn|minutes?)\b")
+
+
+def misnamed(name: str, items: list[str], used: list[str], owned: list[str], minutes: int | None) -> list[str]:
+    """R-DISC-14: what the name of a dish promises and its recipe does not hold. ``items``: ingredient names;
+    ``used``: the appliances of the recipe; ``owned``: those of the kitchen, the only ones looked for in the name."""
+    absent = [*foods.proteins_absent(name, items), *season.vegetables_absent(name, items)]
+    text = shopping.normalize_name(name).replace("air fryer", "airfryer")
+    has = {shopping.normalize_name(e) for e in used}
+    for appliance in owned:
+        key = shopping.normalize_name(appliance)
+        if key and key not in has and re.search(rf"\b(au|aux|a la|a l.) ?{re.escape(key)}\b", text):
+            absent.append(appliance)
+    out = [f"le nom cite « {x} », absent de la recette" for x in dict.fromkeys(absent)]
+    if (m := _TIME_IN_NAME.search(text)) and minutes is not None and minutes > int(m.group(1)):
+        out.append(f"le nom annonce {m.group(1)} min, la recette en demande {minutes}")
+    return out
+
+
+def tidy_steps(steps: list[str]) -> list[str]:
+    """R-STEPS-01: one line per step, without the number or the dash an AI may put in front."""
+    lines = (re.sub(r"^\s*(?:\d{1,2}\s?[.)]|[-•*])\s+", "", " ".join(s.split())) for s in steps)
+    return [x for x in lines if x]
 
 
 # ---------------------------------------------------------------- what the stock lacks (R-DISC-05)

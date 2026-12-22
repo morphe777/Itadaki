@@ -160,7 +160,7 @@ export interface DiscoveryState {
     current: string;
     /** R-DISC-12: the combination of keywords the current dish comes from. */
     current_words: string[];
-    log: { title: string; result: string; reason: string }[];
+    log: { title: string; name?: string; result: string; reason: string }[];
     /** R-DISC-10: the combinations of keywords tried, and what they gave. */
     combos: { words: string[]; tried: number; found: number }[];
     error: string;

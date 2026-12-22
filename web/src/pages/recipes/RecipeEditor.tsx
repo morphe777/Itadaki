@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { CalendarPlus, CookingPot } from 'lucide-react';
+import { CalendarPlus, CookingPot, Loader2, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { EquipmentPicker } from '@/components/Equipment';
 import { countryOptions } from '@/components/Flag';
@@ -13,6 +13,7 @@ import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
+import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, EFFORTS, PROTEINS, type Recipe, STARCHES, STATUSES, type Status } from '@/lib/api';
 import { useChanged, useConfig } from '@/lib/hooks';
@@ -137,6 +138,28 @@ export function RecipeEditor({
     },
     onError: (e: Error) => setError(errorText(lang, e)),
   });
+  // R-STEPS-01: fills the field in; nothing is saved before the form is.
+  const propose = useMutation({
+    mutationFn: () =>
+      api.post<{ steps: string[] }>('/recipes/steps', {
+        name: name.trim(),
+        original_name: originalName.trim(),
+        description: description.trim(),
+        base_servings: servings || 4,
+        ingredients: fromRows(ingredients),
+        equipment,
+      }),
+    onSuccess: (r) => setSteps(r.steps.join('\n')),
+    onError: (e: Error) => toast(errorText(lang, e), { tone: 'error' }),
+  });
+  const proposeSteps = async () => {
+    const replace = {
+      title: t('recipes.proposeSteps'),
+      text: t('recipes.replaceSteps'),
+      confirm: t('recipes.replace'),
+    };
+    if (!steps.trim() || (await confirm(replace))) propose.mutate();
+  };
   const remove = useMutation({ mutationFn: () => api.del(`/recipes/${recipe?.id}`), onSuccess: done });
   // R-DIALOG-01: a click outside saves what was changed and closes; an invalid form stays open.
   const changed = useChanged([
@@ -259,8 +282,28 @@ export function RecipeEditor({
         </div>
         <IngredientRows legend={t('recipes.ingredients')} value={ingredients} onChange={setIngredients} />
         <Field label={t('recipes.steps')}>
-          <Textarea rows={6} value={steps} onChange={(e) => setSteps(e.target.value)} />
+          <Textarea
+            rows={6}
+            value={steps}
+            readOnly={propose.isPending}
+            aria-busy={propose.isPending}
+            onChange={(e) => setSteps(e.target.value)}
+          />
         </Field>
+        <Tip label={t('tip.proposeSteps')}>
+          <span className="-mt-2 self-start">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-primary"
+              disabled={!name.trim() || propose.isPending}
+              onClick={proposeSteps}
+            >
+              {propose.isPending ? <Loader2 className="motion-safe:animate-spin" /> : <Sparkles />}
+              {propose.isPending ? t('recipes.proposingSteps') : t('recipes.proposeSteps')}
+            </Button>
+          </span>
+        </Tip>
         <Field label={t('recipes.notes')}>
           <Textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>

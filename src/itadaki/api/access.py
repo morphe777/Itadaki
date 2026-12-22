@@ -90,6 +90,7 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("DELETE", "/api/ideas/{idea_id}"): "write",
     ("POST", "/api/ideas/{idea_id}/recipe"): "write",
     ("POST", "/api/recipes/import"): "write",
+    ("POST", "/api/recipes/steps"): "write",  # saves nothing, but a paid AI call
     # weeks
     ("GET", "/api/weeks/current"): "read",
     ("GET", "/api/weeks/by-date/{start}"): "read",

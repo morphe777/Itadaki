@@ -145,8 +145,16 @@ export function useWeekActions(week: Week, start: string) {
   });
   const cancel = useMutation({
     mutationFn: () => api.post(`${base}/engine/cancel`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['week', start] }),
+    // R-ENG-03: over on the screen at once, without waiting for the server nor for the AI.
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: ['week', start] });
+      qc.setQueryData<Week>(['week', start], (w) =>
+        w?.last_run ? { ...w, last_run: { ...w.last_run, status: 'cancelled' } } : w,
+      );
+    },
+    onSuccess: () => toast(t('wk.cancelled')),
     onError,
+    onSettled: () => qc.invalidateQueries({ queryKey: ['week', start] }),
   });
   return {
     patchSlot,

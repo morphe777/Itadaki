@@ -7,6 +7,8 @@ season every dish. A vegetable missing from the list has no season: never report
 
 from __future__ import annotations
 
+import re
+
 from itadaki.domain import ingredients
 
 MONTHS: dict[str, tuple[int, ...]] = {
@@ -42,6 +44,7 @@ MONTHS: dict[str, tuple[int, ...]] = {
     "Topinambour": (1, 2, 11, 12),
 }
 _BY_KEY = {tuple(ingredients.key(name).split()): months for name, months in MONTHS.items()}
+_NAME = {tuple(ingredients.key(w) for w in re.split(r"[ -]", ingredients.fold(n))): n.lower() for n in MONTHS}
 # Kept food has no season: frozen, canned, dried, in paste or sauce.
 _KEPT = (
     "surgele",
@@ -93,6 +96,29 @@ def is_vegetable(name: str) -> bool:
     """R-DISH-01: a vegetable of the calendar, fresh or kept. Onion, garlic and shallot only season a dish."""
     words = ingredients.key(name.replace("-", " ")).split()
     return _months(name) is not None or bool(_OTHER & set(words) and "sauce" not in words)
+
+
+# R-DISC-14: other words for the same vegetable.
+_SAME = {"butternut": "courge", "potimarron": "courge", "potiron": "courge", "daikon": "radis", "mooli": "radis"}
+
+
+def _named(text: str) -> list[str]:
+    """The vegetables of the calendar cited in a text, « chou-fleur » before « chou »."""
+    words = [ingredients.key(w) for w in re.split(r"[^\w]+", ingredients.fold(text)) if w]
+    words = [_SAME.get(w, w) for w in words]
+    out, i = [], 0
+    while i < len(words):
+        size = next((n for n in (3, 2, 1) if tuple(words[i : i + n]) in _NAME), 0)
+        if size:
+            out.append(_NAME[tuple(words[i : i + size])])
+        i += size or 1
+    return out
+
+
+def vegetables_absent(name: str, items: list[str]) -> list[str]:
+    """R-DISC-14: the vegetables a dish name cites and that are in no ingredient."""
+    present = {v for i in items for v in _named(i)}
+    return [v for v in _named(name) if v not in present]
 
 
 def out_of_season(names: list[str], month: int) -> list[str]:

@@ -276,7 +276,7 @@ function RunCard({ state: s, onError }: { state: DiscoveryState; onError: (e: Er
             {run.log.map((l) => (
               <li key={l.title} className="flex flex-col gap-1 py-2">
                 <span className="flex items-center gap-2">
-                  <span className="font-medium">{l.title}</span>
+                  <span className="font-medium">{l.name ?? l.title}</span>
                   <Badge
                     tone={l.result === 'ready' || l.result === 'used' ? 'success' : 'neutral'}
                     className="ml-auto"

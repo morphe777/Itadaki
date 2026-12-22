@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -36,6 +37,7 @@ from itadaki.engine.schemas import (
     DiscoveryRecipeOut,
     DuplicatesOut,
     PagesOut,
+    StepsOut,
     TitleOut,
     TitlesOut,
     WordOut,
@@ -57,6 +59,7 @@ STATE_KEY = "discovery_state"
 RETRY = timedelta(hours=1)  # R-DISC-04: after a failed automatic run
 ROUNDS = 3  # batches of titles asked at most in a run
 TRIES = 3  # titles tried at most, per recipe wanted
+STEPS_PAGES, STEPS_TEXT = 3, 6000  # R-STEPS-01: pages read, characters kept of one without structured data
 MAX_PHOTOS = 12  # pictures tried, as many as the manual search shows
 
 Sessions = Callable[[], Any]
@@ -319,7 +322,7 @@ class _Run:
             payload={"dish": dish_of(title), "page": source, "appliance_names": self.cfg.equipment},
             schema=DiscoveryRecipeOut,
         )
-        out.name = title.name
+        out.name = " ".join(out.name.split())[:200] or title.name  # R-DISC-14: what this page cooks
         out.original_name = title.original_name or rules.latin_title(out.original_name)
         out.country = (title.country or out.country).strip().upper()[:2]
         self.step("check", title.name)
@@ -337,6 +340,10 @@ class _Run:
             for e in equipment.spell(out.equipment, self.cfg.equipment)
             if equipment.blocking(e) or normalize_name(e) in owned
         ]
+        wrong += rules.misnamed(out.name, names, out.equipment, self.cfg.equipment, minutes)  # R-DISC-14
+        with self.sessions() as db:
+            if rules.Known(known_dishes(db, self.cfg.equipment)).has(out.name):
+                wrong.append(f"déjà connu : {out.name}")  # R-DISC-02
         term = rules.excluded_by(self.banned, [out.name, out.original_name, *names, *out.tags], out.country)
         if term:
             wrong.append(f"contient « {term} », à ne pas proposer")
@@ -353,14 +360,14 @@ class _Run:
             raise NoPage(" ; ".join(review.remarks) or "fiche refusée au contrôle")
         return out
 
-    def photo(self, title: TitleOut, page: webpage.Page) -> str:
+    def photo(self, name: str, page: webpage.Page) -> str:
         """R-DISC-01: a picture of the dish found like the manual search does (R-PHOTO-03: same providers, same words),
         else the one the page gives for the recipe. Never the header picture of a site: it often shows something else.
         File name in the photos folder."""
-        self.step("photo", title.name)
+        self.step("photo", name)
         word = "recipe" if self.cfg.language == "en" else "recette"
         try:
-            urls = self.web.images(f"{title.name.strip()} {word}")[:MAX_PHOTOS]
+            urls = self.web.images(f"{name} {word}")[:MAX_PHOTOS]
         except Exception as exc:
             log.warning("discovery_image_search_failed", extra={"error": str(exc)})
             urls = []
@@ -380,7 +387,7 @@ class _Run:
         for page, score, count in self.pages(title):
             try:
                 recipe = self.write(title, page)
-                return _Found(recipe, page.url, self.photo(title, page), score, count)
+                return _Found(recipe, page.url, self.photo(recipe.name, page), score, count)
             except NoPage as exc:
                 reason = str(exc)
                 absent += exc.missing
@@ -411,6 +418,8 @@ class _Run:
             run = db.get(DiscoveryRun, self.run_id)
             run.added, run.tried = self.added, self.tried
             entry = {"title": title.name, "result": "ready" if found else "discarded", "reason": reason}
+            if found is not None:
+                entry["name"] = found.recipe.name  # R-DISC-14: may differ from the title searched
             run.log = [*run.log, entry]
             run.combos = [  # R-DISC-10: what each combination gave
                 {**c, "tried": c["tried"] + 1, "found": c["found"] + (found is not None)} if n == title.combo else c
@@ -531,6 +540,40 @@ def prepare_auto(db: Session, now: datetime) -> int:
 
 
 # ---------------------------------------------------------------- helpers
+
+
+def write_steps(cfg: AppConfig, llm: LLM, web: Web | None, recipe: dict[str, Any]) -> list[str]:
+    """R-STEPS-01: the steps of a recipe being written, from what the AI knows of the dish and a few pages about it.
+    Without an internet search, or when it fails, the AI does without."""
+
+    def read(url: str) -> webpage.Page | None:
+        try:
+            return web.page(url) if web else None
+        except Exception as exc:
+            log.info("steps_page_failed", extra={"url": url, "error": str(exc)})
+            return None
+
+    urls: list[str] = []
+    if web is not None:
+        word = "recipe" if cfg.language == "en" else "recette"
+        try:
+            urls = [r.url for r in web.search(f"{word} {recipe['name']}")][:STEPS_PAGES]
+        except Exception as exc:
+            log.warning("steps_search_failed", extra={"error": str(exc)})
+    with ThreadPoolExecutor(max_workers=STEPS_PAGES) as pool:
+        pages = [p for p in pool.map(read, urls) if p is not None]
+    seen = [
+        {"title": p.title, "recipe": p.recipe} if p.recipe else {"title": p.title, "text": p.text[:STEPS_TEXT]}
+        for p in pages
+        if p.recipe or len(p.text) >= 200
+    ]
+    out = llm.structured(
+        task="recipe_steps",
+        system=prompt(cfg.prompts, "recipe_steps"),
+        payload={"recipe": recipe, "pages": seen, "equipment": cfg.equipment},
+        schema=StepsOut,
+    )
+    return rules.tidy_steps(out.steps)
 
 
 def correct_word(cfg: AppConfig, llm: LLM, word: str) -> str:

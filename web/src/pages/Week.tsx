@@ -239,11 +239,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
   ) : (
     <>
       {running && w.last_run ? (
-        <EngineCard
-          run={w.last_run}
-          cancelling={a.cancel.isPending || a.cancel.isSuccess}
-          onCancel={() => a.cancel.mutate()}
-        />
+        <EngineCard run={w.last_run} onCancel={() => a.cancel.mutate()} />
       ) : failed ? (
         <FailedCard
           error={failed.error}
@@ -346,7 +342,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
             </Tip>
             <Button
               variant="primary"
-              disabled={running || reviewing || a.run.isPending}
+              disabled={running || reviewing || a.run.isPending || a.cancel.isPending}
               className={cn(running && 'bg-primary-soft text-primary disabled:opacity-100')}
               onClick={() => a.run.mutate(undefined)}
               data-testid="run-engine"

@@ -88,8 +88,8 @@ export function DiscoveryProgress({
                 ) : (
                   <X className="size-3.5 shrink-0 text-espresso-danger" aria-hidden="true" />
                 )}
-                <span className="min-w-0 truncate font-medium">{l.title}</span>
-                <Tip title={l.title} label={l.reason || t(`disc.result.${l.result}`)}>
+                <span className="min-w-0 truncate font-medium">{l.name ?? l.title}</span>
+                <Tip title={l.name ?? l.title} label={l.reason || t(`disc.result.${l.result}`)}>
                   <span className="min-w-0 truncate opacity-75">
                     {l.reason || t(`disc.result.${l.result}`)}
                   </span>

@@ -436,6 +436,41 @@ def import_recipe(body: RecipeImportIn, request: Request, db: Session = DB) -> d
     return {**services.recipe_dict(r), "image_url": page.image}
 
 
+class StepsIngredientIn(BaseModel):
+    name: str = Field(max_length=120)
+    quantity: float | None = None
+    unit: str = Field(default="", max_length=40)
+    detail: str = Field(default="", max_length=160)
+
+
+class StepsIn(BaseModel):
+    """The recipe as it is in the form, saved or not."""
+
+    name: str = Field(min_length=1, max_length=200)
+    original_name: str = Field(default="", max_length=200)
+    description: str = Field(default="", max_length=500)
+    base_servings: int = Field(default=4, ge=1, le=50)
+    ingredients: list[StepsIngredientIn] = Field(default=[], max_length=80)
+    equipment: list[str] = Field(default=[], max_length=30)
+
+
+@router.post("/recipes/steps")
+def write_steps(body: StepsIn, request: Request, db: Session = DB) -> dict[str, list[str]]:
+    """R-STEPS-01: the steps proposed by the AI for a recipe being written. Nothing is saved: the form is filled in,
+    to be corrected then saved by hand."""
+    cfg, secrets = services.get_config(db), services.get_secrets(db)
+    llm = request.app.state.llm_factory(cfg, secrets)  # 409 when the key is missing
+    try:
+        web = request.app.state.web_factory(cfg, secrets, llm)
+        steps = discovery.write_steps(cfg, llm, web, body.model_dump())
+    except Exception as exc:
+        log.exception("recipe_steps_failed")
+        raise HTTPException(502, "the AI gave no steps") from exc
+    if not steps:
+        raise HTTPException(502, "the AI gave no steps")
+    return {"steps": steps}
+
+
 @router.put("/recipes/{recipe_id}/photo")
 def put_photo(
     recipe_id: int, request: Request, data: bytes = Body(media_type="image/jpeg"), db: Session = DB
@@ -1109,11 +1144,11 @@ def arrange_week(week_id: int, body: ArrangeIn, request: Request, db: Session = 
 
 @router.post("/weeks/{week_id}/engine/cancel")
 def cancel_engine(week_id: int, request: Request, db: Session = DB) -> dict[str, Any]:
-    """R-ENG-03: stop the running run at its next step. 409 when nothing runs."""
+    """R-ENG-03: the running run is over at once; what the AI still answers is ignored. 409 when nothing runs."""
     services.load_week(db, week_id)
     if not engine.cancel_run(request.app.state.db.sessions, week_id):
         raise HTTPException(409, "the engine is not running for this week")
-    return {"cancelling": True}
+    return {"cancelled": True}
 
 
 class EngineIn(BaseModel):

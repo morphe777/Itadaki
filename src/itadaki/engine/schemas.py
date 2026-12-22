@@ -47,6 +47,12 @@ class RecipeOut(BaseModel):
     description: str = Field(default="", description=DESCRIPTION)
 
 
+class StepsOut(BaseModel):
+    """R-STEPS-01"""
+
+    steps: list[str] = Field(description="the steps in order, one action or two each, without a number in front")
+
+
 class EstimateOut(BaseModel):
     id: str = Field(description="recipes[].id")
     prep_minutes: int = Field(ge=0, le=1440, description="preparation time in minutes")

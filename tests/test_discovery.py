@@ -619,3 +619,125 @@ def test_R_DISH_01_a_recipe_without_its_side_is_refused(client, box):
     box.llm = NoSide()
     state = run(client, 1)
     assert state["items"] == [] and "sans accompagnement" in state["run"]["log"][0]["reason"]
+
+
+# ---------------------------------------------------------------- the name of the recipe found (R-DISC-14)
+
+
+@pytest.mark.parametrize(
+    ("name", "items", "used", "minutes", "absent"),
+    [
+        ("Galette aux poireaux et crevettes", ["Oignons nouveaux", "Farine", "Œuf"], [], 15, ["crevette", "poireau"]),
+        ("Rôti de porc, purée de panais", ["Rôti de porc", "Beurre"], [], 90, ["panais"]),
+        ("Poulet frit à l'airfryer", ["Blanc de poulet", "Riz"], ["Four"], 40, ["Airfryer"]),
+        ("Galette de kimchi au œuf", ["Kimchi", "Farine de riz"], [], 24, ["œuf"]),
+        ("Penne à la saucisse en 20 minutes", ["Penne", "Chair à saucisse"], [], 30, ["20 min"]),
+        # what the recipe holds under another word, or what is not an ingredient
+        ("Poulet frit à l'air fryer", ["Hauts de cuisse de poulet", "Riz"], ["Airfryer"], 40, []),
+        ("Velouté de courge et œufs mollets", ["Butternut", "Jaunes d'œufs"], [], 40, []),
+        ("Chou-fleur rôti et tomates", ["Choux-fleurs", "Coulis de tomate"], ["Four"], 40, []),
+        ("Épinards et pois chiches", ["Épinards surgelés", "Pois chiches cuits"], [], 30, []),
+        ("Steak de chou-fleur et salade", ["Chou-fleur", "Laitue"], [], 30, []),
+        ("Petits fours salés", ["Pâte feuilletée"], [], 30, []),
+        ("Penne en 20 min", ["Penne"], [], 20, []),
+    ],
+)
+def test_R_DISC_14_what_a_name_promises_is_in_the_recipe(name, items, used, minutes, absent):
+    wrong = rules.misnamed(name, items, used, ["Airfryer", "Four"], minutes)
+    assert len(wrong) == len(absent)
+    assert all(any(a in w for w in wrong) for a in absent)
+
+
+class Naming(FakeLLM):
+    """Writes the recipes under these names, one after the other, then under the title searched."""
+
+    def __init__(self, *names):
+        super().__init__()
+        self.names = list(names)
+
+    def structured(self, *, task, **kw):
+        out = super().structured(task=task, **kw)
+        if task == "discovery_write" and self.names:
+            out.name = self.names.pop(0)
+        return out
+
+
+def test_R_DISC_14_the_name_and_the_photo_are_those_of_the_recipe_found(client, box):
+    searched = []
+
+    class Pictures(FakeWeb):
+        def images(self, query):
+            searched.append(query)
+            return []
+
+    box.web, box.llm = Pictures(), Naming("Poulet au riz")
+    state = run(client, 1)
+    assert state["items"][0]["name"] == "Poulet au riz" and searched == ["Poulet au riz recette"]
+    entry = state["run"]["log"][0]
+    assert (entry["title"], entry["name"], entry["result"]) == ("Donburi test 1", "Poulet au riz", "ready")
+    # the title searched is not looked for again either (R-DISC-02)
+    box.llm = FakeLLM()
+    assert run(client, 1)["run"]["log"][0]["title"] == "Donburi test 2"
+
+
+def test_R_DISC_14_a_name_that_lies_is_refused(client, box):
+    box.llm = Naming(*["Poulet aux crevettes"] * 2)  # two pages are read for a title
+    log = run(client, 1)["run"]["log"]
+    assert log[0]["result"] == "discarded" and "« crevette »" in log[0]["reason"] and log[1]["result"] == "ready"
+
+
+def test_R_DISC_14_a_new_name_already_known_is_refused(client, box):
+    client.post("/api/recipes", json={"name": "Riz au poulet", "status": "again"})
+    box.llm = Naming(*["Riz au poulet"] * 2, *["Poulet sauté"] * 3)  # two pages are read for a title
+    state = run(client, 2)
+    assert [e["result"] for e in state["run"]["log"]] == ["discarded", "ready", "discarded", "ready"]
+    assert "déjà connu" in state["run"]["log"][0]["reason"]
+    assert len({r["name"] for r in client.get("/api/recipes").json()}) == 3
+
+
+# ---------------------------------------------------------------- steps of a recipe being written (R-STEPS-01)
+
+
+def ask_steps(client, **more):
+    recipe = {"name": "Curry de lentilles", "ingredients": [{"name": "Lentilles", "quantity": 300, "unit": "g"}]}
+    return client.post("/api/recipes/steps", json={**recipe, **more})
+
+
+def test_R_STEPS_01_steps_are_proposed_one_per_line_and_nothing_is_saved(client, box):
+    r = ask_steps(client, description="Doux et crémeux.")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"steps": ["Préparer : Lentilles.", "Cuire 20 min à feu doux.", "Servir."]}
+    assert client.get("/api/recipes").json() == []
+    sent = payloads(box, "recipe_steps")[0]
+    assert (sent["recipe"]["name"], sent["recipe"]["description"]) == ("Curry de lentilles", "Doux et crémeux.")
+    assert sent["pages"][0]["recipe"]["recipeInstructions"] == ["Cuire."]
+
+
+def test_R_STEPS_01_the_ai_does_without_the_internet(client, box):
+    class Offline(FakeWeb):
+        def search(self, query):
+            raise RuntimeError("search down")
+
+    class NoPage(FakeWeb):
+        def page(self, url):
+            raise RuntimeError("404")
+
+    for web in (None, Offline(), NoPage()):
+        box.web = web
+        assert ask_steps(client, ingredients=[]).json()["steps"][0] == "Préparer : tout."
+    assert [p["pages"] for p in payloads(box, "recipe_steps")] == [[], [], []]
+
+
+def test_R_STEPS_01_a_failure_is_said_and_a_name_is_needed(client, box):
+    class Down(FakeLLM):
+        def structured(self, **kw):
+            raise RuntimeError("API down")
+
+    box.llm = Down()
+    r = ask_steps(client)
+    assert (r.status_code, r.json()["detail"]) == (502, "the AI gave no steps")
+    assert ask_steps(client, name="").status_code == 422
+
+
+def test_R_STEPS_01_a_number_that_belongs_to_the_step_stays():
+    assert rules.tidy_steps(["2 min de repos.", "10) Servir.", "• Mixer."]) == ["2 min de repos.", "Servir.", "Mixer."]

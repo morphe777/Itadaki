@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import threading
+
+import pytest
+
 from itadaki.domain import menu
+from itadaki.engine.fake import FakeLLM
 from tests.conftest import make_known_plate, seed, stock
 from tests.test_api import configure, open_week, run_engine
 
@@ -118,7 +123,7 @@ def test_R_PROP_03_clear_all_keeps_placed_and_rejected_dishes(client):
     assert sorted(p["status"] for p in w["proposals"]) == ["kept", "rejected"]
 
 
-def test_R_ENG_03_a_run_asked_to_stop_stops_at_its_next_step(app, client, box):
+def test_R_ENG_03_a_run_cancelled_before_it_starts_does_nothing(app, client, box):
     from itadaki.engine import service as engine
 
     seed(client)
@@ -127,10 +132,77 @@ def test_R_ENG_03_a_run_asked_to_stop_stops_at_its_next_step(app, client, box):
     sessions = app.state.db.sessions
     run_id = engine.start_run(sessions, wid, "")
     assert engine.cancel_run(sessions, wid)
+    w = client.get(f"/api/weeks/{wid}").json()
+    assert w["last_run"]["status"] == "cancelled"  # at once
     engine.execute_run(sessions, run_id, box.llm)
     w = client.get(f"/api/weeks/{wid}").json()
     assert w["last_run"]["status"] == "cancelled"
     assert w["proposals"] == [] and box.llm.calls == []  # stopped before any AI call
+
+
+class Slow(FakeLLM):
+    """One AI call that does not come back before it is told to, then answers or fails."""
+
+    def __init__(self, held, fails):
+        super().__init__()
+        self.held, self.fails = held, fails
+        self.reached, self.go = threading.Event(), threading.Event()
+
+    def structured(self, *, task, **kw):
+        if task == self.held:
+            self.reached.set()
+            assert self.go.wait(10)
+            if self.fails:
+                raise RuntimeError("API down")
+        return super().structured(task=task, **kw)
+
+
+@pytest.mark.parametrize("held", ["recipe_estimate", "chef", "red_team"])
+@pytest.mark.parametrize("fails", [False, True])
+def test_R_ENG_03_a_late_answer_of_the_ai_never_touches_the_menu(client, box, held, fails):
+    seed(client)
+    meals = {"tue-dinner": None, "wed-dinner": None, "thu-dinner": None}
+    configure(client, new_per_week=0, typical_week=only_meals(client, meals))
+    wid = open_week(client)["id"]
+    first = run_engine(client, wid)
+    client.post("/api/recipes", json={"name": "Sans temps", "status": "again"})  # something to estimate
+    before = client.get(f"/api/weeks/{wid}").json()
+    assert first["proposals"]
+
+    box.llm = slow = Slow(held, fails)
+    late = client.post(f"/api/weeks/{wid}/engine", json={}).json()["run_id"]
+    assert slow.reached.wait(10)
+    assert client.post(f"/api/weeks/{wid}/engine/cancel").status_code == 200
+    w = client.get(f"/api/weeks/{wid}").json()  # at once, while the AI still works
+    assert w["last_run"]["status"] == "cancelled" and w["last_run"]["finished_at"]
+    assert (w["proposals"], w["slots"]) == (before["proposals"], before["slots"])
+
+    box.llm = FakeLLM()
+    after = run_engine(client, wid)  # another run does not wait for it
+    assert after["last_run"]["status"] == "done"
+    slow.go.set()
+    for t in threading.enumerate():
+        if t.name == f"engine-run-{late}":
+            t.join(10)
+    w = client.get(f"/api/weeks/{wid}").json()
+    assert (w["last_run"], w["proposals"], w["slots"]) == (after["last_run"], after["proposals"], after["slots"])
+
+
+def test_R_MENU_01_a_new_run_completes_the_menu(client):
+    """The dishes chosen stay where they are; only the free meals get a proposal, in place of those not chosen."""
+    seed(client)
+    meals = {"tue-dinner": None, "wed-dinner": None, "thu-dinner": None}
+    configure(client, new_per_week=0, typical_week=only_meals(client, meals))
+    wid = open_week(client)["id"]
+    first = run_engine(client, wid)["proposals"]
+    client.post(f"/api/weeks/{wid}/proposals/{first[0]['id']}/select")
+    before = client.get(f"/api/weeks/{wid}").json()["slots"]
+    w = run_engine(client, wid)
+    assert w["slots"] == before and any(s["proposal_id"] == first[0]["id"] for s in w["slots"])
+    ids = {p["id"]: p["status"] for p in w["proposals"]}
+    assert ids[first[0]["id"]] == "kept" and len(ids) == len(first)  # those not chosen are replaced, not added up
+    taken = {s["position"] for s in w["slots"] if s["proposal_id"]}
+    assert taken.isdisjoint(p["planned_position"] for p in w["proposals"] if p["status"] == "proposed")
 
 
 def test_R_PROP_01_a_discovery_dropped_on_a_meal_is_kept(client):

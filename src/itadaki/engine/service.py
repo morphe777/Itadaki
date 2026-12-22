@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from itadaki import webpage
@@ -194,9 +194,10 @@ def _profile(cfg: AppConfig, s: Slot) -> dict[str, str] | None:
 ESTIMATED_AT_ONCE = 25  # recipes in one AI call
 
 
-def estimate_missing(sessions: Callable[[], Any], llm: LLM) -> int:
+def estimate_missing(sessions: Callable[[], Any], llm: LLM, alive: Callable[[], None] = lambda: None) -> int:
     """R-ESTIM-01, R-DESC-01: the AI gives the times, the effort and the description nobody gave.
-    Asked once: what is known is never asked nor replaced. A failure does not stop the menu. Returns how many."""
+    Asked once: what is known is never asked nor replaced. A failure does not stop the menu. alive: raises
+    when the run is over, before each call. Returns how many."""
     with sessions() as db, db.begin():
         overrides = get_config(db).prompts
         asked: list[dict[str, Any]] = []
@@ -207,6 +208,7 @@ def estimate_missing(sessions: Callable[[], Any], llm: LLM) -> int:
     done = 0
     for n in range(0, len(asked), ESTIMATED_AT_ONCE):
         batch = asked[n : n + ESTIMATED_AT_ONCE]
+        alive()
         try:
             out = llm.structured(
                 task="recipe_estimate",
@@ -514,18 +516,39 @@ def start_run(sessions: Callable[[], Any], week_id: int, instruction: str, kind:
 
 
 class RunCancelled(Exception):
-    """R-ENG-03: the user stopped the run; raised at the next step."""
+    """R-ENG-03: the run is over for the family; its job stops as soon as it notices."""
 
 
 def cancel_run(sessions: Callable[[], Any], week_id: int) -> bool:
-    """R-ENG-03: ask the running run of the week to stop. It stops at its next step: an AI call already started goes
-    to its end (and is paid). False when nothing runs."""
+    """R-ENG-03: the running run of the week is over at once, and another one may start. An AI call already sent cannot
+    be stopped (it is paid): its answer is ignored, the menu does not change. False when nothing runs."""
     with sessions() as db, db.begin():
-        run = db.scalar(select(EngineRun).where(EngineRun.week_id == week_id, EngineRun.status == "running"))
-        if run is None:
-            return False
-        run.cancel_requested = True
-        return True
+        done = db.execute(
+            update(EngineRun)
+            .where(EngineRun.week_id == week_id, EngineRun.status == "running")
+            .values(status="cancelled", cancel_requested=True, finished_at=datetime.now(UTC))
+        )
+        return bool(done.rowcount)
+
+
+def _close(db: Session, run_id: int, status: str) -> EngineRun:
+    """The end of a run, before anything else is written: one statement, so that a run is either finished or
+    cancelled, never both. RunCancelled when the user was faster: nothing of it is kept."""
+    done = db.execute(
+        update(EngineRun)
+        .where(EngineRun.id == run_id, EngineRun.status == "running")
+        .values(status=status, finished_at=datetime.now(UTC))
+        .returning(EngineRun.id)
+    )
+    if done.scalar() is None:
+        raise RunCancelled
+    return db.get_one(EngineRun, run_id)
+
+
+def _alive(sessions: Callable[[], Any], run_id: int) -> None:
+    with sessions() as db:
+        if db.scalar(select(EngineRun.status).where(EngineRun.id == run_id)) != "running":
+            raise RunCancelled
 
 
 def execute_run(
@@ -537,13 +560,13 @@ def execute_run(
     try:
         with sessions() as db, db.begin():
             run = db.get(EngineRun, run_id)
-            if run.cancel_requested:
+            if run.status != "running":
                 raise RunCancelled
             run.step, run.step_started_at = "prepare", datetime.now(UTC)
-        estimate_missing(sessions, llm)  # R-ESTIM-01
+        estimate_missing(sessions, llm, partial(_alive, sessions, run_id))  # R-ESTIM-01
         with sessions() as db, db.begin():
             run = db.get(EngineRun, run_id)
-            if run.cancel_requested:
+            if run.status != "running":
                 raise RunCancelled
             week = db.get(Week, run.week_id)
             cfg = get_config(db)
@@ -556,7 +579,7 @@ def execute_run(
             """R-ENG-02: each step in its own short transaction, read by the week page while the run goes on."""
             with sessions() as db, db.begin():
                 r = db.get(EngineRun, run_id)
-                if r.cancel_requested:
+                if r.status != "running":
                     raise RunCancelled
                 r.step, r.step_started_at = step, datetime.now(UTC)
                 if turn:
@@ -587,23 +610,17 @@ def execute_run(
         }
         on_step("save", 0)
         with sessions() as db, db.begin():
-            run = db.get(EngineRun, run_id)
+            run = _close(db, run_id, "done")
             week = db.get(Week, run.week_id)
             others = [] if only is None else [r for r in stored(week, seen) if r["position"] != only]
             names = seen | store_menu(db, week, result.menu, replace_id, only is not None)
             week.engine_remarks = [*others, *_keep(notes, names)]
             if result.reviewed:
                 week.reviewed = names
-            run.status = "done"
             run.iterations = result.iterations
             run.remarks, run.trace = lines, trace
-            run.finished_at = datetime.now(UTC)
     except RunCancelled:
         log.info("engine_run_cancelled", extra={"run_id": run_id})
-        with sessions() as db, db.begin():
-            run = db.get(EngineRun, run_id)
-            run.status = "cancelled"
-            run.finished_at = datetime.now(UTC)
     except Exception as exc:
         _failed(sessions, run_id, exc)
 
@@ -611,11 +628,11 @@ def execute_run(
 def _failed(sessions: Callable[[], Any], run_id: int, exc: Exception) -> None:
     detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
     log.exception("engine_run_failed", extra={"run_id": run_id})
-    with sessions() as db, db.begin():
-        run = db.get(EngineRun, run_id)
-        run.status = "failed"
-        run.error = str(detail)[:2000]
-        run.finished_at = datetime.now(UTC)
+    try:
+        with sessions() as db, db.begin():
+            _close(db, run_id, "failed").error = str(detail)[:2000]
+    except RunCancelled:  # an error after the cancellation concerns nobody
+        log.info("engine_run_cancelled", extra={"run_id": run_id})
 
 
 def execute_review(sessions: Callable[[], Any], run_id: int, llm: LLM) -> None:
@@ -636,13 +653,14 @@ def execute_review(sessions: Callable[[], Any], run_id: int, llm: LLM) -> None:
         labels = {m.position: m.label for m in brief.meals}
         notes = [{**note(r, labels), "by": r.by} for r in found]
         with sessions() as db, db.begin():
-            run = db.get(EngineRun, run_id)
+            run = _close(db, run_id, "done")
             week = db.get(Week, run.week_id)
             others = [r for r in week.engine_remarks if isinstance(r, dict) and r.get("by") not in (None, *CRITICS)]
             week.engine_remarks = [*others, *_keep(notes, names)]
             week.reviewed = names
-            run.status, run.remarks = "done", [n["text"] for n in notes]
-            run.finished_at = datetime.now(UTC)
+            run.remarks = [n["text"] for n in notes]
+    except RunCancelled:
+        log.info("engine_run_cancelled", extra={"run_id": run_id})
     except Exception as exc:
         _failed(sessions, run_id, exc)
 

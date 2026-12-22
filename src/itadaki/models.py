@@ -281,7 +281,7 @@ class EngineRun(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     week_id: Mapped[int] = mapped_column(ForeignKey("weeks.id", ondelete="CASCADE"), index=True)
     status: Mapped[str] = mapped_column(String(10), default="running")  # running | done | failed | cancelled
-    cancel_requested: Mapped[bool] = mapped_column(default=False)  # R-ENG-03: stop at the next step
+    cancel_requested: Mapped[bool] = mapped_column(default=False)  # R-ENG-03: since 0.8.7 status alone tells it
     requested: Mapped[int] = mapped_column(Integer, default=0)  # what it does: RUN_*
     instruction: Mapped[str] = mapped_column(Text, default="")
     iterations: Mapped[int] = mapped_column(Integer, default=0)

@@ -118,6 +118,41 @@ test('R-MENU-09: the remarks are grouped by type, each with its meals', async ({
   await expect(lit).toHaveCount(0);
 });
 
+test('R-ENG-03: « Annuler » ends the search at once, whatever the server is doing', async ({ page }) => {
+  let over = false;
+  await changeWeek(page, (w) => {
+    const now = new Date().toISOString();
+    w.last_run = {
+      ...{
+        id: 1,
+        status: over ? 'cancelled' : 'running',
+        iterations: 1,
+        error: '',
+        step: 'compose',
+        turn: 1,
+      },
+      ...{ max_turns: 3, step_started_at: now, started_at: now, finished_at: null },
+    };
+  });
+  let answer = () => {};
+  const held = new Promise<void>((done) => {
+    answer = done;
+  });
+  await page.route('**/engine/cancel', async (r) => {
+    await held;
+    over = true;
+    await r.fulfill({ json: { cancelled: true } });
+  });
+  await login(page);
+  await expect(page.getByTestId('engine-card')).toBeVisible();
+  await page.getByTestId('engine-cancel').click();
+  await expect(page.getByTestId('engine-card')).toBeHidden({ timeout: 1000 }); // the server has not answered yet
+  answer();
+  await expect(page.getByText('Calcul arrêté')).toBeVisible();
+  await expect(page.getByTestId('run-engine')).toBeEnabled();
+  await expect(page.getByTestId('engine-card')).toBeHidden();
+});
+
 test('world tour: the top 3 on one line, any country when its colour is pointed at', async ({ page }) => {
   const served = ['JP', 'JP', 'JP', 'FR', 'FR', 'IT', 'IT', 'MA'];
   await changeWeek(page, (w) => {
@@ -164,6 +199,7 @@ test('the « i » of the week page explains how a week works and what « Rejeter
   const help = page.getByRole('dialog', { name: 'Comment marche la semaine' });
   await expect(help.getByText(/Une découverte n'est plus jamais proposée/)).toBeVisible();
   await expect(help.getByText(/la proposition revient en attente/)).toBeVisible();
+  await expect(help.getByText(/si une te plaît, sélectionne-la avant/)).toBeVisible(); // R-MENU-01
   await page.keyboard.press('Escape');
   await expect(help).toBeHidden();
 });

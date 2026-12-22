@@ -23,6 +23,7 @@ from itadaki.engine.schemas import (
     MenuCritiqueOut,
     RecipeOut,
     SlotRemarkOut,
+    StepsOut,
     TitleOut,
     TitlesOut,
     WordOut,
@@ -62,6 +63,10 @@ class FakeLLM:
                 for r in payload["recipes"]
             ]
             return EstimatesOut(recipes=found)  # type: ignore[return-value]
+        if task == "recipe_steps":
+            names = ", ".join(i["name"] for i in payload["recipe"]["ingredients"]) or "tout"
+            steps = [f"1. Préparer : {names}.", "Cuire 20 min\nà feu doux.", " ", "- Servir."]
+            return StepsOut(steps=steps)  # type: ignore[return-value]
         if task == "idea_to_recipe":
             return self._recipe(str(payload.get("idea", "Idée")))  # type: ignore[return-value]
         if task == "url_to_recipe":
