@@ -45,11 +45,15 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
   // API key: saved apart from the form, never shown back (only its last 4 characters).
   // R-AI-01: the default provider is Anthropic; its key is entered next to it.
   await page.getByRole('tab', { name: 'Technique' }).click();
-  const key = page.getByLabel("Clé d'API Anthropic");
+  const anthropic = page.locator('#ai').getByRole('row', { name: /Anthropic/ });
+  await anthropic.getByRole('button', { name: /^Modifier/ }).click();
+  const key = page.locator('dialog[open]').getByLabel("Clé d'API");
   await key.fill('sk-ant-invented-e2e-key-9876');
-  await key.locator('xpath=..').getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(page.getByText('Enregistrée (…9876)')).toBeVisible();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(anthropic).toContainText('…9876');
+  await anthropic.getByRole('button', { name: /^Modifier/ }).click();
   await expect(key).toHaveValue('');
+  await page.keyboard.press('Escape');
 
   // The menu engine takes its dishes from the recipes and the stock: fill the stock first (R-DISC-05).
   await page.goto('/recettes?tab=discoveries');
@@ -262,12 +266,12 @@ test('admin: the key of a provider just added can be pasted at once', async ({ p
   await login(page);
   await page.getByRole('link', { name: 'Administration' }).click();
   await page.getByRole('tab', { name: 'Technique' }).click();
-  await page.getByRole('button', { name: 'Brave' }).click();
-  const key = page.getByLabel(/^Clé d'API Brave/).last();
-  await key.fill('brave-invented-key-9876');
-  await key.locator('xpath=..').getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(page.getByText(/Clé de « Brave.* » enregistrée/)).toBeVisible();
-  await expect(page.getByText('Enregistrée (…9876)').last()).toBeVisible();
+  await page.getByRole('button', { name: 'Ajouter un moteur' }).click();
+  const dialog = page.locator('dialog[open]');
+  await dialog.getByLabel('Type').selectOption({ label: 'Brave Search' });
+  await dialog.getByLabel("Clé d'API").fill('brave-invented-key-9876');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.locator('#search').getByRole('row', { name: /Brave/ })).toContainText('…9876');
 });
 
 test('recipes: the photo and the country flag of a recipe show in the list', async ({ page }) => {

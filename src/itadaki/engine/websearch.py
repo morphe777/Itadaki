@@ -1,5 +1,5 @@
 """Internet search for the discovery engine: Tavily, Brave, SearXNG (Claude's own web search runs inside the LLM
-call). R-SEARCH-01: every enabled provider is queried; results are merged, one per URL."""
+call). R-SEARCH-01: the enabled providers are queried, all at once or one at a time (R-SEARCH-04)."""
 
 from __future__ import annotations
 
@@ -7,10 +7,12 @@ import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from itertools import chain, zip_longest
+from itertools import chain, count, zip_longest
 from typing import Protocol
 
 import httpx
+
+from itadaki.tls import trusted
 
 log = logging.getLogger("itadaki.websearch")
 
@@ -49,7 +51,7 @@ def tavily(api_key: str, query: str, max_results: int = 5) -> list[WebResult]:
 
 def searxng(base_url: str, query: str, max_results: int = 5) -> list[WebResult]:
     """GET <instance>/search?q=…&format=json (docs.searxng.org, Search API). JSON must be enabled on the instance."""
-    r = httpx.get(f"{base_url.rstrip('/')}/search", params={"q": query, "format": "json"}, timeout=30)
+    r = httpx.get(f"{base_url.rstrip('/')}/search", params={"q": query, "format": "json"}, timeout=30, verify=trusted())
     r.raise_for_status()
     results = r.json().get("results", [])[:max_results]
     return [WebResult(x.get("title", ""), x.get("url", ""), x.get("content", "")) for x in results]
@@ -111,6 +113,7 @@ def searxng_images(base_url: str, query: str, max_results: int = 8) -> list[Imag
         f"{base_url.rstrip('/')}/search",
         params={"q": query, "format": "json", "categories": "images"},
         timeout=30,
+        verify=trusted(),
     )
     r.raise_for_status()
     out = []
@@ -151,3 +154,29 @@ def combined[R: _HasUrl](searches: list[Callable[[str], list[R]]]) -> Callable[[
         return out
 
     return search
+
+
+_turns = count()  # one for the whole process: the turn goes on from one run to the next
+
+
+def one_at_a_time[R: _HasUrl](searches: list[Callable[[str], list[R]]], rotate: bool) -> Callable[[str], list[R]]:
+    """R-SEARCH-04: one provider per search, each in turn (rotate) or always the first. The next one answers when it
+    fails or finds nothing."""
+
+    def search(query: str) -> list[R]:
+        start = next(_turns) % len(searches) if rotate else 0
+        failures = 0
+        for one in searches[start:] + searches[:start]:
+            answer = _ask(one, query)
+            if answer:
+                return answer
+            failures += answer is None
+        if failures == len(searches):
+            raise RuntimeError("every search provider failed")
+        return []
+
+    return search
+
+
+def by_mode[R: _HasUrl](mode: str, searches: list[Callable[[str], list[R]]]) -> Callable[[str], list[R]]:
+    return combined(searches) if mode == "all" else one_at_a_time(searches, rotate=mode == "rotate")

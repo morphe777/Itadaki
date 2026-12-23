@@ -19,7 +19,7 @@ from itadaki.config import Settings
 from itadaki.db import one_moment
 from itadaki.domain import discovery as rules
 from itadaki.domain import equipment, foods, units
-from itadaki.domain.config import AppConfig, Word
+from itadaki.domain.config import AiProvider, AppConfig, Word
 from itadaki.domain.rating import DISCOVERY
 from itadaki.domain.week import today_paris, upcoming_week_start
 from itadaki.engine import discovery
@@ -196,14 +196,16 @@ def put_secrets(body: dict[str, str | None], db: Session = DB) -> dict[str, dict
     return services.secrets_status(services.save_secrets(db, cfg, body), cfg)
 
 
-@router.get("/ai/providers/{provider_id}/models")
-def ai_models(provider_id: str, db: Session = DB) -> list[dict[str, str]]:
-    """R-AI-02: models offered by a configured provider, read live from its API with the stored key."""
-    cfg = services.get_config(db)
-    provider = next((p for p in cfg.ai_providers if p.id == provider_id), None)
-    if provider is None:
-        raise services.not_found("provider")
-    return engine.list_models(provider, services.get_secrets(db).get(provider.secret_name()))
+class ModelsIn(BaseModel):
+    provider: AiProvider
+    key: str = ""  # empty: the stored key of this provider
+
+
+@router.post("/ai/models")
+def ai_models(body: ModelsIn, db: Session = DB) -> list[dict[str, str]]:
+    """R-AI-02: models offered by a provider, read live from its API. Saves nothing: the provider may be new."""
+    stored = services.get_secrets(db).get(body.provider.secret_name())
+    return engine.list_models(body.provider, body.key.strip() or stored)
 
 
 @router.get("/prompts/defaults")

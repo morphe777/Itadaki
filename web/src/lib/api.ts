@@ -434,6 +434,8 @@ export interface AppConfig {
   ai_model: { provider_id: string; model: string };
   claude_web_search: boolean;
   search_providers: SearchProvider[];
+  /** R-SEARCH-04 */
+  search_mode: SearchMode;
   shopping_categories: string[];
   habits: ListItem[];
   consumables: ListItem[];
@@ -493,9 +495,11 @@ export interface AiProvider {
   kind: AiKind;
   name: string;
   base_url: string;
+  model: string;
 }
 /** R-SEARCH-01: an internet search provider; its key (if any) is the secret « search:<id> ». */
 export type SearchKind = 'tavily' | 'brave' | 'searxng';
+export type SearchMode = 'all' | 'rotate' | 'first';
 export interface SearchProvider {
   id: string;
   kind: SearchKind;

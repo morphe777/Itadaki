@@ -49,6 +49,9 @@ AI providers (Anthropic, OpenAI, OpenRouter or any OpenAI-compatible API) and th
 (Claude's built-in search, Tavily, Brave Search, SearXNG instances with the JSON format enabled), each with its API
 key. Keys are stored in the database, never shown back, never readable with an API token.
 
+Servers of the local network (OpenAI-compatible API, SearXNG) with a certificate signed by a private authority: put the
+certificate of this authority (PEM) in the data folder, named `ca.crt`. No restart needed.
+
 Environment variables (prefix `ITADAKI_`), for the process only:
 
 | Variable | Use |

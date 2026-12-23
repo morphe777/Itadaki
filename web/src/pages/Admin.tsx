@@ -1,18 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from '@tanstack/react-router';
-import {
-  Check,
-  ChevronRight,
-  Copy,
-  Globe,
-  Loader2,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Trash2,
-  X,
-} from 'lucide-react';
-import { Fragment, useEffect, useState } from 'react';
+import { Check, ChevronRight, Copy, Loader2, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { EquipmentListEditor } from '@/components/Equipment';
 import { countryName, countryOptions, Flag } from '@/components/Flag';
 import { PageHeader } from '@/components/PageHeader';
@@ -20,7 +9,7 @@ import { PROFILE_ICONS, ProfileIcon } from '@/components/ProfileIcon';
 import { TagMerge } from '@/components/TagMerge';
 import { TypicalWeekTable } from '@/components/TypicalWeekTable';
 import { Button } from '@/components/ui/button';
-import { Badge, Card, EmptyState } from '@/components/ui/card';
+import { Badge } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Checkbox, compactField, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -30,8 +19,6 @@ import { Tip } from '@/components/ui/tooltip';
 import { WordListEditor } from '@/components/WordListEditor';
 import { errorText, useLang, useT } from '@/i18n';
 import {
-  type AiKind,
-  type AiProvider,
   type ApiToken,
   type AppConfig,
   api,
@@ -41,14 +28,13 @@ import {
   type MissingEquipment,
   type Person,
   type Profile,
-  type SearchKind,
-  type SearchProvider,
-  type SecretsStatus,
   SLOT_KEYS,
 } from '@/lib/api';
 import { useConfig, useSaveConfig } from '@/lib/hooks';
 import { useRowKeys } from '@/lib/rowKeys';
 import { bullets, cn, formatDate } from '@/lib/utils';
+import { AiSection, SearchSection } from './admin/Providers';
+import { Section } from './admin/Section';
 
 const csv = (xs: string[]) => xs.join(', ');
 const fromCsv = (s: string) =>
@@ -87,8 +73,20 @@ export function AdminPage() {
   useEffect(() => {
     if (ready && hash) document.getElementById(hash)?.scrollIntoView();
   }, [ready, hash]);
+  // What the draft started from. The AI and search blocks save at once: the other changes of the page stay unsaved.
+  const base = useRef<AppConfig | null>(null);
   useEffect(() => {
-    if (config.data) setDraft(structuredClone(config.data));
+    const next = config.data;
+    if (!next) return;
+    const from = base.current;
+    base.current = next;
+    setDraft((d) => {
+      if (!d || !from) return structuredClone(next);
+      const kept = (Object.keys(next) as (keyof AppConfig)[]).filter(
+        (k) => JSON.stringify(d[k]) !== JSON.stringify(from[k]),
+      );
+      return { ...structuredClone(next), ...Object.fromEntries(kept.map((k) => [k, d[k]])) };
+    });
   }, [config.data]);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(config.data);
   useEffect(() => {
@@ -99,11 +97,17 @@ export function AdminPage() {
   }, [dirty]);
   if (!draft || !config.data) return <p className="text-muted">{t('common.loading')}</p>;
   const set = (patch: Partial<AppConfig>) => setDraft({ ...draft, ...patch });
-  const submit = () =>
+  const submit = () => {
+    const before = base.current;
+    base.current = draft; // all of it is sent: what comes back replaces it
     save.mutate(draft, {
       onSuccess: () => toast(t('admin.saved')),
-      onError: (e) => toast(errorText(lang, e), { tone: 'error' }),
+      onError: (e) => {
+        base.current = before;
+        toast(errorText(lang, e), { tone: 'error' });
+      },
     });
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -155,18 +159,8 @@ export function AdminPage() {
             </>
           ) : (
             <>
-              <AiSection
-                draft={draft}
-                set={set}
-                saved={config.data}
-                saveConfig={() => save.mutateAsync(draft)}
-              />
-              <SearchSection
-                draft={draft}
-                set={set}
-                saved={config.data}
-                saveConfig={() => save.mutateAsync(draft)}
-              />
+              <AiSection saved={config.data} />
+              <SearchSection saved={config.data} />
               <Prompts draft={draft} set={set} />
               <Notifications draft={draft} set={set} />
               <Tokens />
@@ -210,40 +204,6 @@ export function AdminPage() {
 interface SectionProps {
   draft: AppConfig;
   set: (patch: Partial<AppConfig>) => void;
-}
-
-interface ProviderSectionProps extends SectionProps {
-  saved: AppConfig;
-  saveConfig: () => Promise<unknown>;
-}
-
-/** One section: title and help on the left, fields on the right (stacked on narrow screens). */
-function Section({
-  id,
-  title,
-  help,
-  note,
-  children,
-}: {
-  id: string;
-  title: string;
-  help?: string;
-  note?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section
-      id={id}
-      className="grid scroll-mt-20 gap-4 border-t border-border py-7 md:grid-cols-[220px_minmax(0,1fr)] md:gap-8"
-    >
-      <div className="md:sticky md:top-20 md:self-start">
-        <h2 className="text-lg font-semibold tracking-[-0.01em]">{title}</h2>
-        {help && <p className="mt-1 text-sm leading-5 text-muted">{help}</p>}
-        {note && <p className="mt-2 text-xs text-subtle">{note}</p>}
-      </div>
-      <Card className="flex min-w-0 flex-col gap-4">{children}</Card>
-    </section>
-  );
 }
 
 function General({ draft, set }: SectionProps) {
@@ -1085,360 +1045,6 @@ function PresenceGrid({
         );
       })}
     </div>
-  );
-}
-
-/** R-SEC-01: the key of one provider. Saved at once (not with the form), never shown back. The key of a provider
- * not saved yet: its button saves the configuration first, then the key. */
-function KeyField({
-  name,
-  label,
-  saved,
-  saveConfig,
-}: {
-  name: string;
-  label: string;
-  saved: boolean;
-  saveConfig: () => Promise<unknown>;
-}) {
-  const t = useT();
-  const confirm = useConfirm();
-  const lang = useLang();
-  const toast = useToast();
-  const qc = useQueryClient();
-  const status = useQuery({ queryKey: ['secrets'], queryFn: () => api.get<SecretsStatus>('/secrets') });
-  const [value, setValue] = useState('');
-  const save = useMutation({
-    mutationFn: async (v: string) => {
-      if (!saved) await saveConfig();
-      return api.put<SecretsStatus>('/secrets', { [name]: v });
-    },
-    onSuccess: (data, v) => {
-      qc.setQueryData(['secrets'], data);
-      setValue('');
-      toast(v ? t('admin.keySaved', { name: label }) : t('admin.keyDeleted', { name: label }));
-    },
-    onError: (e) => toast(errorText(lang, e), { tone: 'error' }),
-  });
-  const s = status.data?.[name];
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        <span className="text-sm font-medium text-muted">{t('admin.apiKey')}</span>
-        {s?.set ? (
-          <Badge tone="success">{t('admin.keySet', { hint: s.hint })}</Badge>
-        ) : (
-          <Badge>{t('admin.keyNotSet')}</Badge>
-        )}
-      </div>
-      <div className="flex gap-2">
-        <Input
-          type="password"
-          autoComplete="off"
-          aria-label={`${t('admin.apiKey')} ${label}`}
-          placeholder={s?.set ? t('admin.keyReplace') : t('admin.keyPaste')}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              if (value.trim()) save.mutate(value);
-            }
-          }}
-        />
-        <Tip title={t('common.save')} label={t(value.trim() ? 'admin.keySaveHint' : 'admin.keyPasteFirst')}>
-          <span>
-            <Button disabled={!value.trim() || save.isPending} onClick={() => save.mutate(value)}>
-              {t('common.save')}
-            </Button>
-          </span>
-        </Tip>
-        {saved && s?.set && (
-          <Tip title={t('admin.keyDelete')} label={t('tip.keyDelete')}>
-            <Button
-              size="icon"
-              variant="danger-ghost"
-              aria-label={t('admin.keyDelete')}
-              onClick={async () => {
-                if (await confirm(deleteAsk(t, t('admin.confirmDeleteKey', { name: label }))))
-                  save.mutate('');
-              }}
-            >
-              <Trash2 />
-            </Button>
-          </Tip>
-        )}
-      </div>
-      {!saved && <p className="text-xs text-subtle">{t('admin.keyAlsoSavesConfig')}</p>}
-    </div>
-  );
-}
-
-const AI_KINDS: AiKind[] = ['anthropic', 'openai', 'openrouter', 'openai_compatible'];
-const SEARCH_KINDS: SearchKind[] = ['tavily', 'brave', 'searxng'];
-
-/** A new provider id: its kind, then -2, -3… when taken (lowercase letters, digits and dashes). */
-function newId(kind: string, taken: string[]): string {
-  const base = kind.replace(/_/g, '-');
-  let id = base;
-  for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
-  return id;
-}
-
-function ProviderAvatar({ name }: { name: string }) {
-  return (
-    <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary-soft text-sm font-semibold text-primary">
-      {(name.trim()[0] ?? '?').toUpperCase()}
-    </span>
-  );
-}
-
-/** R-AI-01 / R-AI-02: AI providers (each with its key), and the model used by the engine. */
-function AiSection({ draft, set, saved, saveConfig }: ProviderSectionProps) {
-  const t = useT();
-  const confirm = useConfirm();
-  const lang = useLang();
-  const toast = useToast();
-  const savedIds = new Set(saved.ai_providers.map((p) => p.id));
-  const provider = draft.ai_providers.find((p) => p.id === draft.ai_model.provider_id);
-  const models = useMutation({
-    mutationFn: (id: string) => api.get<{ id: string; name: string }[]>(`/ai/providers/${id}/models`),
-    onSuccess: (list) => toast(t('admin.modelsLoaded', { count: list.length })),
-    onError: (e) => toast(errorText(lang, e), { tone: 'error' }),
-  });
-  const update = (id: string, patch: Partial<AiProvider>) =>
-    set({ ai_providers: draft.ai_providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
-  const add = (kind: AiKind) => {
-    const id = newId(
-      kind,
-      draft.ai_providers.map((p) => p.id),
-    );
-    set({ ai_providers: [...draft.ai_providers, { id, kind, name: t(`aiKind.${kind}`), base_url: '' }] });
-  };
-  const loaded = models.data && models.variables === draft.ai_model.provider_id ? models.data : [];
-  return (
-    <Section id="ai" title={t('admin.ai')} help={t('admin.aiHelp')}>
-      <div className="grid gap-x-4 gap-y-3 rounded-lg bg-surface-sunken/50 p-3 sm:grid-cols-[200px_minmax(0,1fr)]">
-        <Field label={t('admin.aiProvider')} hint={t('hint.aiProvider')}>
-          <Select
-            value={draft.ai_model.provider_id}
-            onChange={(e) => set({ ai_model: { provider_id: e.target.value, model: '' } })}
-          >
-            {!provider && <option value="">—</option>}
-            {draft.ai_providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label={t('admin.model')} hint={t('hint.model')}>
-          <div className="flex gap-2">
-            <Input
-              list="ai-models"
-              value={draft.ai_model.model}
-              placeholder={provider?.kind === 'anthropic' ? 'claude-opus-5-5' : t('admin.modelPlaceholder')}
-              onChange={(e) => set({ ai_model: { ...draft.ai_model, model: e.target.value } })}
-            />
-            <datalist id="ai-models">
-              {loaded.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </datalist>
-            <Tip title={t('admin.loadModels')} label={t('admin.loadModelsHint')}>
-              <span className="shrink-0">
-                <Button
-                  disabled={!provider || !savedIds.has(provider.id) || models.isPending}
-                  onClick={() => provider && models.mutate(provider.id)}
-                >
-                  {models.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-                  {t('admin.loadModels')}
-                </Button>
-              </span>
-            </Tip>
-          </div>
-        </Field>
-      </div>
-      <ul className="flex flex-col gap-3">
-        {draft.ai_providers.map((p) => (
-          <li key={p.id} className="flex flex-col gap-3 rounded-lg border border-border p-3">
-            <div className="flex items-center gap-3">
-              <ProviderAvatar name={p.name} />
-              <div className="grid min-w-0 flex-1 gap-x-3 gap-y-2 sm:grid-cols-2">
-                <Field label={t('admin.providerName')} hint={t('hint.providerName')}>
-                  <Input value={p.name} onChange={(e) => update(p.id, { name: e.target.value })} required />
-                </Field>
-                <div className="flex flex-col gap-1">
-                  <span className="text-sm font-medium text-muted">{t('admin.providerKind')}</span>
-                  <span className="flex h-9 items-center gap-2 text-sm">
-                    {t(`aiKind.${p.kind}`)}
-                    {p.id === draft.ai_model.provider_id && <Badge tone="primary">{t('admin.inUse')}</Badge>}
-                  </span>
-                </div>
-              </div>
-              <Tip
-                title={t('common.delete')}
-                label={
-                  p.id === draft.ai_model.provider_id ? t('admin.providerInUse') : t('tip.providerDelete')
-                }
-              >
-                <span className="self-start">
-                  <Button
-                    size="icon"
-                    variant="danger-ghost"
-                    aria-label={t('common.delete')}
-                    disabled={p.id === draft.ai_model.provider_id}
-                    onClick={async () => {
-                      if (await confirm(deleteAsk(t, t('admin.confirmDeleteProvider', { name: p.name }))))
-                        set({ ai_providers: draft.ai_providers.filter((x) => x.id !== p.id) });
-                    }}
-                  >
-                    <Trash2 />
-                  </Button>
-                </span>
-              </Tip>
-            </div>
-            {p.kind === 'openai_compatible' && (
-              <Field label={t('admin.baseUrl')} hint={t('hint.baseUrl')}>
-                <Input
-                  type="url"
-                  required
-                  placeholder="https://llm.example.test/v1"
-                  value={p.base_url}
-                  onChange={(e) => update(p.id, { base_url: e.target.value })}
-                />
-              </Field>
-            )}
-            <KeyField name={`ai:${p.id}`} label={p.name} saved={savedIds.has(p.id)} saveConfig={saveConfig} />
-          </li>
-        ))}
-      </ul>
-      <AddMenu kinds={AI_KINDS} label={(k) => t(`aiKind.${k}`)} onAdd={add} />
-      <label className="flex items-start gap-2 text-sm">
-        <Checkbox
-          className="mt-0.5"
-          checked={draft.claude_web_search}
-          onChange={(e) => set({ claude_web_search: e.target.checked })}
-        />
-        <span>
-          {t('admin.claudeWebSearch')}
-          <span className="block text-xs text-muted">{t('hint.claudeWebSearch')}</span>
-        </span>
-      </label>
-    </Section>
-  );
-}
-
-/** « + OpenAI », « + OpenRouter »… one small button per kind. */
-function AddMenu<K extends string>({
-  kinds,
-  label,
-  onAdd,
-}: {
-  kinds: K[];
-  label: (k: K) => string;
-  onAdd: (k: K) => void;
-}) {
-  const t = useT();
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      <span className="mr-1 text-sm text-muted">{t('common.add')} :</span>
-      {kinds.map((k) => (
-        <Button key={k} size="sm" variant="ghost" className="text-primary" onClick={() => onAdd(k)}>
-          <Plus />
-          {label(k)}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
-/** R-SEARCH-01: internet search providers; every enabled one is queried by the engine. */
-function SearchSection({ draft, set, saved, saveConfig }: ProviderSectionProps) {
-  const t = useT();
-  const confirm = useConfirm();
-  const savedIds = new Set(saved.search_providers.map((p) => p.id));
-  const update = (id: string, patch: Partial<SearchProvider>) =>
-    set({ search_providers: draft.search_providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
-  const add = (kind: SearchKind) => {
-    const id = newId(
-      kind,
-      draft.search_providers.map((p) => p.id),
-    );
-    set({
-      search_providers: [
-        ...draft.search_providers,
-        { id, kind, name: t(`searchKind.${kind}`), url: '', enabled: true },
-      ],
-    });
-  };
-  return (
-    <Section id="search" title={t('admin.search')} help={t('admin.searchHelp')}>
-      {draft.search_providers.length === 0 && (
-        <EmptyState icon={<Globe />}>{t('admin.searchEmpty')}</EmptyState>
-      )}
-      <ul className="flex flex-col gap-3">
-        {draft.search_providers.map((p) => (
-          <li
-            key={p.id}
-            className={cn(
-              'flex flex-col gap-3 rounded-lg border border-border p-3',
-              !p.enabled && 'opacity-70',
-            )}
-          >
-            <div className="flex items-center gap-3">
-              <ProviderAvatar name={p.name} />
-              <div className="min-w-0 flex-1">
-                <Input
-                  aria-label={t('admin.providerName')}
-                  className={cn(compactField, 'max-w-72 font-medium')}
-                  value={p.name}
-                  onChange={(e) => update(p.id, { name: e.target.value })}
-                  required
-                />
-                <span className="mt-0.5 block text-xs text-muted">{t(`searchKind.${p.kind}`)}</span>
-              </div>
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={p.enabled} onChange={(e) => update(p.id, { enabled: e.target.checked })} />
-                {t('admin.enabled')}
-              </label>
-              <Button
-                size="icon"
-                variant="danger-ghost"
-                aria-label={t('common.delete')}
-                onClick={async () => {
-                  if (await confirm(deleteAsk(t, t('admin.confirmDeleteProvider', { name: p.name }))))
-                    set({ search_providers: draft.search_providers.filter((x) => x.id !== p.id) });
-                }}
-              >
-                <Trash2 />
-              </Button>
-            </div>
-            {p.kind === 'searxng' ? (
-              <Field label={t('admin.searxngUrl')} hint={t('hint.searxngUrl')}>
-                <Input
-                  type="url"
-                  required
-                  placeholder="https://search.example.test"
-                  value={p.url}
-                  onChange={(e) => update(p.id, { url: e.target.value })}
-                />
-              </Field>
-            ) : (
-              <KeyField
-                name={`search:${p.id}`}
-                label={p.name}
-                saved={savedIds.has(p.id)}
-                saveConfig={saveConfig}
-              />
-            )}
-          </li>
-        ))}
-      </ul>
-      <AddMenu kinds={SEARCH_KINDS} label={(k) => t(`searchKind.${k}`)} onAdd={add} />
-    </Section>
   );
 }
 

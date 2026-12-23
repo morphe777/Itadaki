@@ -2,6 +2,21 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the complete menu generation.
 
+## [0.8.9] - 2026-12-23
+### Added
+- Internet search: choose how the engines are used. All at once (as before), each in turn, or the first one with the next as spares. Their order is set in the table.
+- Each AI provider keeps its own model: changing provider no longer empties the field.
+- Servers of the local network (OpenAI-compatible API, SearXNG): certificates signed by a private authority are accepted when the authority is known to the system, or put in the data folder as `ca.crt`.
+
+### Changed
+- Administration: the AI providers and the search engines are tables. Adding and editing happen in a window, where the API key now is. Both blocks save at once.
+- Administration: the model list can be read before the provider is saved.
+- Administration: « Claude's built-in web search » is in the internet search block, and its help says when it is used.
+- API: `GET /api/ai/providers/{id}/models` becomes `POST /api/ai/models`.
+
+### Fixed
+- A certificate refused is explained in plain words.
+
 ## [0.8.8] - 2026-12-22
 ### Fixed
 - Internet search with several providers: their results alternate. Only the first pages found are read, and those of the first provider took every place. Same for the photos.

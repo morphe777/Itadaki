@@ -281,3 +281,72 @@ test('R-PLACE-05: a dish dragged out of the table leaves its meal, and stays to 
   await expect(page.getByText('Soupe dehors e2e').first()).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/week.png`, fullPage: true });
 });
+
+test('R-AI-01, R-SEARCH-04: providers in tables, edited in a window, saved at once', async ({ page }) => {
+  await login(page);
+  await page.goto('/administration');
+  await page.getByLabel('Ville').fill('Brouillonville'); // not saved: must survive what the tables save
+  await page.getByRole('tab', { name: 'Technique' }).click();
+  const ai = page.locator('#ai');
+  const dialog = page.locator('dialog[open]');
+  await expect(ai.getByLabel("Clé d'API")).toHaveCount(0); // the key is in the window only
+  await ai.getByRole('button', { name: 'Ajouter un fournisseur' }).click();
+  await dialog.getByLabel('Nom affiché').fill('Local e2e');
+  await dialog.getByLabel("Adresse de l'API").fill('https://llm.example.test/v1');
+  await dialog.getByLabel("Clé d'API").fill('invented-key-4321');
+  await dialog.getByLabel('Modèle', { exact: true }).fill('small-model');
+  await dialog.getByLabel('Modèle', { exact: true }).press('Enter');
+  await expect(dialog).toHaveCount(0);
+  const row = ai.getByRole('row', { name: /Local e2e/ });
+  await expect(row).toContainText('small-model');
+  await expect(row).toContainText('…4321');
+  await row.getByRole('radio').click();
+  await expect(row.getByRole('radio')).toBeChecked();
+  await expect(row.getByRole('button', { name: 'Supprimer « Local e2e »' })).toBeDisabled();
+  // Changed again: the key left empty stays; a click outside saves (R-DIALOG-01).
+  await row.getByRole('button', { name: 'Modifier « Local e2e »' }).click();
+  await dialog.getByLabel('Modèle', { exact: true }).fill('big-model');
+  await page.mouse.click(10, 450);
+  await expect(row).toContainText('big-model');
+  await expect(row).toContainText('…4321');
+
+  const search = page.locator('#search');
+  await expect(search.getByText('Recherche internet intégrée de Claude')).toBeVisible();
+  const add = async (kind: string, name: string) => {
+    await search.getByRole('button', { name: 'Ajouter un moteur' }).click();
+    await dialog.getByLabel('Type').selectOption({ label: kind });
+    await dialog.getByLabel('Nom affiché').fill(name);
+    if (kind === 'SearXNG') await dialog.getByLabel('Adresse de SearXNG').fill('https://search.example.test');
+    await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(search.getByRole('row', { name: new RegExp(name) })).toBeVisible();
+  };
+  await add('SearXNG', 'Moteur un');
+  await add('Tavily', 'Moteur deux');
+  await search.getByRole('button', { name: 'Monter « Moteur deux »' }).click();
+  await expect(search.getByRole('row').nth(1)).toContainText('Moteur deux');
+  await search.getByLabel('Activer « Moteur un »').click();
+  await expect(search.getByLabel('Activer « Moteur un »')).not.toBeChecked();
+  await search.getByLabel('Utilisation des moteurs').selectOption({ label: 'Chacun son tour (round robin)' });
+  await expect(page.getByLabel('Utilisation des moteurs')).toBeEnabled();
+  if (process.env.SHOTS) {
+    await page.screenshot({ path: `${process.env.SHOTS}/providers.png` });
+    await ai.getByRole('button', { name: 'Modifier « Local e2e »' }).click();
+    await page.screenshot({ path: `${process.env.SHOTS}/provider-dialog.png` });
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 375, height: 800 });
+    await ai.screenshot({ path: `${process.env.SHOTS}/providers-375.png` });
+    await search.screenshot({ path: `${process.env.SHOTS}/search-375.png` });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+  await page.getByRole('tab', { name: 'Maison' }).click();
+  await expect(page.getByLabel('Ville')).toHaveValue('Brouillonville');
+  await page.getByRole('button', { name: 'Annuler' }).click();
+  await page.goto('/administration#technical');
+  await expect(search.getByLabel('Utilisation des moteurs')).toHaveValue('rotate');
+  // Left as it was found, for the other tests.
+  for (const name of ['Moteur un', 'Moteur deux']) {
+    await search.getByRole('button', { name: `Supprimer « ${name} »` }).click();
+    await dialog.getByRole('button', { name: 'Supprimer' }).click();
+    await expect(search.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
+  }
+});

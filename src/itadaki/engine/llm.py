@@ -11,6 +11,8 @@ from typing import Any, Protocol, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from itadaki.tls import trusted
+
 log = logging.getLogger("itadaki.llm")
 
 T = TypeVar("T", bound=BaseModel)
@@ -129,6 +131,7 @@ class OpenAICompatibleLLM:
                     },
                 },
                 timeout=600,
+                verify=trusted(),
             )
             data = r.json() if r.status_code < 400 else {}
             choice = (data.get("choices") or [{}])[0]

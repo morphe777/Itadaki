@@ -358,7 +358,7 @@ def test_R_SEC_01_api_keys_set_in_administration_are_never_returned(client):
     h = {"authorization": f"Bearer {token}"}
     assert client.get("/api/secrets", headers=h).status_code == 403
     assert client.put("/api/secrets", json={"ai:anthropic": "x"}, headers=h).status_code == 403
-    assert client.get("/api/ai/providers/anthropic/models", headers=h).status_code == 403
+    assert client.post("/api/ai/models", json={}, headers=h).status_code == 403
 
 
 def test_R_AI_01_providers_are_validated(client):
@@ -379,8 +379,35 @@ def test_R_AI_01_providers_are_validated(client):
 
 
 def test_R_AI_02_models_need_the_provider_key(client):
-    assert client.get("/api/ai/providers/anthropic/models").status_code == 409
-    assert client.get("/api/ai/providers/nope/models").status_code == 404
+    provider = {"id": "anthropic", "kind": "anthropic", "name": "A"}
+    assert client.post("/api/ai/models", json={"provider": provider}).status_code == 409
+
+
+def test_R_AI_02_models_of_a_provider_not_saved_yet(client, monkeypatch):
+    from itadaki.engine import service
+
+    asked = []
+    monkeypatch.setattr(service, "list_models", lambda p, key: asked.append((p.url(), key)) or [])
+    new = {"id": "local", "kind": "openai_compatible", "name": "L", "base_url": "http://llm.example.test/v1"}
+    assert client.post("/api/ai/models", json={"provider": new, "key": " typed "}).status_code == 200
+    client.put("/api/secrets", json={"ai:anthropic": "stored-key"})
+    known = {"id": "anthropic", "kind": "anthropic", "name": "A"}
+    client.post("/api/ai/models", json={"provider": known})
+    assert asked == [("http://llm.example.test/v1", "typed"), ("", "stored-key")]
+    assert set(client.get("/api/secrets").json()) == {"ai:anthropic"}  # nothing saved
+
+
+def test_R_AI_02_each_provider_keeps_its_model(client):
+    # Before 0.8.9, only the model in use was stored.
+    providers = [{"id": "anthropic", "kind": "anthropic", "name": "A"}, {"id": "or", "kind": "openrouter", "name": "O"}]
+    configure(client, ai_providers=providers, ai_model={"provider_id": "or", "model": "vendor/x"})
+    cfg = client.get("/api/config").json()
+    assert [p["model"] for p in cfg["ai_providers"]] == ["", "vendor/x"]
+    cfg["ai_providers"][0]["model"] = "claude-a"
+    configure(client, ai_providers=cfg["ai_providers"], ai_model={"provider_id": "anthropic", "model": "claude-a"})
+    cfg = client.get("/api/config").json()
+    assert cfg["ai_model"] == {"provider_id": "anthropic", "model": "claude-a"}
+    assert cfg["ai_providers"][1]["model"] == "vendor/x"
 
 
 def test_R_AI_01_config_of_version_0_1_is_taken_over():

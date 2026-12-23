@@ -46,6 +46,7 @@ from itadaki.services import (
     slot_max_minutes,
     store_menu,
 )
+from itadaki.tls import trusted
 
 log = logging.getLogger("itadaki.engine")
 
@@ -68,7 +69,7 @@ def make_llm(settings: Settings, cfg: AppConfig, secrets: Secrets) -> LLM:
 
 
 def make_search(cfg: AppConfig, secrets: Secrets) -> Callable[[str], list[websearch.WebResult]] | None:
-    """R-SEARCH-01: every enabled search provider (with its key when it needs one), merged."""
+    """R-SEARCH-01: the enabled search providers (with their key when they need one), used as R-SEARCH-04 says."""
     searches: list[Callable[[str], list[websearch.WebResult]]] = []
     for s in cfg.search_providers:
         key = secrets.get(s.secret_name())
@@ -80,11 +81,11 @@ def make_search(cfg: AppConfig, secrets: Secrets) -> Callable[[str], list[websea
             searches.append(partial(websearch.brave, key))
         else:
             searches.append(partial(websearch.searxng, s.url))
-    return websearch.combined(searches) if searches else None
+    return websearch.by_mode(cfg.search_mode, searches) if searches else None
 
 
 def make_image_search(cfg: AppConfig, secrets: Secrets) -> Callable[[str], list[websearch.ImageResult]] | None:
-    """R-PHOTO-03: every enabled search provider, asked for pictures, merged."""
+    """R-PHOTO-03: the same search providers, asked for pictures."""
     searches: list[Callable[[str], list[websearch.ImageResult]]] = []
     for s in cfg.search_providers:
         key = secrets.get(s.secret_name())
@@ -96,7 +97,7 @@ def make_image_search(cfg: AppConfig, secrets: Secrets) -> Callable[[str], list[
             searches.append(partial(websearch.brave_images, key))
         else:
             searches.append(partial(websearch.searxng_images, s.url))
-    return websearch.combined(searches) if searches else None
+    return websearch.by_mode(cfg.search_mode, searches) if searches else None
 
 
 def uses_claude_web_search(cfg: AppConfig) -> bool:
@@ -117,7 +118,13 @@ def list_models(provider: AiProvider, key: str) -> list[dict[str, str]]:
             client = anthropic.Anthropic(api_key=key, timeout=30)
             return [{"id": m.id, "name": m.display_name} for m in client.models.list(limit=100)]
         params = {"supported_parameters": "structured_outputs"} if provider.kind == "openrouter" else {}
-        r = httpx.get(f"{provider.url()}/models", headers={"Authorization": f"Bearer {key}"}, params=params, timeout=30)
+        r = httpx.get(
+            f"{provider.url()}/models",
+            headers={"Authorization": f"Bearer {key}"},
+            params=params,
+            timeout=30,
+            verify=trusted(),
+        )
         r.raise_for_status()
         items = r.json().get("data", [])
         return sorted(
@@ -128,6 +135,10 @@ def list_models(provider: AiProvider, key: str) -> list[dict[str, str]]:
         raise
     except Exception as exc:
         log.warning("list_models_failed", extra={"provider": provider.id, "error": str(exc)})
+        if "certificate is not valid for" in str(exc):
+            raise HTTPException(502, "certificate made for another host name") from exc
+        if "CERTIFICATE_VERIFY_FAILED" in str(exc):
+            raise HTTPException(502, "certificate not trusted: put its authority in ca.crt (data folder)") from exc
         raise HTTPException(502, f"provider unreachable: {exc}") from exc
 
 

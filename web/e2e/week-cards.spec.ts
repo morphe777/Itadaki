@@ -2,6 +2,16 @@ import { expect, type Page, test } from '@playwright/test';
 import { login } from './helpers';
 
 /** The week as the API gives it, changed on its way to the page: the fake AI makes neither remarks nor countries. */
+/** The week as if it started on Tuesday 22 December 2026, whatever the day the tests run. */
+function from22December(week: Record<string, unknown>) {
+  const days = Date.parse('2026-12-22') - Date.parse(week.start_date as string);
+  const moved = JSON.stringify(week).replace(
+    /"\d{4}-\d{2}-\d{2}"/g,
+    (d) => `"${new Date(Date.parse(d.slice(1, -1)) + days).toISOString().slice(0, 10)}"`,
+  );
+  Object.assign(week, JSON.parse(moved));
+}
+
 async function changeWeek(page: Page, change: (week: Record<string, unknown>) => void) {
   await page.route('**/api/weeks/by-date/**', async (route) => {
     const response = await route.fetch();
@@ -69,6 +79,7 @@ test('R-MENU-09: one short line per remark, the details on hover and in place; e
 
 test('R-MENU-09: the remarks are grouped by type, each with its meals', async ({ page }) => {
   await changeWeek(page, (w) => {
+    from22December(w);
     const one = (position: number, short: string) => ({
       position,
       short,
@@ -608,6 +619,7 @@ test('D-37: the A5 menu in black, noon and evening of every day, lines for notes
   let lastNoon = false;
   let short = true;
   await changeWeek(page, (w) => {
+    from22December(w);
     const rest = { recipe_id: null, country: '', minutes: 30, known_plate: false, source: 'known' };
     const more = { reason: '', photo_url: '', component_ids: [], recipe_status: '', status: 'kept' };
     w.proposals = [...Array(14).keys()].map((i) => ({

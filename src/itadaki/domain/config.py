@@ -102,6 +102,7 @@ class TypicalSlot(BaseModel):
 
 AiKind = Literal["anthropic", "openai", "openrouter", "openai_compatible"]
 SearchKind = Literal["tavily", "brave", "searxng"]
+SearchMode = Literal["all", "rotate", "first"]
 PROVIDER_ID = r"^[a-z0-9][a-z0-9-]{0,39}$"
 
 # R-AI-01: base URL of each kind; « openai_compatible » takes the one set in Administration (Mistral, Groq, a
@@ -119,6 +120,7 @@ class AiProvider(BaseModel):
     kind: AiKind
     name: str = Field(min_length=1, max_length=60)
     base_url: str = ""  # only for openai_compatible
+    model: str = ""  # R-AI-02: the model chosen at this provider
 
     def secret_name(self) -> str:
         return f"ai:{self.id}"
@@ -128,14 +130,14 @@ class AiProvider(BaseModel):
 
 
 class AiModel(BaseModel):
-    """R-AI-02: the model used by the menu engine and « idea to recipe »: one model of one configured provider."""
+    """R-AI-02: the model used by the menu engine and « idea to recipe »: the one of the provider in use."""
 
     provider_id: str = "anthropic"
     model: str = "claude-opus-5-5"
 
 
 class SearchProvider(BaseModel):
-    """R-SEARCH-01: an internet search provider. Every enabled one is queried. Key (if any) in ``search:<id>``."""
+    """R-SEARCH-01: an internet search provider, used when enabled. Key (if any) in ``search:<id>``."""
 
     id: str = Field(pattern=PROVIDER_ID)
     kind: SearchKind
@@ -200,6 +202,8 @@ class AppConfig(BaseModel):
     # R-SEARCH-02: Claude's own web search, only when the model is a Claude model (Anthropic provider).
     claude_web_search: bool = True
     search_providers: list[SearchProvider] = Field(default_factory=list)
+    # R-SEARCH-04: every enabled provider at once, each in turn, or the first of the list and the next as a spare.
+    search_mode: SearchMode = "all"
     shopping_categories: list[str] = Field(default_factory=lambda: list(DEFAULT_SHOPPING_CATEGORIES))
     habits: list[ListItem] = Field(default_factory=list)
     consumables: list[ListItem] = Field(default_factory=list)
@@ -263,6 +267,15 @@ class AppConfig(BaseModel):
         for s in self.search_providers:
             if s.kind == "searxng" and not re.match(r"^https?://", s.url):
                 raise ValueError(f"search provider {s.id}: URL required (http:// or https://)")
+        return self
+
+    @model_validator(mode="after")
+    def _model_in_use(self) -> AppConfig:
+        """R-AI-02: each provider keeps its model. Before 0.8.9 only the one in use was stored, in ai_model."""
+        provider = self.ai_provider()
+        if provider is not None:
+            provider.model = provider.model or self.ai_model.model
+            self.ai_model.model = provider.model
         return self
 
     @model_validator(mode="after")
