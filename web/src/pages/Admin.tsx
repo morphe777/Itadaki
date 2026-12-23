@@ -29,6 +29,7 @@ import {
   type Person,
   type Profile,
   SLOT_KEYS,
+  type Store,
 } from '@/lib/api';
 import { useConfig, useSaveConfig } from '@/lib/hooks';
 import { useRowKeys } from '@/lib/rowKeys';
@@ -50,7 +51,17 @@ const lines = (s: string) =>
 
 /** Two kinds of settings: the life of the house, and what makes the app run. */
 const TABS = {
-  home: ['general', 'typicalWeek', 'profiles', 'people', 'constraints', 'engine', 'discovery', 'shopping'],
+  home: [
+    'general',
+    'typicalWeek',
+    'profiles',
+    'people',
+    'constraints',
+    'engine',
+    'discovery',
+    'shopping',
+    'stores',
+  ],
   technical: ['ai', 'search', 'prompts', 'notifications', 'tokens'],
 } as const;
 type AdminTab = keyof typeof TABS;
@@ -156,6 +167,7 @@ export function AdminPage() {
               <Engine draft={draft} set={set} />
               <DiscoverySettings draft={draft} set={set} />
               <ShoppingSettings draft={draft} set={set} />
+              <Stores draft={draft} set={set} />
             </>
           ) : (
             <>
@@ -925,6 +937,110 @@ function ShoppingSettings({ draft, set }: SectionProps) {
           onChange={(consumables) => set({ consumables })}
         />
       </div>
+    </Section>
+  );
+}
+
+/** R-STORE-01, R-ORDER-01: the stores, and when a second order is worth it. */
+function Stores({ draft, set }: SectionProps) {
+  const t = useT();
+  const rows = useRowKeys(draft.stores.length);
+  const change = (n: number, patch: Partial<Store>) =>
+    set({ stores: draft.stores.map((s, i) => (i === n ? { ...s, ...patch } : s)) });
+  const add = () => {
+    let n = draft.stores.length + 1;
+    while (draft.stores.some((s) => s.id === `store-${n}`)) n += 1;
+    const blank = {
+      id: `store-${n}`,
+      name: '',
+      domain: '',
+      search_url: '',
+      enabled: true,
+      min_order: 0,
+      fee: 0,
+    };
+    set({ stores: [...draft.stores, blank] });
+  };
+  return (
+    <Section id="stores" title={t('admin.stores')} help={t('admin.storesHelp')}>
+      {draft.stores.map((s, n) => (
+        <fieldset
+          key={rows.keys[n]}
+          className="grid items-end gap-3 border-b border-border pb-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_110px_110px_auto]"
+        >
+          <legend className="sr-only">{s.name || t('admin.storeNew')}</legend>
+          <Field label={t('recipes.name')}>
+            <Input
+              value={s.name}
+              required
+              maxLength={60}
+              onChange={(e) => change(n, { name: e.target.value })}
+            />
+          </Field>
+          <Field label={t('admin.storeDomain')} hint={t('hint.storeDomain')}>
+            <Input
+              value={s.domain}
+              placeholder="magasin.fr"
+              onChange={(e) =>
+                change(n, {
+                  domain: e.target.value
+                    .trim()
+                    .toLowerCase()
+                    .replace(/^https?:\/\/(www\.)?|\/.*$/g, ''),
+                })
+              }
+            />
+          </Field>
+          <Field label={t('admin.storeMin')} hint={t('hint.storeMin')}>
+            <Input
+              type="number"
+              min={0}
+              step="any"
+              value={s.min_order}
+              onChange={(e) => change(n, { min_order: Number(e.target.value) })}
+            />
+          </Field>
+          <Field label={t('admin.storeFee')} hint={t('hint.storeFee')}>
+            <Input
+              type="number"
+              min={0}
+              step="any"
+              value={s.fee}
+              onChange={(e) => change(n, { fee: Number(e.target.value) })}
+            />
+          </Field>
+          <div className="flex h-9 items-center gap-3">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={s.enabled} onChange={(e) => change(n, { enabled: e.target.checked })} />
+              {t('admin.storeUsed')}
+            </label>
+            <Button
+              size="icon-sm"
+              variant="danger-ghost"
+              aria-label={`${t('common.delete')} ${s.name}`}
+              onClick={() => {
+                rows.remove(n);
+                set({ stores: draft.stores.filter((_, i) => i !== n) });
+              }}
+            >
+              <Trash2 />
+            </Button>
+          </div>
+        </fieldset>
+      ))}
+      <Button size="sm" variant="ghost" className="self-start text-primary" onClick={add}>
+        <Plus />
+        {t('common.add')}
+      </Button>
+      <Field label={t('admin.secondOrder')} hint={t('hint.secondOrder')} className="max-w-64">
+        <Input
+          type="number"
+          min={0}
+          step="any"
+          value={draft.second_order_saving}
+          onChange={(e) => set({ second_order_saving: Number(e.target.value) })}
+        />
+      </Field>
     </Section>
   );
 }

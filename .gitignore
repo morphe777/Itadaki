@@ -1,5 +1,6 @@
 # Real data, secrets, personal files: never in Git (public repository)
 data/
+temp/
 *.db
 *.db-*
 .env

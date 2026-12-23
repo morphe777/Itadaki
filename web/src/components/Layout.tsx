@@ -7,6 +7,7 @@ import {
   CookingPot,
   LogOut,
   Moon,
+  Package,
   Search,
   Settings,
   ShoppingBasket,
@@ -26,6 +27,7 @@ import { Tip } from './ui/tooltip';
 const NAV = [
   { to: '/', key: 'nav.week', icon: CalendarDays },
   { to: '/courses', key: 'nav.shopping', icon: ShoppingBasket },
+  { to: '/produits', key: 'nav.products', icon: Package },
   { to: '/recettes', key: 'nav.recipes', icon: BookOpen },
   { to: '/cuisine', key: 'nav.kitchen', icon: CookingPot },
   { to: '/noter', key: 'nav.rate', icon: Star },
@@ -67,14 +69,14 @@ export function Layout() {
             className="flex items-center gap-2 justify-self-start text-[17px] font-bold tracking-[-0.02em] text-bar-active"
           >
             <img src="/icon.svg" alt="" className="size-8 rounded-lg" />
-            Itadaki
+            <span className="max-lg:sr-only">Itadaki</span>
           </Link>
           <nav className="flex items-center gap-1">
             {NAV.map((n) => (
               <Link
                 key={n.to}
                 to={n.to}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 max-lg:px-2.5 text-sm font-medium whitespace-nowrap text-bar-foreground hover:bg-white/10 hover:text-bar-active pointer-coarse:h-11"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 max-lg:px-2 text-sm font-medium whitespace-nowrap text-bar-foreground hover:bg-white/10 hover:text-bar-active pointer-coarse:h-11"
                 activeProps={{ className: 'text-bar-active! font-bold' }}
                 activeOptions={{ exact: n.to === '/' }}
               >

@@ -64,7 +64,7 @@ function useOpenFromSearch<T>(
   useEffect(() => {
     if (openId === undefined) return;
     const forget = () =>
-      navigate({ to: '/recettes', search: (s) => ({ ...s, open: undefined }), replace: true });
+      navigate({ to: '/recettes', search: ({ tab }) => ({ tab: tab as Tab | undefined }), replace: true });
     load(openId)
       .then((item) => {
         open(item);
@@ -435,7 +435,7 @@ function ComponentList({ openId }: { openId?: number }) {
             key: 'minutes',
             label: t('components.minutes'),
             value: (r) => r.minutes,
-            className: 'w-32',
+            className: 'w-32 text-center tabular',
             render: (r) => r.minutes ?? '',
           },
           { key: 'tags', label: t('recipes.tags'), value: (r) => r.tags.join(', ') },

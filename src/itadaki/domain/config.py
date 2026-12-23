@@ -165,6 +165,31 @@ class ListItem(BaseModel):
     category: str = ""
 
 
+class Store(BaseModel):
+    """R-STORE-01: a shop the products are bought from. domain: its website, to recognise and to look for a product."""
+
+    id: str = Field(pattern=PROVIDER_ID)
+    name: str = Field(min_length=1, max_length=60)
+    domain: str = Field(default="", max_length=120, pattern=r"^([a-z0-9-]+(\.[a-z0-9-]+)+)?$")
+    search_url: str = Field(default="", max_length=300, pattern=r"^(https://.*\{q\}.*)?$")  # opened by the user
+    enabled: bool = True
+    min_order: float = Field(default=0, ge=0, le=1000)
+    fee: float = Field(default=0, ge=0, le=100)  # delivery or preparation
+
+
+def default_stores() -> list[Store]:
+    return [
+        Store(id="carrefour", name="Carrefour", domain="carrefour.fr", search_url="https://www.carrefour.fr/s?q={q}"),
+        Store(
+            id="intermarche",
+            name="Intermarché",
+            domain="intermarche.com",
+            search_url="https://www.intermarche.com/recherche/{q}",
+        ),
+        Store(id="lafourche", name="La Fourche", domain="lafourche.fr", search_url="https://lafourche.fr/search?q={q}"),
+    ]
+
+
 def default_typical_week() -> list[TypicalSlot]:
     return [TypicalSlot(key=k) for k in SLOT_KEYS]
 
@@ -207,6 +232,8 @@ class AppConfig(BaseModel):
     shopping_categories: list[str] = Field(default_factory=lambda: list(DEFAULT_SHOPPING_CATEGORIES))
     habits: list[ListItem] = Field(default_factory=list)
     consumables: list[ListItem] = Field(default_factory=list)
+    stores: list[Store] = Field(default_factory=default_stores, max_length=10)  # R-STORE-01
+    second_order_saving: float = Field(default=10, ge=0, le=500)  # R-ORDER-01, in euros
     # R-PUSH-01: hour of the morning rating reminder, Paris time (« 09:00 »); "" = no reminder.
     rating_reminder: str = Field(default="09:00", pattern=r"^(([01]\d|2[0-3]):[0-5]\d)?$")
 
@@ -222,6 +249,13 @@ class AppConfig(BaseModel):
     discovery_ideas_share: int = Field(default=30, ge=0, le=100)  # % of the titles taken from the ideas
     discovery_keywords: list[Word] = Field(default_factory=list, max_length=60)  # R-DISC-08: tastes, favoured
     discovery_excluded: list[Word] = Field(default_factory=list, max_length=60)  # R-DISC-09: never looked for
+
+    @field_validator("stores")
+    @classmethod
+    def _stores(cls, v: list[Store]) -> list[Store]:
+        if len({s.id for s in v}) != len(v):
+            raise ValueError("store ids must be unique")
+        return v
 
     @field_validator("discovery_keywords", "discovery_excluded")
     @classmethod
@@ -288,6 +322,9 @@ class AppConfig(BaseModel):
             if s.profile not in ids:
                 s.profile = ""
         return self
+
+    def store(self, store_id: str) -> Store | None:
+        return next((s for s in self.stores if s.id == store_id), None)
 
     def profile(self, profile_id: str) -> Profile | None:
         return next((p for p in self.profiles if p.id == profile_id), None)

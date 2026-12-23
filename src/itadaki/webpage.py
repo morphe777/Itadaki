@@ -122,6 +122,13 @@ def read(url: str, html: str) -> Page:
     return Page(url, " ".join(reader.title.split()), recipe, text, urljoin(url, image) if image else "")
 
 
+def json_blocks(html: str) -> list[str]:
+    """The JSON-LD blocks of a page, as text."""
+    reader = _Reader()
+    reader.feed(html)
+    return reader.json_ld
+
+
 def download(url: str) -> tuple[str, str]:
     """The HTML of the page at url (redirects checked one by one), with its final address."""
     with httpx.Client(timeout=20, follow_redirects=False, headers={"User-Agent": "Mozilla/5.0 Itadaki"}) as client:

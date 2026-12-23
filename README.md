@@ -10,6 +10,7 @@ Plans the family's weekly menu with an AI menu engine, then builds the shopping 
 - Discovery engine: complete recipes (quantities, steps, photo) found on the internet, best rated page first, stocked every night or on request, never a dish already known or rejected.
 - Composed plates: one protein, one starch, one to four vegetables and a sauce, with starter components. A plate rated « Make again » is kept, with its photo, and proposed first.
 - Shopping list computed from the placed meals, scaled to the number of guests: one line per ingredient (quantities summed, unit spellings merged), grouped by store category.
+- Products: invoices of Carrefour Drive (PDF) imported, scores and composition from Open Food Facts, dated prices in several stores, ingredients linked to products by the AI or by hand, packs and cost of the list in one or two orders, audit of the products by the AI.
 - Recipes (country, equipment, preparation and cooking times, photo, versions), imported from a web page, dish ideas and plate components.
 - Kitchen mode: quantities for the guests, one step at a time, timers, screen kept on.
 - Meals rated in two taps (Failed, To improve, Make again); the ratings reach the recipes and the menu engine. Morning reminder by Web Push (app added to the iPhone Home Screen).

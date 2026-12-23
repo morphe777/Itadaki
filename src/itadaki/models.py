@@ -336,6 +336,123 @@ class DiscoveryRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
+class Product(Base):
+    """R-PROD-01: a real article of a shop, known by its barcode when it has one."""
+
+    __tablename__ = "products"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ean: Mapped[str | None] = mapped_column(String(14), unique=True, nullable=True)
+    name: Mapped[str] = mapped_column(String(200))
+    brand: Mapped[str] = mapped_column(String(120), default="")
+    section: Mapped[str] = mapped_column(String(80), default="")  # of the shop
+    amount: Mapped[float | None] = mapped_column(Float, nullable=True)  # what a pack holds
+    amount_unit: Mapped[str] = mapped_column(String(24), default="")
+    status: Mapped[str] = mapped_column(String(10), default="")  # "" to be judged | approved | rejected
+    reject_reason: Mapped[str] = mapped_column(String(200), default="")
+    remarks: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(10), default="user")  # user | invoice | ai
+    facts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # R-FOOD-01: read at Open Food Facts
+    facts_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # last asked, found or not
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    offers: Mapped[list[ProductOffer]] = relationship(
+        back_populates="product", cascade="all, delete-orphan", order_by="ProductOffer.id"
+    )
+
+
+class ProductOffer(Base):
+    """R-PROD-02: a product at a store: its page there, and its prices, dated."""
+
+    __tablename__ = "product_offers"
+    __table_args__ = (UniqueConstraint("product_id", "store_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    store_id: Mapped[str] = mapped_column(String(40))
+    ref: Mapped[str] = mapped_column(String(80), default="")  # identifier at the store, when it is not the barcode
+    url: Mapped[str] = mapped_column(String(1000), default="")
+    product: Mapped[Product] = relationship(back_populates="offers")
+    prices: Mapped[list[ProductPrice]] = relationship(
+        back_populates="offer", cascade="all, delete-orphan", order_by="ProductPrice.day, ProductPrice.id"
+    )
+
+
+class ProductPrice(Base):
+    __tablename__ = "product_prices"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    offer_id: Mapped[int] = mapped_column(ForeignKey("product_offers.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date] = mapped_column(Date)
+    price: Mapped[float] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(10))  # invoice | user | page
+    bought: Mapped[int] = mapped_column(Integer, default=0)  # packs on the invoice
+    invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"), nullable=True)
+    offer: Mapped[ProductOffer] = relationship(back_populates="prices")
+
+
+class StoreInvoice(Base):
+    """R-INV-01: an invoice already read. The file, which holds a name and an address, is not kept."""
+
+    __tablename__ = "invoices"
+    __table_args__ = (UniqueConstraint("store_id", "number"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    store_id: Mapped[str] = mapped_column(String(40))
+    number: Mapped[str] = mapped_column(String(40))
+    day: Mapped[date] = mapped_column(Date)
+    paid: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class IngredientInfo(Base):
+    """R-LINK-01: what an ingredient is once bought. name_key: ingredients.key()."""
+
+    __tablename__ = "ingredient_infos"
+    name_key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    ignored: Mapped[bool] = mapped_column(default=False)  # never bought (tap water)
+    weights: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # R-PACK-01: unit -> grams
+    looked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # by the AI
+
+
+class ProductLink(Base):
+    """R-LINK-01: a product that serves as an ingredient; the first of the list is the preferred one."""
+
+    __tablename__ = "product_links"
+    __table_args__ = (UniqueConstraint("name_key", "product_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name_key: Mapped[str] = mapped_column(String(160), index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    chosen_by: Mapped[str] = mapped_column(String(4))  # user | ai
+
+
+class ProductAudit(Base):
+    """R-AUDIT-01: a product read by the AI, with better ones when there are."""
+
+    __tablename__ = "product_audits"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    verdict: Mapped[str] = mapped_column(String(8))  # keep | replace
+    summary: Mapped[str] = mapped_column(Text, default="")
+    points: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)  # R-COMPO-01: good or not, text
+    candidates: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)  # the advised one first
+    decision: Mapped[str] = mapped_column(String(8), default="")  # "" | kept | replaced
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    product: Mapped[Product] = relationship()
+
+
+class ProductRun(Base):
+    __tablename__ = "product_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))  # link | audit
+    status: Mapped[str] = mapped_column(String(10), default="running")  # running | done | failed | cancelled
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    done: Mapped[int] = mapped_column(Integer, default=0)
+    found: Mapped[int] = mapped_column(Integer, default=0)
+    current: Mapped[str] = mapped_column(String(200), default="")
+    note: Mapped[str] = mapped_column(String(20), default="")  # food_busy: Open Food Facts asked to wait
+    error: Mapped[str] = mapped_column(Text, default="")
+    cancel_requested: Mapped[bool] = mapped_column(default=False)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
 class PushSubscription(Base):
     """R-PUSH-01: a device that turned notifications on (Web Push subscription of its browser)."""
 

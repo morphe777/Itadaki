@@ -1,0 +1,135 @@
+import { expect, type Page, test } from '@playwright/test';
+import { login } from './helpers';
+
+const INVOICE = new URL('./fixtures/invoice.pdf', import.meta.url).pathname; // made up, see tests/invoice_pdf.py
+const shot = async (page: Page, name: string) => {
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
+};
+
+test('R-INV-01, R-PROD-02: an invoice fills the products; a price at another store', async ({ page }) => {
+  await page.route(/favicon\.ico$/, (r) => r.abort()); // no network: the first letter shows
+  await page.route('https://images.example.test/**', (r) =>
+    r.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200"><rect width="100" height="200" fill="teal"/></svg>',
+    }),
+  );
+  // Bug: a first list still on its way during the import, thus empty, stayed on screen.
+  let release = () => {};
+  const imported = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route(
+    '**/api/products',
+    async (r) => {
+      const empty = await r.fetch();
+      await imported;
+      await r.fulfill({ response: empty }).catch(() => {}); // given up by the page: nobody waits for it
+    },
+    { times: 1 },
+  );
+  await login(page);
+  const asked = page.waitForRequest('**/api/products');
+  await page.getByRole('link', { name: 'Produits' }).click();
+  await asked;
+  await page.getByTestId('invoice-file').setInputFiles(INVOICE);
+  await expect(page.getByText('Factures lues : 1. Déjà connues : 0. Nouveaux produits : 4.')).toBeVisible();
+  release();
+  await expect(page.getByRole('cell', { name: /Biscuits test/ })).toBeVisible();
+  await page.getByTestId('invoice-file').setInputFiles(INVOICE);
+  await expect(page.getByText('Factures lues : 0. Déjà connues : 1.')).toBeVisible();
+  await page.getByRole('button', { name: 'Riz test' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Riz test' });
+  await dialog.getByRole('button', { name: 'Relire les scores' }).click();
+  await expect(dialog.getByRole('img', { name: 'Santé : A' })).toBeVisible();
+  await expect(dialog.getByLabel('Contenance')).toHaveValue('1'); // read too: « Save » must not erase it
+  await expect(dialog.getByRole('img', { name: 'Photo de Riz test' })).toBeVisible();
+  const other = dialog.getByTestId('store-intermarche');
+  const link = dialog.getByLabel('Colle le lien du produit');
+  await link.fill('https://shop.example.test/riz');
+  await dialog.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(dialog.getByText(/aucune de tes enseignes/)).toBeVisible();
+  await link.fill('https://www.intermarche.com/produit/riz/1'); // the address says which store it is
+  await dialog.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(other.getByRole('link', { name: 'Voir le produit' })).toBeVisible();
+  await expect(link).toHaveValue('');
+  await other.getByRole('button', { name: 'Prix chez Intermarché : voir et ajouter' }).click();
+  await other.getByRole('textbox', { name: 'Prix chez Intermarché' }).fill('2,60');
+  await other.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(other.getByText(/2,60/).first()).toBeVisible();
+  await shot(page, 'product');
+  await dialog.getByLabel('Statut').selectOption({ label: 'Validé' });
+  await dialog.getByRole('button', { name: 'Enregistrer' }).last().click();
+  const row = page.getByRole('row', { name: /Riz test/ });
+  await expect(row.getByText('Validé')).toBeVisible();
+  await expect(row.getByText('BIO VILLAGE · 1 kg')).toBeVisible();
+  await expect(row.getByText('Intermarché')).toBeVisible(); // the cheapest one
+  await shot(page, 'products');
+});
+
+test('R-LINK-01: the AI links the ingredients, the user has the last word', async ({ page }) => {
+  await login(page);
+  await page.goto('/produits?tab=ingredients');
+  await page.getByRole('button', { name: /L'IA choisit/ }).click();
+  await expect(page.getByTestId('product-run')).toContainText('ingrédients reliés');
+  const row = page.getByRole('row', { name: /^Oignon/ });
+  await expect(row.getByText("Choisi par l'IA")).toBeVisible();
+  await row.getByRole('button').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('1 pièce')).toHaveValue('100');
+  await dialog.getByLabel('Ajouter un de mes produits').fill('lait');
+  await dialog.getByRole('button', { name: /Lait test/ }).click();
+  await dialog.getByRole('button', { name: 'Préférer Lait test' }).click();
+  await shot(page, 'ingredient');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(row.getByText('Lait test')).toBeVisible();
+  await expect(row.getByText("Choisi par l'IA")).toBeHidden();
+  await shot(page, 'ingredients');
+});
+
+test('R-ORDER-01: the shopping list shows the products, the packs and the order', async ({ page }) => {
+  await login(page);
+  await page.goto('/courses');
+  await page.getByTestId('notepad').fill('Riz test');
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  const row = page.getByRole('row').filter({ has: page.locator('input[value="Riz test"]') });
+  await row.getByRole('button', { name: 'Produit à choisir' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Ajouter un de mes produits').fill('riz');
+  await dialog.getByRole('button', { name: /Riz test/ }).click();
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(row.getByText(/1 × Riz test/)).toContainText('Intermarché 2,60');
+  await expect(page.getByTestId('shopping-plan')).toContainText('Intermarché');
+  await shot(page, 'shopping');
+});
+
+test('R-AUDIT-01: a better product is advised and takes the place', async ({ page }) => {
+  await login(page);
+  await page.goto('/produits');
+  await page.getByRole('button', { name: 'Biscuits test' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Relire les scores' }).click();
+  await expect(page.getByRole('dialog').getByRole('img', { name: 'Santé : E' })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
+  await page.getByRole('tab', { name: 'Audit' }).click();
+  await page.getByRole('button', { name: "Lancer l'audit" }).click();
+  const card = page.getByTestId('audit').filter({ hasText: 'Très sucré.' });
+  await expect(card.getByText('Le sucre est le premier ingrédient.')).toBeVisible();
+  await shot(page, 'audit');
+  await card.getByRole('button', { name: 'Remplacer par Biscuits test avoine' }).click();
+  await expect(page.getByText('Biscuits test avoine passe en premier')).toBeVisible();
+  await expect(card).toBeHidden();
+});
+
+test('R-STORE-01: a store is added in Administration', async ({ page }) => {
+  await login(page);
+  await page.goto('/administration#stores');
+  const section = page.locator('#stores');
+  await section.getByRole('button', { name: 'Ajouter' }).click();
+  await section.getByLabel('Nom', { exact: true }).last().fill('Marché test');
+  await section.getByLabel('Site', { exact: true }).last().fill('https://www.marche.example.test/x');
+  await shot(page, 'stores');
+  await page.getByRole('button', { name: 'Enregistrer' }).last().click();
+  await page.reload();
+  await expect(section.getByLabel('Nom', { exact: true }).last()).toHaveValue('Marché test');
+  await expect(section.getByLabel('Site', { exact: true }).last()).toHaveValue('marche.example.test');
+});

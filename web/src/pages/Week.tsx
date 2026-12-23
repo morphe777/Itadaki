@@ -15,7 +15,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
-  CalendarRange,
   CalendarSync,
   ChevronLeft,
   ChevronRight,
@@ -40,8 +39,8 @@ import { type AppConfig, api, type Proposal, type Recipe, type Slot, type Week }
 import { addDays, cn, parseIsoDate } from '@/lib/utils';
 import { ProposalsSection } from './week/Carousel';
 import { DragPreview, WeekGrid } from './week/Grid';
-import { WeekGuests } from './week/Guests';
 import { HowItWorks } from './week/HowItWorks';
+import { WeekOptions } from './week/Options';
 import { PlateDialog } from './week/Plate';
 import { Discoveries, EngineCard, EngineSays, FailedCard, ReadyCard, WorldTour } from './week/Side';
 import { dateLocale, dayMeal, mealLabel, shortDate, useWeekActions } from './week/shared';
@@ -293,23 +292,13 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
             </div>
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <Tip title={t('week.loadTypical')} label={t('tip.loadTypical')}>
-              <Button
-                size="icon"
-                aria-label={t('week.loadTypical')}
-                onClick={async () => {
-                  const yes = await confirm({
-                    title: t('week.confirmTypicalTitle'),
-                    text: t('week.confirmTypical'),
-                    confirm: t('week.loadTypical'),
-                  });
-                  if (yes) a.loadTypical.mutate();
-                }}
-              >
-                <CalendarRange />
-              </Button>
-            </Tip>
-            <WeekGuests week={w} onChange={(guests) => a.patchWeek.mutate({ guests })} />
+            <WeekOptions
+              week={w}
+              busy={running || reviewing || a.clearWeek.isPending}
+              onGuests={(guests) => a.patchWeek.mutate({ guests })}
+              onTypical={() => a.loadTypical.mutate(undefined)}
+              onClear={() => a.clearWeek.mutate(undefined)}
+            />
             <Tip title={t('week.print')} label={t('tip.print')}>
               <Button size="icon" aria-label={t('week.print')} onClick={() => window.print()}>
                 <Printer />

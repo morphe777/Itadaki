@@ -286,6 +286,19 @@ def _step_changes(r: Recipe, v: RecipeVersion) -> list[dict[str, Any]]:
     return out + [{"number": x["position"] + 1, "change": "removed"} for x in removed]
 
 
+def recipe_to_review(r: Recipe) -> dict[str, Any]:
+    """R-REVIEW-01: what the AI reads of a recipe."""
+    keys = ("name", "original_name", "description", "base_servings", "prep_minutes", "cook_minutes", "equipment")
+    return {k: getattr(r, k) for k in (*keys, "to_change", "notes", "steps")} | {"ingredients": _main_ingredients(r)}
+
+
+def is_changed(r: Recipe, base_servings: int, items: list[dict[str, Any]], steps: list[str]) -> bool:
+    """R-REVIEW-01: a proposal that says something else than the main recipe."""
+    rows, removed = versions.compare_rows(_main_ingredients(r), [{**i, **_name_and_detail(i)} for i in items])
+    same_steps = [" ".join(s.split()) for s in r.steps] == steps
+    return base_servings != r.base_servings or not same_steps or bool(removed) or any(x["change"] for x in rows)
+
+
 def new_version(r: Recipe, comment: str = "") -> RecipeVersion:
     """A copy of the main recipe, numbered after the last version."""
     v = RecipeVersion(
@@ -724,6 +737,28 @@ def clear_pending(week: Week) -> int:
     for p in pending:
         week.proposals.remove(p)
     return len(pending)
+
+
+def clear_week(db: Session, week: Week, today: date) -> int:
+    """R-WEEK-11: « Clear the menu »: a clean sheet. Placed dishes, dishes to place, proposals waiting for a choice and
+    meals outside tracking go. Fixed meals, the settings of the meals and rejected dishes stay, and so does a meal of
+    the past or already rated: it was eaten. No recipe is touched. 409 while the engine works on the week."""
+    if db.scalar(select(EngineRun.id).where(EngineRun.week_id == week.id, EngineRun.status == "running").limit(1)):
+        raise HTTPException(409, "the engine is already running for this week")
+    eaten = [s for s in week.slots if s.day < today or s.rating]
+    stay = {s.proposal_id for s in eaten if s.proposal_id}
+    removed = 0
+    for s in week.slots:
+        if s not in eaten:
+            removed += bool(s.off_track)
+            s.proposal_id, s.off_track = None, ""
+    db.flush()  # the meals are free before their dishes go
+    for p in [p for p in week.proposals if p.status != "rejected" and p.id not in stay]:
+        week.proposals.remove(p)
+        removed += 1
+    # R-MENU-12: what the AI said of the whole menu no longer holds; the remarks of a meal follow its dish.
+    week.engine_remarks = [r for r in week.engine_remarks if isinstance(r, dict) and r.get("position") is not None]
+    return removed
 
 
 def _served_before(db: Session, week: Week) -> Iterator[tuple[date, Proposal]]:

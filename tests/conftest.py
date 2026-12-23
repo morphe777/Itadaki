@@ -13,7 +13,7 @@ from itadaki import security
 from itadaki.app import create_app
 from itadaki.config import Settings
 from itadaki.db import make_engine, migrate
-from itadaki.engine.fake import FakeLLM, FakeWeb
+from itadaki.engine.fake import FakeFood, FakeLLM, FakeWeb
 
 # Fixed clock: Monday 21-12-2026, 10:00 in Paris (planning day). Never the real day.
 NOW = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
@@ -25,6 +25,8 @@ security._hasher = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
 class Box:
     llm = FakeLLM()
     web = FakeWeb()
+    food = FakeFood()
+    pages: dict = {}  # address -> product of the page of a store
 
 
 @pytest.fixture
@@ -32,6 +34,8 @@ def box() -> Box:
     b = Box()
     b.llm = FakeLLM()
     b.web = FakeWeb()
+    b.food = FakeFood()
+    b.pages = {}
     return b
 
 
@@ -57,6 +61,8 @@ def app(tmp_path: Path, box: Box, empty_base: Path):
         clock=lambda: NOW,
         llm_factory=lambda cfg, secrets: box.llm,
         web_factory=lambda cfg, secrets, llm: box.web,
+        food=box.food,
+        read_shop=lambda url: box.pages.get(url),
     )
 
 

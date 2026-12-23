@@ -1,14 +1,10 @@
-import { Minus, Plus, RotateCcw, Users } from 'lucide-react';
-import { useState } from 'react';
+import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
-import { Tip } from '@/components/ui/tooltip';
 import { useT } from '@/i18n';
-import type { Slot, Week } from '@/lib/api';
-import { weekGuests } from './stats';
+import type { Slot } from '@/lib/api';
 
 /** − n +, saved at once; « back to automatic » when the number was set by hand. */
-function Stepper({
+export function Stepper({
   value,
   auto = true,
   help,
@@ -86,40 +82,5 @@ export function GuestsEditor({
         onChange={(n) => onLeftovers(n ?? 0)}
       />
     </div>
-  );
-}
-
-/** R-WEEK-09: the same number of guests on every meal of the week, in one go. */
-export function WeekGuests({ week, onChange }: { week: Week; onChange: (guests: number | null) => void }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const { value, varies, auto } = weekGuests(week.slots);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverAnchor asChild>
-        <span>
-          <Tip title={t('week.guestsWeek')} label={t('tip.guestsWeek')}>
-            <Button
-              size="icon"
-              aria-label={t('week.guestsWeek')}
-              aria-expanded={open}
-              onClick={() => setOpen(true)}
-            >
-              <Users />
-            </Button>
-          </Tip>
-        </span>
-      </PopoverAnchor>
-      <PopoverContent className="w-72">
-        <h2 className="mb-1 text-sm font-semibold">{t('week.guestsWeek')}</h2>
-        <Stepper
-          testId="week-guests"
-          value={value}
-          auto={auto}
-          help={t(varies ? 'week.guestsWeekVaries' : 'week.guestsWeekHelp')}
-          onChange={onChange}
-        />
-      </PopoverContent>
-    </Popover>
   );
 }

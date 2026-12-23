@@ -13,6 +13,8 @@ import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
 import { type AppConfig, api, type ShoppingItem, type ShoppingList, type Week } from '@/lib/api';
 import { bullets, cn, formatQty } from '@/lib/utils';
+import { IngredientDialog } from './products/IngredientDialog';
+import { LineProduct, type PlanChoice, ShoppingPlan } from './products/ShoppingPlan';
 import { useWeek } from './Week';
 
 export function ShoppingPage() {
@@ -68,6 +70,8 @@ export function ShoppingPage() {
     onError,
   });
   const [notepad, setNotepad] = useState('');
+  const [plan, setPlan] = useState<PlanChoice>('best');
+  const [choosing, setChoosing] = useState<ShoppingItem | null>(null);
 
   if (!week.data || !list.data || !config.data) return <p className="text-muted">{t('common.loading')}</p>;
   const cfg = config.data;
@@ -99,6 +103,7 @@ export function ShoppingPage() {
       </div>
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
+          <ShoppingPlan view={list.data.products} weekId={list.data.week_id} plan={plan} onPlan={setPlan} />
           <SortableTable<ShoppingItem>
             empty={
               <EmptyState
@@ -147,20 +152,28 @@ export function ShoppingPage() {
                 label: t('shopping.item'),
                 value: (r) => r.name,
                 render: (r) => (
-                  <div className="flex min-w-0 items-center gap-2">
-                    <EditText
-                      label={t('shopping.item')}
-                      value={r.name}
-                      onSave={(name) => patch.mutate({ id: r.id, data: { name } })}
+                  <div className="min-w-0">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <EditText
+                        label={t('shopping.item')}
+                        value={r.name}
+                        onSave={(name) => patch.mutate({ id: r.id, data: { name } })}
+                      />
+                      {r.detail && (
+                        <Tip
+                          title={r.name}
+                          label={bullets(r.detail.split(/, (?=\p{Lu})/u), (n) => t('tip.more', { n }))}
+                        >
+                          <span className="max-w-[45%] shrink-0 truncate text-xs text-muted">{r.detail}</span>
+                        </Tip>
+                      )}
+                    </div>
+                    <LineProduct
+                      view={list.data.products}
+                      itemId={r.id}
+                      plan={plan}
+                      onOpen={() => setChoosing(r)}
                     />
-                    {r.detail && (
-                      <Tip
-                        title={r.name}
-                        label={bullets(r.detail.split(/, (?=\p{Lu})/u), (n) => t('tip.more', { n }))}
-                      >
-                        <span className="max-w-[45%] shrink-0 truncate text-xs text-muted">{r.detail}</span>
-                      </Tip>
-                    )}
                   </div>
                 ),
               },
@@ -286,6 +299,13 @@ export function ShoppingPage() {
           <p className="px-1 text-xs text-muted">{t('shopping.habitsHelp')}</p>
         </aside>
       </div>
+      {choosing && (
+        <IngredientDialog
+          name={choosing.name}
+          itemKey={list.data.products.lines[choosing.id].key}
+          onClose={() => setChoosing(null)}
+        />
+      )}
     </div>
   );
 }

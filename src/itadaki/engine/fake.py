@@ -9,7 +9,10 @@ from typing import Any, TypeVar
 from pydantic import BaseModel
 
 from itadaki.domain import timing
+from itadaki.domain.ingredients import fold
 from itadaki.engine.schemas import (
+    AuditOut,
+    BetterOut,
     ChefOut,
     ChoiceOut,
     ComboOut,
@@ -20,15 +23,22 @@ from itadaki.engine.schemas import (
     EstimateOut,
     EstimatesOut,
     IngredientOut,
+    LinkOut,
+    LinksOut,
     MenuCritiqueOut,
+    PointOut,
     RecipeOut,
+    RecipeReviewOut,
     SlotRemarkOut,
     StepsOut,
     TitleOut,
     TitlesOut,
+    UnitWeightOut,
     WordOut,
 )
 from itadaki.engine.websearch import WebResult
+from itadaki.openfoodfacts import OpenFoodFacts, tidy
+from itadaki.shops import Found
 from itadaki.webpage import Page
 
 T = TypeVar("T", bound=BaseModel)
@@ -67,6 +77,20 @@ class FakeLLM:
             names = ", ".join(i["name"] for i in payload["recipe"]["ingredients"]) or "tout"
             steps = [f"1. Préparer : {names}.", "Cuire 20 min\nà feu doux.", " ", "- Servir."]
             return StepsOut(steps=steps)  # type: ignore[return-value]
+        if task == "recipe_review":  # wrong: more than 1 kg of something; put back to 300 g
+            recipe = payload["recipe"]
+            items = [IngredientOut(**i) for i in recipe["ingredients"]]
+            wrong = [i for i in items if i.unit == "g" and (i.quantity or 0) > 1000]
+            remarks = [f"{i.name} : {i.quantity:g} g, c'est trop pour {recipe['base_servings']}." for i in wrong]
+            for i in wrong:
+                i.quantity = 300
+            return RecipeReviewOut(  # type: ignore[return-value]
+                ok=not wrong,
+                remarks=remarks,
+                base_servings=recipe["base_servings"],
+                ingredients=items,
+                steps=recipe["steps"],
+            )
         if task == "idea_to_recipe":
             return self._recipe(str(payload.get("idea", "Idée")))  # type: ignore[return-value]
         if task == "url_to_recipe":
@@ -92,6 +116,26 @@ class FakeLLM:
             return out  # type: ignore[return-value]
         if task == "discovery_review":
             return CritiqueOut(ok=True, remarks=[])  # type: ignore[return-value]
+        if task == "product_links":  # the products whose name begins like the ingredient
+            links = []
+            for i in payload["ingredients"]:
+                start = fold(i["name"])[:4]
+                right = [
+                    p["id"]
+                    for p in payload["products"]
+                    if fold(p["name"]).startswith(start) and p["id"] in i.get("candidates", [p["id"]])
+                ]
+                weights = [UnitWeightOut(unit="pièce", grams=100)] if "pièce" in i["units"] else []
+                never = start == "eau"
+                links.append(LinkOut(id=i["id"], products=right, never_bought=never, weights=weights, search=i["name"]))
+            return LinksOut(ingredients=links)  # type: ignore[return-value]
+        if task == "product_audit":
+            better = [BetterOut(id=c["id"], reason="Moins sucré.") for c in payload["candidates"][:1]]
+            return AuditOut(  # type: ignore[return-value]
+                summary="Très sucré." if better else "Bon produit.",
+                points=[PointOut(good=False, text="Le sucre est le premier ingrédient.")],
+                better=better,
+            )
         raise ValueError(task)
 
     def _title(self, payload: dict[str, Any]) -> TitleOut:
@@ -191,3 +235,65 @@ class FakeWeb:
     def picture(self, url: str) -> tuple[bytes, str]:
         tint = zlib.crc32(url.encode()) % 60
         return _png(190 + tint, 120 + tint, 70 + tint), "image/png"
+
+
+def _food(code: str, name: str, brand: str, nutriscore: str, nova: int, green: str, **more: Any) -> dict[str, Any]:
+    raw = {
+        "code": code,
+        "product_name": name,
+        "brands": brand,
+        "nutriscore_grade": nutriscore,
+        "nova_group": nova,
+        "ecoscore_grade": green,
+        "quantity": "500 g",
+        "categories_tags": ["en:foods", "en:test-biscuits"],
+        "stores_tags": ["carrefour"],
+        "ingredients_text_fr": "Sucre, farine de blé, sel.",
+        "nutriments": {"sugars_100g": 30, "salt_100g": 0.5},
+        "unique_scans_n": 10,
+    }
+    return tidy(raw | more)
+
+
+class FakeFood(OpenFoodFacts):
+    """Invented products: no network."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        self.known = {
+            p["ean"]: p
+            for p in (
+                _food("2000000000015", "Biscuits test", "Marque A", "e", 4, "d"),
+                _food("2000000000022", "Biscuits test avoine", "Marque B", "b", 3, "b", stores_tags=["la-fourche"]),
+                _food(
+                    "2000000000039",
+                    "Riz test",
+                    "Marque A",
+                    "a",
+                    1,
+                    "b",
+                    quantity="1 kg",
+                    categories_tags=["en:rices"],
+                    image_front_small_url="https://images.example.test/rice.200.jpg",
+                ),
+            )
+        }
+
+    def product(self, ean: str) -> dict[str, Any] | None:
+        self.asked.append(ean)
+        return self.known.get(ean)
+
+    def search(self, words: str = "", category: str = "", stores: list[str] | None = None) -> list[dict[str, Any]]:
+        start = fold(words)[:4]
+        return [
+            p
+            for p in self.known.values()
+            if (category in p["categories"] if category else fold(p["name"]).startswith(start))
+        ]
+
+    def prices(self, ean: str) -> list[dict[str, Any]]:
+        return []
+
+
+def fake_shop(url: str) -> Found | None:
+    return None

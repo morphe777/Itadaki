@@ -37,6 +37,7 @@ from itadaki.engine.schemas import (
     DiscoveryRecipeOut,
     DuplicatesOut,
     PagesOut,
+    RecipeReviewOut,
     StepsOut,
     TitleOut,
     TitlesOut,
@@ -542,9 +543,9 @@ def prepare_auto(db: Session, now: datetime) -> int:
 # ---------------------------------------------------------------- helpers
 
 
-def write_steps(cfg: AppConfig, llm: LLM, web: Web | None, recipe: dict[str, Any]) -> list[str]:
-    """R-STEPS-01: the steps of a recipe being written, from what the AI knows of the dish and a few pages about it.
-    Without an internet search, or when it fails, the AI does without."""
+def _pages_about(cfg: AppConfig, web: Web | None, name: str) -> list[dict[str, Any]]:
+    """A few recipes of the internet close to this dish. Without an internet search, or when it fails: none, the AI does
+    without."""
 
     def read(url: str) -> webpage.Page | None:
         try:
@@ -557,23 +558,40 @@ def write_steps(cfg: AppConfig, llm: LLM, web: Web | None, recipe: dict[str, Any
     if web is not None:
         word = "recipe" if cfg.language == "en" else "recette"
         try:
-            urls = [r.url for r in web.search(f"{word} {recipe['name']}")][:STEPS_PAGES]
+            urls = [r.url for r in web.search(f"{word} {name}")][:STEPS_PAGES]
         except Exception as exc:
             log.warning("steps_search_failed", extra={"error": str(exc)})
     with ThreadPoolExecutor(max_workers=STEPS_PAGES) as pool:
         pages = [p for p in pool.map(read, urls) if p is not None]
-    seen = [
+    return [
         {"title": p.title, "recipe": p.recipe} if p.recipe else {"title": p.title, "text": p.text[:STEPS_TEXT]}
         for p in pages
         if p.recipe or len(p.text) >= 200
     ]
+
+
+def write_steps(cfg: AppConfig, llm: LLM, web: Web | None, recipe: dict[str, Any]) -> list[str]:
+    """R-STEPS-01: the steps of a recipe being written, from what the AI knows of the dish and a few pages about it."""
     out = llm.structured(
         task="recipe_steps",
         system=prompt(cfg.prompts, "recipe_steps"),
-        payload={"recipe": recipe, "pages": seen, "equipment": cfg.equipment},
+        payload={"recipe": recipe, "pages": _pages_about(cfg, web, recipe["name"]), "equipment": cfg.equipment},
         schema=StepsOut,
     )
     return rules.tidy_steps(out.steps)
+
+
+def review_recipe(cfg: AppConfig, llm: LLM, web: Web | None, recipe: dict[str, Any]) -> RecipeReviewOut:
+    """R-REVIEW-01: a recipe read again by the AI, corrected when something is wrong."""
+    out = llm.structured(
+        task="recipe_review",
+        system=prompt(cfg.prompts, "recipe_review"),
+        payload={"recipe": recipe, "pages": _pages_about(cfg, web, recipe["name"]), "equipment": cfg.equipment},
+        schema=RecipeReviewOut,
+    )
+    out.steps = rules.tidy_steps(out.steps)
+    out.remarks = [x for x in (" ".join(r.split()) for r in out.remarks) if x]
+    return out
 
 
 def correct_word(cfg: AppConfig, llm: LLM, word: str) -> str:

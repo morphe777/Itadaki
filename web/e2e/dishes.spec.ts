@@ -89,6 +89,16 @@ test('R-PLACE-07: a discovery is added to the week from its own window', async (
   await login(page);
   await post(page, '/recipes', { name: 'Nouveauté e2e', status: 'discovery' });
   await page.goto('/recettes?tab=discoveries');
+  // R-DISC-15: the day it was found, in the table and on the thumbnail; the column sorts.
+  const date = /\d{2}\/\d{2}\/\d{4}/;
+  await expect(page.getByRole('columnheader', { name: 'Trouvée' })).toBeVisible();
+  const row = page.getByRole('row').filter({ hasText: 'Nouveauté e2e' });
+  await expect(row.getByRole('cell', { name: date })).toHaveCount(2); // found, updated
+  await page.getByRole('button', { name: 'Vue vignettes' }).click();
+  await expect(page.getByTestId('dish-card').filter({ hasText: 'Nouveauté e2e' })).toContainText(
+    /Découverte le \d{2}\/\d{2}\/\d{4}/,
+  );
+  await page.getByRole('button', { name: 'Vue tableau' }).click();
   await page.getByRole('button', { name: 'Nouveauté e2e', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Nouveauté e2e' });
   await dialog.getByRole('button', { name: 'Ajouter à ma semaine' }).click();

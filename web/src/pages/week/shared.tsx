@@ -93,6 +93,12 @@ export function useWeekActions(week: Week, start: string) {
     () => api.del<Week & { removed: number }>(`${base}/proposals`),
     (w) => toast(t('wk.cleared', { n: w.removed })),
   );
+  // R-WEEK-11: a clean sheet.
+  const clearWeek = useWeekMutation(
+    start,
+    () => api.post<Week & { removed: number }>(`${base}/clear`),
+    (w) => toast(t(w.removed ? 'week.wasCleared' : 'week.nothingToClear')),
+  );
   const place = useWeekMutation(start, () => api.post<Week>(`${base}/place`));
   const loadTypical = useWeekMutation(
     start,
@@ -164,6 +170,7 @@ export function useWeekActions(week: Week, start: string) {
     clear,
     place,
     loadTypical,
+    clearWeek,
     patchWeek,
     arrange,
     addRecipe,

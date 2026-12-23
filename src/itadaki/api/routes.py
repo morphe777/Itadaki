@@ -13,16 +13,18 @@ from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from itadaki import __version__, arrange, photos, push, remarks, search, security, services, webpage
+from itadaki import __version__, arrange, photos, products, push, remarks, search, security, services, shops, webpage
 from itadaki.api.access import enforce
 from itadaki.config import Settings
 from itadaki.db import one_moment
 from itadaki.domain import discovery as rules
-from itadaki.domain import equipment, foods, units
+from itadaki.domain import equipment, foods, ingredients, units
+from itadaki.domain import products as product_rules
 from itadaki.domain.config import AiProvider, AppConfig, Word
 from itadaki.domain.rating import DISCOVERY
 from itadaki.domain.week import today_paris, upcoming_week_start
 from itadaki.engine import discovery
+from itadaki.engine import products as product_runs
 from itadaki.engine import service as engine
 from itadaki.engine.prompts import DEFAULT_PROMPTS
 from itadaki.models import (
@@ -35,9 +37,11 @@ from itadaki.models import (
     EngineRun,
     Idea,
     Plate,
+    ProductAudit,
     Recipe,
     RecipeVersion,
     ShoppingItem,
+    Week,
 )
 
 router = APIRouter(prefix="/api")
@@ -340,8 +344,8 @@ class VersionIn(BaseModel):
     comment: str | None = Field(default=None, max_length=4000)
 
 
-class NewVersionIn(BaseModel):
-    comment: str = Field(default="", max_length=4000)
+class NewVersionIn(VersionIn):
+    """What is not given is copied from the main recipe."""
 
 
 def _version(r: Recipe, version_id: int) -> RecipeVersion:
@@ -359,11 +363,38 @@ def list_versions(recipe_id: int, db: Session = DB) -> list[dict[str, Any]]:
 
 @router.post("/recipes/{recipe_id}/versions")
 def create_version(recipe_id: int, body: NewVersionIn, db: Session = DB) -> dict[str, Any]:
-    """A new version starts as a copy of the main recipe."""
+    """A new version starts as a copy of the main recipe, with what is given in its place (R-REVIEW-01)."""
     r = _recipe(db, recipe_id)
-    v = services.new_version(r, body.comment)
+    v = services.new_version(r)
+    services.apply_version(v, body.model_dump())
     db.flush()
     return services.version_dict(r, v)
+
+
+@router.post("/recipes/{recipe_id}/review")
+def review_recipe(recipe_id: int, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-REVIEW-01: the recipe read again by the AI. Nothing is saved. version: the corrected recipe, to be kept as
+    a new version; null when nothing is wrong."""
+    r = _recipe(db, recipe_id)
+    if not r.ingredients and not r.steps:
+        raise HTTPException(409, "the recipe is empty")
+    cfg, secrets = services.get_config(db), services.get_secrets(db)
+    llm = request.app.state.llm_factory(cfg, secrets)  # 409 when the key is missing
+    try:
+        web = request.app.state.web_factory(cfg, secrets, llm)
+        out = discovery.review_recipe(cfg, llm, web, services.recipe_to_review(r))
+    except Exception as exc:
+        log.exception("recipe_review_failed")
+        raise HTTPException(502, "the AI could not review the recipe") from exc
+    items = [i.model_dump() for i in out.ingredients]
+    if out.ok or not services.is_changed(r, out.base_servings, items, out.steps):
+        return {"remarks": out.remarks, "version": None}
+    if (r.ingredients and not items) or (r.steps and not out.steps):  # half an answer would lose the recipe
+        raise HTTPException(502, "the AI could not review the recipe")
+    return {
+        "remarks": out.remarks,
+        "version": {"base_servings": out.base_servings, "ingredients": items, "steps": out.steps},
+    }
 
 
 class DraftIngredientIn(BaseModel):
@@ -937,6 +968,15 @@ def load_typical_week(week_id: int, db: Session = DB) -> dict[str, Any]:
     return services.week_dict(db, week)
 
 
+@router.post("/weeks/{week_id}/clear")
+def clear_week(week_id: int, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-WEEK-11: a clean sheet: every dish leaves the week, but the fixed meals and the meals already eaten."""
+    week = services.load_week(db, week_id)
+    removed = services.clear_week(db, week, today_paris(_now(request)))
+    db.flush()
+    return {**services.week_dict(db, week), "removed": removed}
+
+
 class SlotPatch(BaseModel):
     covered: bool | None = None
     guests: int | None = Field(default=None, ge=0, le=50)  # null = automatic (R-WEEK-05)
@@ -1208,9 +1248,14 @@ def engine_trace(week_id: int, db: Session = DB) -> dict[str, Any]:
 # ---------------------------------------------------------------- shopping list
 
 
+def _shopping(db: Session, week: Week) -> dict[str, Any]:
+    cfg = services.get_config(db)
+    return services.shopping_dict(week, cfg) | {"products": products.shopping_view(db, week, cfg)}
+
+
 @router.get("/weeks/{week_id}/shopping")
 def get_shopping(week_id: int, db: Session = DB) -> dict[str, Any]:
-    return services.shopping_dict(services.load_week(db, week_id), services.get_config(db))
+    return _shopping(db, services.load_week(db, week_id))
 
 
 @router.post("/weeks/{week_id}/shopping")
@@ -1218,7 +1263,7 @@ def generate_shopping(week_id: int, db: Session = DB) -> dict[str, Any]:
     week = services.load_week(db, week_id)
     cfg = services.get_config(db)
     services.generate_shopping(db, week, cfg)
-    return services.shopping_dict(week, cfg)
+    return _shopping(db, week)
 
 
 class ShoppingItemIn(BaseModel):
@@ -1233,7 +1278,7 @@ def add_shopping_item(week_id: int, body: ShoppingItemIn, db: Session = DB) -> d
     week = services.load_week(db, week_id)
     week.shopping_items.append(ShoppingItem(origin="notepad", **body.model_dump()))
     db.flush()
-    return services.shopping_dict(week, services.get_config(db))
+    return _shopping(db, week)
 
 
 class ShoppingItemPatch(BaseModel):
@@ -1248,7 +1293,7 @@ def patch_shopping_item(week_id: int, item_id: int, body: ShoppingItemPatch, db:
     week = services.load_week(db, week_id)
     services.update_shopping_item(db, week, item_id, body.model_dump(exclude_unset=True))
     db.flush()
-    return services.shopping_dict(week, services.get_config(db))
+    return _shopping(db, week)
 
 
 @router.delete("/weeks/{week_id}/shopping/items/{item_id}")
@@ -1259,4 +1304,329 @@ def delete_shopping_item(week_id: int, item_id: int, db: Session = DB) -> dict[s
         raise services.not_found("shopping item")
     week.shopping_items.remove(item)
     db.flush()
-    return services.shopping_dict(week, services.get_config(db))
+    return _shopping(db, week)
+
+
+# ---------------------------------------------------------------- products (R-PROD-01, R-PROD-02)
+
+
+class ProductIn(BaseModel):
+    ean: str | None = Field(default=None, max_length=14)
+    name: str = Field(default="", max_length=200)
+    brand: str = Field(default="", max_length=120)
+    section: str = Field(default="", max_length=80)
+    amount: float | None = Field(default=None, gt=0, le=1_000_000)
+    amount_unit: Literal["", "g", "kg", "ml", "cl", "l", "pièce"] = ""
+    status: Literal["", "approved", "rejected"] = ""
+    reject_reason: str = Field(default="", max_length=200)
+    remarks: str = Field(default="", max_length=4000)
+
+
+def _busy() -> HTTPException:
+    return HTTPException(503, "Open Food Facts asks to wait: try again later")
+
+
+@router.get("/products")
+def list_products(db: Session = DB) -> list[dict[str, Any]]:
+    return products.list_dicts(db)
+
+
+@router.post("/products")
+def create_product(body: ProductIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """With a barcode, Open Food Facts gives the name, the brand, the pack and the scores."""
+    p = products.Product(name="", brand="", source="user", facts={}, offers=[], status="", reject_reason="", remarks="")
+    products.apply(db, p, body.model_dump())
+    now = request.app.state.clock()
+    if p.ean:
+        try:
+            facts = request.app.state.food.product(p.ean)
+        except Exception as exc:  # the product is kept: it is read later, in the background
+            log.info("food_failed", extra={"error": str(exc)})
+        else:
+            products.use_facts(p, facts, now)
+            for s in products.stores_of(facts, services.get_config(db).stores) if facts else []:
+                products.offer_of(p, s.id)
+    if not p.name:
+        raise HTTPException(422, "Open Food Facts does not know this barcode: give the product a name")
+    db.add(p)
+    db.flush()
+    return products.one_dict(db, p)
+
+
+@router.get("/products/find")
+def find_products(
+    request: Request, q: Annotated[str, Query(min_length=2, max_length=100)], db: Session = DB
+) -> list[dict[str, Any]]:
+    """Products of the stores, looked for at Open Food Facts (R-FOOD-01); a barcode gives this very product."""
+    cfg = services.get_config(db)
+    food = request.app.state.food
+    try:
+        if product_rules.valid_ean(q.strip()):
+            one = food.product(q.strip())
+            found = [one] if one else []
+        else:
+            found = food.search(words=q, stores=[s.name for s in cfg.stores if s.enabled]) or food.search(words=q)
+    except products.Busy as exc:
+        raise _busy() from exc
+    except Exception as exc:
+        log.exception("food_search_failed")
+        raise HTTPException(502, "Open Food Facts does not answer") from exc
+    known = {p.ean: p for p in products.every(db) if p.ean}
+    return [
+        {
+            **{k: f[k] for k in ("ean", "name", "brand", "amount", "amount_unit", "bio")},
+            **products.scores(f),
+            "stores": [s.id for s in products.stores_of(f, cfg.stores)],
+            "product_id": known[f["ean"]].id if f["ean"] in known else None,
+        }
+        for f in found[:30]
+    ]
+
+
+@router.get("/products/run")
+def product_run(db: Session = DB) -> dict[str, Any]:
+    """The last run, and how many products are still to be read at Open Food Facts."""
+    waiting = sum(1 for p in products.every(db) if p.ean and p.facts_at is None)
+    return {"run": product_runs.run_dict(db), "to_read": waiting}
+
+
+@router.post("/products/run/cancel")
+def cancel_product_run(db: Session = DB) -> dict[str, bool]:
+    product_runs.cancel_run(db)
+    return {"ok": True}
+
+
+class LinkIn(BaseModel):
+    week_id: int | None = None  # only the shopping list of this week
+
+
+@router.post("/products/link")
+def link_products(body: LinkIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-LINK-01: the AI chooses products for the ingredients that have none."""
+    if body.week_id is not None:
+        services.load_week(db, body.week_id)
+    llm = request.app.state.llm_factory(services.get_config(db), services.get_secrets(db))
+    run_id = product_runs.start_run(request.app.state.db.sessions, "link")
+    request.app.state.run_products(run_id, llm, week_id=body.week_id)
+    return {"run_id": run_id}
+
+
+class AuditIn(BaseModel):
+    product_id: int | None = None  # None: the most bought ones, never audited first
+
+
+@router.post("/products/audit")
+def audit_products(body: AuditIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-AUDIT-01"""
+    if body.product_id is not None:
+        if not products.load(db, body.product_id).ean:
+            raise HTTPException(409, "a product without a barcode cannot be audited")
+    elif not product_runs.to_audit(db):
+        raise HTTPException(409, "no product with scores yet")
+    llm = request.app.state.llm_factory(services.get_config(db), services.get_secrets(db))
+    run_id = product_runs.start_run(request.app.state.db.sessions, "audit")
+    request.app.state.run_products(run_id, llm, product_id=body.product_id)
+    return {"run_id": run_id}
+
+
+@router.get("/products/audits")
+def list_audits(db: Session = DB) -> list[dict[str, Any]]:
+    return products.audit_dicts(db)
+
+
+class DecisionIn(BaseModel):
+    ean: str | None = Field(default=None, max_length=14)  # the candidate taken; None = the product is kept
+
+
+@router.post("/products/audits/{audit_id}/decision")
+def decide_audit(audit_id: int, body: DecisionIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-AUDIT-02: kept = approved; replaced = the new one is approved and comes first."""
+    a = db.get(ProductAudit, audit_id)
+    if a is None:
+        raise services.not_found("audit")
+    if body.ean is None:
+        a.decision = "kept"
+        a.product.status = product_rules.APPROVED
+        a.product.reject_reason = ""
+        return products.one_dict(db, a.product)
+    advised = next((c for c in a.candidates if c["ean"] == body.ean), None)
+    if advised is None:
+        raise services.not_found("candidate")
+    cfg = services.get_config(db)
+    facts = {**advised, "categories": [], "stores": [s.name for s in cfg.stores if s.id in advised["stores"]]}
+    new = products.add_from_facts(db, facts, cfg, "ai", request.app.state.clock())
+    if new.source == "ai" and not new.facts.get("categories"):
+        new.facts_at = None  # read whole in the background: a later audit needs its categories
+    products.replace_product(db, a.product, new)
+    a.decision = "replaced"
+    db.flush()
+    return products.one_dict(db, new)
+
+
+@router.get("/products/{product_id}")
+def get_product(product_id: int, db: Session = DB) -> dict[str, Any]:
+    return products.one_dict(db, products.load(db, product_id))
+
+
+@router.put("/products/{product_id}")
+def update_product(product_id: int, body: ProductIn, db: Session = DB) -> dict[str, Any]:
+    p = products.load(db, product_id)
+    if not body.name.strip():
+        raise HTTPException(422, "a product needs a name")
+    products.apply(db, p, body.model_dump())
+    db.flush()
+    return products.one_dict(db, p)
+
+
+@router.delete("/products/{product_id}")
+def delete_product(product_id: int, db: Session = DB) -> dict[str, bool]:
+    db.delete(products.load(db, product_id))
+    return {"ok": True}
+
+
+@router.post("/products/{product_id}/facts")
+def read_product_facts(product_id: int, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-FOOD-01: scores and composition read again now."""
+    p = products.load(db, product_id)
+    if not p.ean:
+        raise HTTPException(409, "this product has no barcode")
+    try:
+        products.use_facts(p, request.app.state.food.product(p.ean), request.app.state.clock())
+    except products.Busy as exc:
+        raise _busy() from exc
+    except Exception as exc:
+        log.exception("food_failed")
+        raise HTTPException(502, "Open Food Facts does not answer") from exc
+    db.flush()
+    return products.one_dict(db, p)
+
+
+class OfferIn(BaseModel):
+    ref: str = Field(default="", max_length=80)
+    url: str = Field(default="", max_length=1000, pattern=r"^(https?://.*)?$")
+    price: float | None = Field(default=None, gt=0, le=10_000)
+    day: date | None = None  # of the price; today when it is not given
+
+
+class LinkOfProductIn(BaseModel):
+    url: str = Field(max_length=1000, pattern=r"^https?://.+$")
+
+
+@router.post("/products/{product_id}/links")
+def add_product_link(product_id: int, body: LinkOfProductIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-PROD-02: the address of the product at a store; the website says which store it is."""
+    shop = next((s for s in services.get_config(db).stores if s.enabled and shops.at_store(body.url, s)), None)
+    if shop is None:
+        raise HTTPException(422, "this address belongs to none of your stores: add the store in Administration")
+    known = next((o for o in products.load(db, product_id).offers if o.store_id == shop.id), None)
+    return set_offer(product_id, shop.id, OfferIn(ref=known.ref if known else "", url=body.url), request, db)
+
+
+@router.put("/products/{product_id}/offers/{store_id}")
+def set_offer(product_id: int, store_id: str, body: OfferIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-PROD-02: the product at a store. An address without a price: the price is read on the page when it lets it."""
+    p = products.load(db, product_id)
+    products.store_or_404(services.get_config(db), store_id)
+    today = products.today(request.app.state.clock())
+    price, source = body.price, "user"
+    o = products.offer_of(p, store_id)
+    if price is None and body.url and body.url != o.url:
+        try:
+            page = request.app.state.read_shop(body.url)
+        except Exception as exc:  # most big stores refuse: the address is kept, the price is typed
+            log.info("store_page_refused", extra={"store": store_id, "error": str(exc)})
+            page = None
+        if page is not None:
+            if page.ean and p.ean and page.ean != p.ean:
+                raise HTTPException(409, "this page is about another product: its barcode is different")
+            price, source = page.price, "page"
+    o.ref, o.url = body.ref.strip(), body.url.strip()
+    if body.day is not None and body.day > today:
+        raise HTTPException(422, "the price cannot be in the future")
+    if price is not None:
+        products.add_price(o, body.day or today, price, source)
+    db.flush()
+    return products.one_dict(db, p)
+
+
+@router.delete("/products/{product_id}/offers/{store_id}")
+def delete_offer(product_id: int, store_id: str, db: Session = DB) -> dict[str, Any]:
+    p = products.load(db, product_id)
+    p.offers = [o for o in p.offers if o.store_id != store_id]
+    db.flush()
+    return products.one_dict(db, p)
+
+
+@router.post("/products/{product_id}/offers/{store_id}/find")
+def find_offer(product_id: int, store_id: str, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-CHECK-01: the product looked for at a store. Only the very same product is saved; the others are shown."""
+    p = products.load(db, product_id)
+    cfg, secrets = services.get_config(db), services.get_secrets(db)
+    shop = products.store_or_404(cfg, store_id)
+    if not shop.domain:
+        raise HTTPException(409, "this store has no website in Administration")
+    llm = request.app.state.llm_factory(cfg, secrets)
+    web = request.app.state.web_factory(cfg, secrets, llm)
+    if web is None:
+        raise HTTPException(409, "no internet search provider: add one in Administration")
+    try:
+        out = shops.find(shop, products.item_of(p), web.search, request.app.state.read_shop)
+    except shops.SearchDown as exc:
+        raise HTTPException(502, "the internet search does not answer") from exc
+    match = out["match"]
+    if match is not None:
+        o = products.offer_of(p, store_id)
+        o.url = match.url
+        if match.price is not None:
+            products.add_price(o, products.today(request.app.state.clock()), match.price, "page")
+        db.flush()
+    return {
+        "found": match is not None,
+        "tried": out["tried"],
+        "close": [vars(f) | {"verdict": v.verdict, "reasons": v.reasons} for f, v in out["close"]],
+        "product": products.one_dict(db, p),
+    }
+
+
+@router.post("/invoices")
+async def import_invoice(
+    request: Request, store: Annotated[str, Query(max_length=40)], db: Session = DB
+) -> dict[str, Any]:
+    """R-INV-01: the PDF is the body of the request. It is read and forgotten."""
+    data = b""
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > products.MAX_INVOICE:
+            raise HTTPException(413, "file too large (5 MB at most)")
+    shop = products.store_or_404(services.get_config(db), store)
+    return products.import_invoice(db, shop, products.read_invoice(data))
+
+
+# ---------------------------------------------------------------- ingredients and their products (R-LINK-01)
+
+
+@router.get("/ingredients")
+def list_ingredients(db: Session = DB) -> list[dict[str, Any]]:
+    return products.ingredient_dicts(db, services.get_config(db))
+
+
+class IngredientLinksIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    product_ids: list[int] | None = Field(default=None, max_length=10)  # the preferred one first
+    ignored: bool | None = None
+    weights: dict[str, Annotated[float, Field(gt=0, le=20_000)]] | None = Field(default=None, max_length=20)
+
+
+@router.put("/ingredients")
+def update_ingredient(body: IngredientLinksIn, db: Session = DB) -> list[dict[str, Any]]:
+    """What the user chooses is kept: the AI no longer touches it."""
+    name_key = ingredients.key(body.name)
+    info = products.info_of(db, name_key)
+    if body.product_ids is not None:
+        products.set_links(db, name_key, body.product_ids, "user")
+    if body.ignored is not None:
+        info.ignored = body.ignored
+    if body.weights is not None:
+        info.weights = {units.same(u): w for u, w in body.weights.items()}
+    db.flush()
+    return products.ingredient_dicts(db, services.get_config(db))

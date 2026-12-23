@@ -1,12 +1,13 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Crown, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Crown, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { type RefObject, useEffect, useState } from 'react';
 import { fromRow, fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
 import { StepRows } from '@/components/StepRows';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
-import { Field, Input, Select } from '@/components/ui/input';
+import { Field, Input, Select, Textarea } from '@/components/ui/input';
+import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Rating, type Recipe, type RecipeVersion, type VersionCompare } from '@/lib/api';
 import { useDebounced } from '@/lib/hooks';
@@ -86,6 +87,36 @@ export function RecipeVersions({
       setOpen(v.id);
     },
   });
+  // R-REVIEW-01: the AI reads the recipe as it is on screen. Something wrong: its correction is a new version, opened;
+  // the main recipe does not change.
+  const [said, setSaid] = useState('');
+  const review = useMutation({
+    onMutate: () => setSaid(''),
+    mutationFn: async () => {
+      await saveRecipe();
+      const r = await api.post<{ remarks: string[]; version: Partial<RecipeVersion> | null }>(
+        `/recipes/${recipe.id}/review`,
+      );
+      if (!r.version) return { remarks: r.remarks, created: null };
+      const comment = [t('versions.byAi'), ...r.remarks.map((x) => `- ${x}`)].join('\n').slice(0, 4000);
+      const created = await api.post<RecipeVersion>(`/recipes/${recipe.id}/versions`, {
+        ...r.version,
+        comment,
+      });
+      return { remarks: r.remarks, created };
+    },
+    onSuccess: ({ remarks, created }) => {
+      // Said here: a toast would be behind the window.
+      setSaid(
+        created
+          ? t('versions.reviewed', { n: created.number })
+          : remarks.join(' ') || t('versions.reviewedOk'),
+      );
+      if (!created) return;
+      qc.invalidateQueries({ queryKey: key });
+      setOpen(created.id);
+    },
+  });
   // Closing a version, or opening another one, saves what was typed, like the window of the recipe.
   const toggle = useMutation({
     mutationFn: async (_: number) => pending.current?.(),
@@ -94,22 +125,41 @@ export function RecipeVersions({
       setOpen((o) => (o === id ? null : id));
     },
   });
-  const failed = create.error ?? toggle.error;
+  const failed = create.error ?? review.error ?? toggle.error;
   return (
     <section className="flex flex-col gap-2" aria-label={t('versions.title')}>
       <div className="flex items-center gap-2">
         <h3 className="text-sm font-medium text-muted">{t('versions.title')}</h3>
+        <Tip title={t('versions.review')} label={t('tip.reviewRecipe')}>
+          <span className="ml-auto">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-primary"
+              disabled={review.isPending || create.isPending}
+              onClick={() => review.mutate()}
+            >
+              {review.isPending ? <Loader2 className="motion-safe:animate-spin" /> : <Sparkles />}
+              {t(review.isPending ? 'versions.reviewing' : 'versions.review')}
+            </Button>
+          </span>
+        </Tip>
         <Button
           size="sm"
           variant="ghost"
-          className="ml-auto text-primary"
-          disabled={create.isPending}
+          className="text-primary"
+          disabled={create.isPending || review.isPending}
           onClick={() => create.mutate()}
         >
           <Plus />
           {t('versions.new')}
         </Button>
       </div>
+      {said && (
+        <p className="text-sm text-success" role="status">
+          {said}
+        </p>
+      )}
       {failed && <p className="text-sm text-danger">{errorText(lang, failed)}</p>}
       {(versions.data ?? []).map((v) => (
         <div key={v.id} className="rounded-lg border border-border">
@@ -171,6 +221,7 @@ function VersionEditor({
   const [servings, setServings] = useState(version.base_servings);
   const [rating, setRating] = useState<Rating>(version.rating);
   const [comment, setComment] = useState(version.comment);
+  const long = version.comment.includes('\n'); // the remarks of the AI, one per line
   const url = `/recipes/${recipe.id}/versions/${version.id}`;
   const body = () => ({
     base_servings: servings,
@@ -243,9 +294,20 @@ function VersionEditor({
             ))}
           </Select>
         </Field>
-        <Field label={t('versions.comment')}>
-          <Input value={comment} onChange={(e) => setComment(e.target.value)} />
-        </Field>
+        {long ? (
+          <Field label={t('versions.comment')} className="sm:col-span-3">
+            <Textarea
+              rows={Math.min(8, comment.split('\n').length + 1)}
+              maxLength={4000}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+            />
+          </Field>
+        ) : (
+          <Field label={t('versions.comment')}>
+            <Input value={comment} onChange={(e) => setComment(e.target.value)} />
+          </Field>
+        )}
       </div>
       <IngredientRows legend={t('recipes.ingredients')} value={rows} onChange={setRows} compare={compare} />
       <StepRows value={steps} onChange={setSteps} compare={compare} />

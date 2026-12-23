@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { AlertTriangle, CalendarPlus, Compass, ExternalLink, Pencil, Star } from 'lucide-react';
+import { AlertTriangle, CalendarPlus, ChevronDown, Compass, ExternalLink, Pencil, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AddToWeekItems } from '@/components/AddToWeek';
 import { DiscoveryProgress } from '@/components/DiscoveryProgress';
@@ -16,7 +16,7 @@ import { equipmentKey, WordListEditor } from '@/components/WordListEditor';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type DiscoveryState, type Recipe } from '@/lib/api';
 import { correctSpelling } from '@/lib/spelling';
-import { formatQty } from '@/lib/utils';
+import { cn, formatQty } from '@/lib/utils';
 import { DishList, recipeDish, useRecipes } from './recipes/DishList';
 import { RecipeEditor } from './recipes/RecipeEditor';
 import { useDeleteRecipe } from './recipes/useDeleteRecipe';
@@ -94,6 +94,7 @@ export function DiscoveryList() {
         }}
         onReject={askReject}
         onDelete={askDelete}
+        foundOn
         details={(d) => {
           const recipe = byId.get(d.id);
           return recipe && <Rating d={recipe} />;
@@ -133,6 +134,12 @@ function RunCard({ state: s, onError }: { state: DiscoveryState; onError: (e: Er
   const [words, setWords] = useState({ keywords: [] as string[], excluded: [] as string[] });
   const [typed, setTyped] = useState({ keywords: '', excluded: '' });
   const [cleared, setCleared] = useState(0);
+  // The words are for an advanced search: hidden until asked for. Those in use are counted on the button.
+  const [advanced, setAdvanced] = useState(false);
+  const used = (['keywords', 'excluded'] as const).reduce(
+    (n, k) => n + words[k].length + (typed[k].trim() ? 1 : 0),
+    0,
+  );
   const [preparing, setPreparing] = useState(false);
   const launch = async () => {
     stop.reset();
@@ -204,11 +211,25 @@ function RunCard({ state: s, onError }: { state: DiscoveryState; onError: (e: Er
               <Compass />
               {t('disc.run')}
             </Button>
+            <Button
+              variant="ghost"
+              className="text-primary"
+              aria-expanded={advanced}
+              aria-controls="disc-advanced"
+              onClick={() => setAdvanced(!advanced)}
+            >
+              {used ? t('disc.advancedN', { n: used }) : t('disc.advanced')}
+              <ChevronDown className={cn('transition-transform', advanced && 'rotate-180')} />
+            </Button>
           </form>
         )}
       </div>
       {!running && (
-        <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+        // Hidden, not removed: a word being typed is not lost.
+        <div
+          id="disc-advanced"
+          className={cn('gap-x-6 gap-y-3 sm:grid-cols-2', advanced ? 'grid' : 'hidden')}
+        >
           {(['keywords', 'excluded'] as const).map((k) => (
             <GroupField key={k} label={t(`disc.${k}`)} hint={t(`disc.${k}Hint`)}>
               <WordListEditor

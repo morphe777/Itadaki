@@ -84,6 +84,8 @@ export interface Recipe {
   source_reviews: number;
   /** R-DISH-01: neither starch nor vegetable: the side is probably missing. */
   side_missing: boolean;
+  /** R-DISC-15: of a discovery, the day it was found (or typed). */
+  created_at: string;
   updated_at: string;
 }
 
@@ -283,6 +285,8 @@ export interface Slot {
   country: string;
   /** R-DESC-01 */
   description: string;
+  /** R-RATE-01 */
+  rating: Rating;
 }
 
 export interface Proposal {
@@ -373,6 +377,7 @@ export interface ShoppingList {
   generated_at: string | null;
   categories: string[];
   items: ShoppingItem[];
+  products: ShoppingProducts;
 }
 
 export interface Person {
@@ -400,6 +405,157 @@ export interface TypicalSlot {
 export interface ListItem {
   name: string;
   category: string;
+}
+
+/** R-STORE-01 */
+export interface Store {
+  id: string;
+  name: string;
+  domain: string;
+  search_url: string;
+  enabled: boolean;
+  min_order: number;
+  fee: number;
+}
+
+export type Grade = '' | 'a' | 'b' | 'c' | 'd' | 'e';
+export interface PerUnit {
+  price: number;
+  unit: string;
+}
+
+/** R-FOOD-01, R-SCORE-01 */
+export interface Scores {
+  nutriscore: Grade;
+  nova: number | null;
+  green: Grade;
+  health: Grade;
+  additives: string[];
+  composition: string;
+  nutriments: Record<string, number>;
+  image: string;
+}
+
+/** R-PROD-02: a product at a store. */
+export interface Offer {
+  store_id: string;
+  ref: string;
+  url: string;
+  price: number | null;
+  day: string | null;
+  per_unit: PerUnit | null;
+  prices: { day: string; price: number; source: 'invoice' | 'user' | 'page'; bought: number }[];
+}
+
+/** R-PROD-01 */
+export interface Product extends Scores {
+  id: number;
+  ean: string | null;
+  name: string;
+  brand: string;
+  section: string;
+  amount: number | null;
+  amount_unit: string;
+  status: '' | 'approved' | 'rejected';
+  reject_reason: string;
+  remarks: string;
+  source: 'user' | 'invoice' | 'ai';
+  bio: boolean;
+  /** Open Food Facts knows it. */
+  known: boolean;
+  facts_at: string | null;
+  bought: number;
+  last_bought: string | null;
+  offers: Offer[];
+  ingredients: string[];
+  audit: '' | 'keep' | 'replace';
+  created_at: string;
+}
+
+export interface FoundProduct extends Scores {
+  ean: string;
+  name: string;
+  brand: string;
+  amount: number | null;
+  amount_unit: string;
+  bio: boolean;
+  stores: string[];
+  product_id: number | null;
+}
+
+/** R-LINK-01 */
+export interface IngredientLinks {
+  key: string;
+  name: string;
+  units: string[];
+  count: number;
+  kind: string;
+  ignored: boolean;
+  weights: Record<string, number>;
+  products: { id: number; chosen_by: 'user' | 'ai' }[];
+}
+
+/** R-AUDIT-01 */
+export interface Audit {
+  id: number;
+  product_id: number;
+  verdict: 'keep' | 'replace';
+  summary: string;
+  points: { good: boolean; text: string }[];
+  candidates: (FoundProduct & {
+    reason: string;
+    price: { price: number; day: string; store_id: string; seen: boolean } | null;
+    per_unit: PerUnit | null;
+  })[];
+  decision: '' | 'kept' | 'replaced';
+  created_at: string;
+}
+
+export interface ProductRunState {
+  run: {
+    id: number;
+    kind: 'link' | 'audit';
+    status: 'running' | 'done' | 'failed' | 'cancelled';
+    total: number;
+    done: number;
+    found: number;
+    current: string;
+    note: '' | 'food_busy';
+    error: string;
+    cancelling: boolean;
+  } | null;
+  to_read: number;
+}
+
+export interface Order {
+  stores: string[];
+  total: number;
+  lines: Record<string, string>;
+  subtotals: Record<string, number>;
+  below: string[];
+}
+
+export interface ProductChoice {
+  product_id: number;
+  name: string;
+  brand: string;
+  amount: number | null;
+  amount_unit: string;
+  status: Product['status'];
+  chosen_by: 'user' | 'ai';
+  health: Grade;
+  green: Grade;
+  packs: number;
+  sure: boolean;
+  stores: Record<string, { price: number; day: string; cost: number }>;
+}
+
+/** R-PACK-01, R-ORDER-01: the shopping list in products. */
+export interface ShoppingProducts {
+  lines: Record<string, { key: string; ignored: boolean; choices: ProductChoice[] }>;
+  missing: number;
+  unpriced: number;
+  plan: { best: Order; two: Order | null; more: number; saving: number } | null;
 }
 
 export interface AppConfig {
@@ -439,6 +595,9 @@ export interface AppConfig {
   shopping_categories: string[];
   habits: ListItem[];
   consumables: ListItem[];
+  /** R-STORE-01, R-ORDER-01 */
+  stores: Store[];
+  second_order_saving: number;
   /** R-PUSH-01: hour of the morning rating reminder (« 09:00 »), "" = none. */
   rating_reminder: string;
   /** R-DISC-01..05 */

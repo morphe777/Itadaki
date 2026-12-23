@@ -36,6 +36,8 @@ export interface Dish {
   effort: Recipe['effort'];
   /** null for a plate, always per person. */
   servings: number | null;
+  /** null for a plate. */
+  created_at: string | null;
   updated_at: string;
   week: WeekDish;
 }
@@ -49,6 +51,7 @@ export const recipeDish = (r: Recipe): Dish => ({
 export const plateDish = (p: KnownPlate): Dish => ({
   ...p,
   original_name: '',
+  created_at: null,
   country: '',
   timeDetail: null,
   servings: null,
@@ -106,6 +109,7 @@ export function DishList({
   onReject,
   onDelete,
   details,
+  foundOn = false,
   empty,
   actions,
   footer,
@@ -122,6 +126,8 @@ export function DishList({
   onDelete?: (d: Dish) => void;
   /** One more line on a thumbnail (rating of the source page). */
   details?: (d: Dish) => ReactNode;
+  /** R-DISC-15: the day each dish was found, to see those that have waited for long. */
+  foundOn?: boolean;
   empty: { icon: ReactNode; text: string };
   actions?: ReactNode;
   footer?: ReactNode;
@@ -235,6 +241,17 @@ export function DishList({
             label: t('recipes.servings'),
             value: (d: Dish) => d.servings,
             className: 'w-28 text-right tabular',
+          },
+        ]
+      : []),
+    ...(foundOn
+      ? [
+          {
+            key: 'found',
+            label: t('disc.foundOn'),
+            value: (d: Dish) => d.created_at,
+            className: 'w-32 tabular text-muted',
+            render: (d: Dish) => d.created_at && formatDate(d.created_at, lang),
           },
         ]
       : []),
@@ -366,6 +383,11 @@ export function DishList({
                         <Clock className="size-3.5" aria-hidden="true" />
                         {t('recipes.minutes', { n: d.minutes })}
                         {d.effort && ` · ${t(`effort.${d.effort}`)}`}
+                      </span>
+                    )}
+                    {foundOn && d.created_at && (
+                      <span className="tabular">
+                        {t('disc.foundOnDate', { date: formatDate(d.created_at, lang) })}
                       </span>
                     )}
                     {details?.(d)}

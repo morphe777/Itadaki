@@ -741,3 +741,60 @@ def test_R_STEPS_01_a_failure_is_said_and_a_name_is_needed(client, box):
 
 def test_R_STEPS_01_a_number_that_belongs_to_the_step_stays():
     assert rules.tidy_steps(["2 min de repos.", "10) Servir.", "• Mixer."]) == ["2 min de repos.", "Servir.", "Mixer."]
+
+
+# ---------------------------------------------------------------- a recipe read again by the AI (R-REVIEW-01)
+
+
+def curry(client, grams):
+    items = [{"name": "Lentilles", "quantity": grams, "unit": "g"}, {"name": "Oignon", "quantity": 1, "unit": "pièce"}]
+    body = {"name": "Curry", "ingredients": items, "steps": ["Cuire."], "notes": "Trop épais."}
+    return client.post("/api/recipes", json=body).json()
+
+
+def test_R_REVIEW_01_something_wrong_gives_a_version_and_the_recipe_stays(client, box):
+    r = curry(client, 3000)
+    url = f"/api/recipes/{r['id']}"
+    out = client.post(f"{url}/review").json()
+    assert len(out["remarks"]) == 1 and out["version"]["ingredients"][0]["quantity"] == 300
+    assert client.get(url).json() == r and client.get(f"{url}/versions").json() == []  # nothing saved
+    v = client.post(f"{url}/versions", json={**out["version"], "comment": "IA"}).json()
+    assert [(c["name"], c["change"]) for c in v["changes"]] == [("Lentilles", "changed")]
+    assert (v["comment"], v["step_changes"]) == ("IA", [])
+    assert client.get(url).json()["ingredients"] == r["ingredients"]
+    sent = payloads(box, "recipe_review")[0]
+    assert sent["recipe"]["notes"] == "Trop épais." and sent["pages"]
+
+
+def test_R_REVIEW_01_nothing_wrong_gives_no_version(client, box):
+    r = curry(client, 300)
+    assert client.post(f"/api/recipes/{r['id']}/review").json() == {"remarks": [], "version": None}
+
+    class Fussy(FakeLLM):
+        def structured(self, **kw):
+            out = super().structured(**kw)
+            out.ok, out.remarks = False, ["Très bien."]  # says it is wrong, but changes nothing
+            return out
+
+    box.llm = Fussy()
+    assert client.post(f"/api/recipes/{r['id']}/review").json() == {"remarks": ["Très bien."], "version": None}
+
+
+def test_R_REVIEW_01_half_an_answer_a_failure_and_an_empty_recipe_are_said(client, box):
+    r = curry(client, 3000)
+
+    class Half(FakeLLM):
+        def structured(self, **kw):
+            out = super().structured(**kw)
+            out.steps = []
+            return out
+
+    class Down(FakeLLM):
+        def structured(self, **kw):
+            raise RuntimeError("API down")
+
+    for llm in (Half(), Down()):
+        box.llm = llm
+        assert client.post(f"/api/recipes/{r['id']}/review").status_code == 502
+    empty = client.post("/api/recipes", json={"name": "Vide"}).json()
+    assert client.post(f"/api/recipes/{empty['id']}/review").status_code == 409

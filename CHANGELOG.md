@@ -2,6 +2,23 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the complete menu generation.
 
+## [0.9.0] - 2026-12-23
+### Added
+- Week: « Clear the menu » starts again from a clean sheet, after a confirmation. Placed dishes, dishes to place, proposals and meals outside tracking go. Fixed meals, meals of the past or already rated, rejected dishes and the settings of the meals stay. Recipes and the shopping list do not change.
+- Recipe and discovery form: « Review by the AI ». It reads the recipe as it is on screen, compares it with similar ones from the internet, and when something is wrong proposes a corrected version, with its remarks. The main recipe only changes if that version is promoted.
+- Discoveries: the date each one was found, in a sortable column and on its thumbnail, to spot those that have waited for long.
+- New page « Products »: real products with barcode, brand, pack, remarks, approved or rejected; health and environment scores and composition from Open Food Facts, read little by little, with the photo.
+- Invoices of Carrefour Drive (PDF) imported: products and dated prices. An invoice that does not add up is refused.
+- Several stores per product, each with its icon and dated prices. One field takes the link of the product: its address says which store it is. A product is looked for on the website of a store, and controlled: same barcode, or shown as « to check ».
+- Ingredients linked to products: the AI chooses, you have the last word.
+- Shopping list in products: packs to buy, cost, and one or two orders when the second one is worth it. Stores in Administration.
+- Audit of the products by the AI: what the composition shows, and better ones in your stores.
+
+### Changed
+- Week: one « ⋯ » button, « Options of the week », replaces « Guests of the week » and « Load the typical week », now in its menu with « Clear the menu ».
+- Discoveries: the keywords and « Do not propose » of a search are folded behind « Advanced »; the button counts the words in use.
+- Components: the times are centred under the title of their column.
+
 ## [0.8.9] - 2026-12-23
 ### Added
 - Internet search: choose how the engines are used. All at once (as before), each in turn, or the first one with the next as spares. Their order is set in the table.

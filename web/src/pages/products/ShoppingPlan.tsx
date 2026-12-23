@@ -1,0 +1,157 @@
+import { Sparkles } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { useToast } from '@/components/ui/toast';
+import { Tip } from '@/components/ui/tooltip';
+import { errorText, useLang, useT } from '@/i18n';
+import type { Order, ProductChoice, ShoppingProducts } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import { RunBar, useStartRun } from './RunBar';
+import { pack, useMoney, useProductRun, useStores } from './shared';
+
+export type PlanChoice = 'best' | 'two';
+
+/** The product of a line for the order chosen: the first of its products that this store sells. */
+export function choiceOf(
+  view: ShoppingProducts,
+  itemId: number,
+  plan: PlanChoice,
+): { choice: ProductChoice; store?: string } | null {
+  const choices = view.lines[itemId]?.choices ?? [];
+  const order = view.plan?.[plan] ?? view.plan?.best;
+  const store = order?.lines[itemId];
+  const sold = store ? choices.find((c) => c.stores[store]) : undefined;
+  return sold ? { choice: sold, store } : choices[0] ? { choice: choices[0] } : null;
+}
+
+/** R-ORDER-01: what the list costs in one order, or in two when it is worth it. */
+export function ShoppingPlan({
+  view,
+  weekId,
+  plan,
+  onPlan,
+}: {
+  view: ShoppingProducts;
+  weekId: number;
+  plan: PlanChoice;
+  onPlan: (p: PlanChoice) => void;
+}) {
+  const t = useT();
+  const lang = useLang();
+  const toast = useToast();
+  const money = useMoney();
+  const stores = useStores();
+  const { running } = useProductRun();
+  const start = useStartRun((e) => toast(errorText(lang, e), { tone: 'error' }));
+  const name = (id: string) => stores.find((s) => s.id === id)?.name ?? id;
+  const count = Object.values(view.lines).filter((l) => !l.ignored).length;
+  if (count === 0) return null;
+  const option = (key: PlanChoice, o: Order) => (
+    <button
+      key={key}
+      type="button"
+      aria-pressed={plan === key}
+      className={cn(
+        'flex min-w-56 flex-1 flex-col gap-0.5 rounded-xl border px-4 py-3 text-left text-sm transition-colors hover:border-border-hover',
+        plan === key ? 'border-primary bg-primary-softer' : 'border-border-strong bg-surface',
+      )}
+      onClick={() => onPlan(key)}
+    >
+      <span className="flex items-baseline justify-between gap-3 font-semibold">
+        {o.stores.map(name).join(' + ')}
+        <span className="tabular">{money(o.total)}</span>
+      </span>
+      <span className="text-xs text-muted">
+        {t('prod.orderLines', { n: Object.keys(o.lines).length, total: count })}
+        {o.stores.length > 1 && ` · ${o.stores.map((s) => `${name(s)} ${money(o.subtotals[s])}`).join(', ')}`}
+      </span>
+      {key === 'two' && view.plan && (
+        <span className="text-xs text-success">
+          {[
+            view.plan.saving > 0 && t('prod.saves', { v: money(view.plan.saving) }),
+            view.plan.more > 0 && t('prod.moreLines', { n: view.plan.more }),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
+      )}
+      {o.below.map((s) => (
+        <span key={s} className="text-xs text-danger">
+          {t('prod.below', { store: name(s), min: money(stores.find((x) => x.id === s)?.min_order ?? 0) })}
+        </span>
+      ))}
+    </button>
+  );
+  return (
+    <Card className="mb-4 flex flex-col gap-3 p-4" data-testid="shopping-plan">
+      {view.plan && (
+        <div className="flex flex-wrap gap-3">
+          {option('best', view.plan.best)}
+          {view.plan.two && option('two', view.plan.two)}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
+        <span>
+          {view.missing > 0 ? t('prod.linesMissing', { n: view.missing }) : t('prod.linesAll')}
+          {view.unpriced > 0 && ` ${t('prod.linesUnpriced', { n: view.unpriced })}`}
+        </span>
+        {view.missing > 0 && (
+          <Button
+            size="sm"
+            className="ml-auto"
+            disabled={running || start.isPending}
+            onClick={() => start.mutate({ kind: 'link', week_id: weekId })}
+          >
+            <Sparkles />
+            {t('prod.aiChooses', { n: view.missing })}
+          </Button>
+        )}
+      </div>
+      {running && <RunBar />}
+    </Card>
+  );
+}
+
+/** Under the name of a line: the packs of its product, the store and the cost; opens the choice of the product. */
+export function LineProduct({
+  view,
+  itemId,
+  plan,
+  onOpen,
+}: {
+  view: ShoppingProducts;
+  itemId: number;
+  plan: PlanChoice;
+  onOpen: () => void;
+}) {
+  const t = useT();
+  const money = useMoney();
+  const stores = useStores();
+  if (view.lines[itemId]?.ignored) return null;
+  const found = choiceOf(view, itemId, plan);
+  const c = found?.choice;
+  const at = found?.store ? c?.stores[found.store] : undefined;
+  const line = (
+    <button
+      type="button"
+      className={cn(
+        'max-w-full truncate px-2 pb-1 text-left text-xs hover:text-primary',
+        c ? 'text-muted' : 'text-subtle',
+      )}
+      onClick={onOpen}
+    >
+      {c
+        ? [
+            `${c.sure ? '' : '≈ '}${c.packs} × ${c.name}`,
+            pack(c),
+            at &&
+              found?.store &&
+              `${stores.find((s) => s.id === found.store)?.name ?? found.store} ${money(at.cost)}`,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : t('prod.toChoose')}
+    </button>
+  );
+  return c ? <Tip title={[c.name, c.brand].filter(Boolean).join(' · ')}>{line}</Tip> : line;
+}

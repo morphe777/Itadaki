@@ -26,12 +26,44 @@ test('R-VERSION-02: a new version takes what is on screen; a version being typed
   await expect(versions.getByTestId('version-changes')).toContainText('Riz 200 pièce → 150 pièce');
 });
 
+test('R-REVIEW-01: the AI reads a recipe again; something wrong gives a version, the main recipe stays', async ({
+  page,
+}) => {
+  await login(page);
+  await page.goto('/recettes');
+  await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
+  let dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Nom').first().fill('Dahl relu e2e');
+  await dialog.getByLabel('Statut', { exact: true }).selectOption({ label: 'À refaire' });
+  await dialog.getByRole('button', { name: 'Ajouter un ingrédient' }).click();
+  await dialog.getByRole('textbox', { name: 'Ingrédient', exact: true }).fill('Lentilles');
+  await dialog.getByLabel('Quantité').fill('300');
+  await dialog.getByLabel('Unité').fill('g');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.getByRole('button', { name: 'Dahl relu e2e' }).click();
+  dialog = page.getByRole('dialog', { name: 'Dahl relu e2e' });
+  const versions = dialog.getByRole('region', { name: 'Versions' });
+  const review = versions.getByRole('button', { name: "Relire par l'IA" });
+  await review.click();
+  await expect(page.getByText("L'IA ne voit rien à corriger.")).toBeVisible();
+  await expect(versions.getByText('Version 2')).toHaveCount(0);
+  await dialog.getByLabel('Quantité').fill('3000'); // not saved by hand: what is on screen is read
+  await review.click();
+  await expect(versions.getByTestId('version-changes')).toContainText('Lentilles 3000 g → 300 g');
+  await expect(versions.getByLabel('Commentaire')).toHaveValue(/Relecture par l'IA[\s\S]*c'est trop/);
+  await expect(dialog.getByLabel('Quantité').first()).toHaveValue('3000');
+});
+
 test('R-COMP-01: several components moved to another category, then deleted', async ({ page }) => {
   await login(page);
   await page.goto('/recettes?tab=components');
   const add = async (name: string) => {
     await page.getByRole('button', { name: 'Nouveau composant' }).click();
     await page.getByRole('dialog').getByLabel('Nom').first().fill(name);
+    await page
+      .getByRole('dialog')
+      .getByLabel(/^Temps/)
+      .fill('25');
     await page.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
     await page.getByLabel(`Sélectionner ${name}`).check();
   };
@@ -40,6 +72,16 @@ test('R-COMP-01: several components moved to another category, then deleted', as
   await add('Bloc e2e deux');
   await page.getByLabel('Sélectionner Bloc e2e un').check();
   await expect(page.getByText('2 sélectionnés')).toBeVisible();
+  // The times are centred under the title of their column (the text itself, not its box).
+  const middle = (el: Element) => {
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector('button')?.firstChild ?? el);
+    const box = range.getBoundingClientRect();
+    return box.x + box.width / 2;
+  };
+  const title = await page.getByRole('columnheader', { name: /^Temps/ }).evaluate(middle);
+  const value = await page.getByRole('cell', { name: '25', exact: true }).first().evaluate(middle);
+  expect(Math.abs(title - value)).toBeLessThan(1.5);
   await page.getByLabel('Changer de catégorie…').selectOption({ label: 'Sauce' });
   await expect(page.getByRole('row', { name: /Bloc e2e un/ })).toContainText('Sauce');
   const before = await page.getByRole('row').count();
@@ -63,6 +105,8 @@ test('R-DISC-08..10: keywords and exclusions of a search, the combinations tried
   const card = page.getByTestId('discovery-card');
   await card.getByLabel('Nouvelles recettes').fill('1');
   const keywords = card.getByRole('textbox', { name: 'Ex. : poulet, airfryer' });
+  await expect(keywords).toBeHidden(); // an advanced search
+  await card.getByRole('button', { name: 'Avancé', exact: true }).click();
   await keywords.fill('poulet');
   await keywords.press('Enter');
   // R-DISC-11: corrected, said, undone, then corrected again in the word typed but not added.
@@ -77,8 +121,12 @@ test('R-DISC-08..10: keywords and exclusions of a search, the combinations tried
   expect(await height('Ex. : poulet, airfryer')).toBe(await height('Ex. : mexicain, champignon'));
   await keywords.fill('airfrayer'); // typed, not added: it counts too
   await card.getByRole('textbox', { name: 'Ex. : mexicain, champignon' }).fill('mexicain');
+  // Folded again, the words still count, and the button says so.
+  await card.getByRole('button', { name: 'Avancé (3)' }).click();
+  await expect(keywords).toBeHidden();
   await card.getByRole('button', { name: 'Chercher maintenant' }).click();
   await expect(page.getByText('Dernière recherche : 1 trouvées sur 1 demandées.')).toBeVisible();
+  await card.getByRole('button', { name: 'Avancé (3)' }).click();
   await expect(card.getByRole('button', { name: 'Retirer « airfryer »' })).toBeVisible();
   await card.getByRole('button', { name: 'Détail de la recherche' }).click();
   const tried = page.getByRole('list', { name: 'Mots-clés essayés' });

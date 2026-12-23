@@ -53,6 +53,53 @@ class StepsOut(BaseModel):
     steps: list[str] = Field(description="the steps in order, one action or two each, without a number in front")
 
 
+class RecipeReviewOut(BaseModel):
+    """R-REVIEW-01: a recipe read again, and the whole recipe corrected."""
+
+    ok: bool = Field(description="true when nothing is really wrong; the recipe is then given back as it is")
+    remarks: list[str] = Field(description="one short sentence per correction: what, and why; empty when ok")
+    base_servings: int = Field(ge=1, le=50)
+    ingredients: list[IngredientOut] = Field(description="all of them, those not corrected given back word for word")
+    steps: list[str] = Field(description="all of them, in order, without a number; not corrected: word for word")
+
+
+class UnitWeightOut(BaseModel):
+    unit: str
+    grams: float = Field(gt=0, le=20_000)
+
+
+class LinkOut(BaseModel):
+    """R-LINK-01: the products that serve as one ingredient."""
+
+    id: int
+    products: list[str] = Field(description="ids of the products, the best first, 3 at most; empty when none is right")
+    never_bought: bool = Field(description="true only for what no one buys: tap water, ice cubes")
+    weights: list[UnitWeightOut] = Field(description="usual weight in grams of one unit, for each unit of units")
+    search: str = Field(description="1 to 3 words to look for it in a shop, without brand; for when products is empty")
+
+
+class LinksOut(BaseModel):
+    ingredients: list[LinkOut]
+
+
+class PointOut(BaseModel):
+    good: bool
+    text: str = Field(description="one short sentence")
+
+
+class BetterOut(BaseModel):
+    id: str = Field(description="id of a candidate")
+    reason: str = Field(description="what it does better, and what it does less well, in one sentence")
+
+
+class AuditOut(BaseModel):
+    """R-AUDIT-01, R-COMPO-01"""
+
+    summary: str = Field(description="the opinion in one or two short sentences")
+    points: list[PointOut] = Field(description="what the composition shows, 5 at most, the most useful first")
+    better: list[BetterOut] = Field(description="candidates really better, the best first, 3 at most; empty if none")
+
+
 class EstimateOut(BaseModel):
     id: str = Field(description="recipes[].id")
     prep_minutes: int = Field(ge=0, le=1440, description="preparation time in minutes")

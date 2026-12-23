@@ -10,7 +10,7 @@ import os
 import sys
 import threading
 from collections.abc import AsyncIterator, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -20,16 +20,17 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
-from itadaki import __version__, push
+from itadaki import __version__, push, shops
 from itadaki.api.routes import router
 from itadaki.config import Settings
 from itadaki.db import Database, migrate
 from itadaki.domain.config import AppConfig, Secrets
-from itadaki.engine import discovery
+from itadaki.engine import discovery, products
 from itadaki.engine import service as engine
-from itadaki.engine.fake import FakeWeb
+from itadaki.engine.fake import FakeFood, FakeWeb, fake_shop
 from itadaki.engine.llm import LLM
 from itadaki.mcp_server import build_mcp, mcp_asgi
+from itadaki.openfoodfacts import OpenFoodFacts
 from itadaki.security import SetupCode, has_password
 from itadaki.services import get_config, get_secrets, lighten_photos, unrated_labels_of_day
 
@@ -99,6 +100,8 @@ def create_app(
     clock: Callable[[], datetime] | None = None,
     llm_factory: Callable[[AppConfig, Secrets], LLM] | None = None,
     web_factory: Callable[[AppConfig, Secrets, LLM], Any] | None = None,
+    food: OpenFoodFacts | None = None,
+    read_shop: Callable[[str], shops.Found | None] | None = None,
 ) -> FastAPI:
     check_data_dir(settings.data_dir)
     db = Database(settings.db_path)
@@ -106,6 +109,7 @@ def create_app(
     with db.sessions.begin() as s:
         engine.interrupt_stale_runs(s)
         discovery.interrupt_stale_runs(s)
+        products.interrupt_stale_runs(s)
         push.ensure_keys(s)  # R-PUSH-01: VAPID keys, created once
         needs_setup = not has_password(s)
     lighten_photos(db.sessions, settings.data_dir)
@@ -145,6 +149,15 @@ def create_app(
         threading.Thread(target=job, name=f"discovery-run-{run_id}", daemon=True).start()
 
     api.state.run_discovery = run_discovery_job
+    api.state.read_shop = read_shop or (fake_shop if settings.fake_llm else shops.fetch)
+    api.state.food = food or (FakeFood() if settings.fake_llm else OpenFoodFacts())
+
+    def run_products_job(run_id: int, llm: LLM, week_id: int | None = None, product_id: int | None = None) -> None:
+        job = partial(products.execute_run, db.sessions, run_id, llm, api.state.food, api.state.clock())
+        options = {"week_id": week_id, "product_id": product_id}
+        threading.Thread(target=job, kwargs=options, name=f"product-run-{run_id}", daemon=True).start()
+
+    api.state.run_products = run_products_job
 
     mcp = build_mcp(api)
 
@@ -170,10 +183,21 @@ def create_app(
             api.state.run_discovery(discovery.start_run(db.sessions, count, "auto"), llm, web)
 
     api.state.discovery_tick = discovery_tick
+    food_waits: list[datetime] = []  # until when, once Open Food Facts asked to wait
+
+    def food_tick() -> None:
+        """R-FOOD-01: scores read little by little; ten minutes of rest when Open Food Facts asks for it."""
+        now = api.state.clock()
+        if food_waits and now < food_waits[-1]:
+            return
+        if not products.read_facts(db.sessions, api.state.food, now):
+            food_waits[:] = [now + timedelta(minutes=10)]
+
+    api.state.food_tick = food_tick
 
     async def scheduler() -> None:
         while True:
-            for tick in (reminder_tick, discovery_tick):
+            for tick in (reminder_tick, discovery_tick, food_tick):
                 try:
                     await asyncio.to_thread(tick)
                 except Exception:  # a failed tick is logged and tried again at the next minute

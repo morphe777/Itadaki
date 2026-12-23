@@ -5,6 +5,7 @@
 CLAUDE.md
 docs
 data
+temp
 **/node_modules
 **/__pycache__
 .mypy_cache

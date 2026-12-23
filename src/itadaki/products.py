@@ -1,0 +1,500 @@
+"""Products, their stores and prices, their links with the ingredients (R-PROD, R-INV, R-LINK, R-ORDER)."""
+
+from __future__ import annotations
+
+import io
+import re
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from fastapi import HTTPException
+from pypdf import PdfReader
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from itadaki.domain import ingredients, invoice, shopping
+from itadaki.domain import products as rules
+from itadaki.domain.config import AppConfig, Store
+from itadaki.domain.week import today_paris
+from itadaki.models import (
+    Component,
+    ComponentIngredient,
+    IngredientInfo,
+    Product,
+    ProductAudit,
+    ProductLink,
+    ProductOffer,
+    ProductPrice,
+    Recipe,
+    RecipeIngredient,
+    StoreInvoice,
+    Week,
+)
+from itadaki.openfoodfacts import Busy
+from itadaki.services import not_found
+
+__all__ = ["Busy", "Product"]
+
+MAX_INVOICE = 5 * 1024 * 1024
+FACTS_DAYS = 30  # R-FOOD-01: read again after
+SECTIONS = {
+    "P.L.S.": "Frais",
+    "EPICERIE": "Épicerie",
+    "FRUITS ET LEGUMES": "Fruits et légumes",
+    "BOISSONS": "Boissons",
+    "PARFUMERIE HYGIENE": "Hygiène",
+    "BOUCHERIE VOLAILLE": "Viande",
+    "POISSONNERIE": "Poisson",
+    "DROGUERIE": "Maison",
+    "CONFORT DE LA MAISON": "Maison",
+    "CHARCUT.TRAITEUR": "Charcuterie, traiteur",
+}
+
+
+def load(db: Session, product_id: int) -> Product:
+    p = db.get(Product, product_id)
+    if p is None:
+        raise not_found("product")
+    return p
+
+
+def every(db: Session) -> list[Product]:
+    return list(
+        db.scalars(
+            select(Product).options(selectinload(Product.offers).selectinload(ProductOffer.prices)).order_by(Product.id)
+        )
+    )
+
+
+# ---------------------------------------------------------------- one product
+
+
+def last_price(o: ProductOffer) -> ProductPrice | None:
+    """R-PROD-02: the last one, by its date."""
+    return o.prices[-1] if o.prices else None
+
+
+def bought(p: Product) -> int:
+    return sum(x.bought for o in p.offers for x in o.prices)
+
+
+def is_bio(p: Product) -> bool:
+    return bool(p.facts.get("bio")) or rules.is_bio(p.name, p.brand)
+
+
+def item_of(p: Product) -> rules.Item:
+    return rules.Item(p.name, p.brand, p.ean or "", p.amount, p.amount_unit, is_bio(p))
+
+
+def scores(facts: dict[str, Any]) -> dict[str, Any]:
+    nutri, nova = facts.get("nutriscore", ""), facts.get("nova")
+    return {
+        "nutriscore": nutri,
+        "nova": nova,
+        "green": facts.get("green", ""),
+        "health": rules.health(nutri, nova),
+        "additives": facts.get("additives", []),
+        "composition": facts.get("composition", ""),
+        "nutriments": facts.get("nutriments", {}),
+        "image": facts.get("image", ""),
+    }
+
+
+def per_unit_dict(price: float | None, amount: float | None, unit: str) -> dict[str, Any] | None:
+    per = rules.per_unit(price, amount, unit)
+    return {"price": per[0], "unit": per[1]} if per else None
+
+
+def offer_dict(p: Product, o: ProductOffer) -> dict[str, Any]:
+    last = last_price(o)
+    return {
+        "store_id": o.store_id,
+        "ref": o.ref,
+        "url": o.url,
+        "price": last.price if last else None,
+        "day": last.day if last else None,
+        "per_unit": per_unit_dict(last.price if last else None, p.amount, p.amount_unit),
+        "prices": [{"day": x.day, "price": x.price, "source": x.source, "bought": x.bought} for x in o.prices],
+    }
+
+
+def product_dict(p: Product, links: dict[int, list[str]], verdicts: dict[int, str]) -> dict[str, Any]:
+    days = [x.day for o in p.offers for x in o.prices if x.bought]
+    return {
+        "id": p.id,
+        "ean": p.ean,
+        "name": p.name,
+        "brand": p.brand,
+        "section": p.section,
+        "amount": p.amount,
+        "amount_unit": p.amount_unit,
+        "status": p.status,
+        "reject_reason": p.reject_reason,
+        "remarks": p.remarks,
+        "source": p.source,
+        "bio": is_bio(p),
+        **scores(p.facts),
+        "facts_at": p.facts_at,
+        "known": bool(p.facts),
+        "bought": bought(p),
+        "last_bought": max(days) if days else None,
+        "offers": [offer_dict(p, o) for o in p.offers],
+        "ingredients": links.get(p.id, []),
+        "audit": verdicts.get(p.id, ""),
+        "created_at": p.created_at,
+    }
+
+
+def _context(db: Session) -> tuple[dict[int, list[str]], dict[int, str]]:
+    links: dict[int, list[str]] = {}
+    for link in db.scalars(select(ProductLink).order_by(ProductLink.name_key)):
+        links.setdefault(link.product_id, []).append(link.name_key)
+    verdicts = {
+        a.product_id: a.verdict if not a.decision else "" for a in db.scalars(select(ProductAudit).order_by("id"))
+    }
+    return links, verdicts
+
+
+def list_dicts(db: Session) -> list[dict[str, Any]]:
+    links, verdicts = _context(db)
+    return [product_dict(p, links, verdicts) for p in every(db)]
+
+
+def one_dict(db: Session, p: Product) -> dict[str, Any]:
+    return product_dict(p, *_context(db))
+
+
+def apply(db: Session, p: Product, data: dict[str, Any]) -> Product:
+    ean = (data.get("ean") or "").strip() or None
+    if ean and not rules.valid_ean(ean):
+        raise HTTPException(422, "this barcode is wrong: a figure is missing or mistyped")
+    if ean and db.scalar(select(Product.id).where(Product.ean == ean, Product.id != (p.id or 0))) is not None:
+        raise HTTPException(409, "a product already has this barcode")
+    if ean != p.ean:
+        p.facts, p.facts_at = {}, None  # another product: what was read is no longer true
+    p.ean = ean
+    for field in ("name", "brand", "section", "amount", "amount_unit", "status", "reject_reason", "remarks"):
+        if field in data:
+            setattr(p, field, data[field])
+    if p.status != rules.REJECTED:
+        p.reject_reason = ""
+    return p
+
+
+def use_facts(p: Product, facts: dict[str, Any] | None, now: datetime) -> None:
+    """R-FOOD-01: kept with the product; they complete it, never overwrite what is written on it."""
+    p.facts_at = now
+    if facts is None:
+        return
+    p.facts = {k: v for k, v in facts.items() if k not in ("ean", "scans")}
+    p.name = p.name or facts["name"]
+    p.brand = p.brand or facts["brand"]
+    if p.amount is None and facts["amount"]:
+        p.amount, p.amount_unit = facts["amount"], facts["amount_unit"]
+
+
+def _compact(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", shopping.normalize_name(text))
+
+
+def stores_of(facts: dict[str, Any], stores: list[Store]) -> list[Store]:
+    """The stores of the app among those where people saw the product (« carrefour-market » is Carrefour)."""
+    seen = [_compact(x) for x in facts["stores"]]
+    return [s for s in stores if s.enabled and any(x.startswith(_compact(s.name)) for x in seen)]
+
+
+def add_from_facts(db: Session, facts: dict[str, Any], cfg: AppConfig, source: str, now: datetime) -> Product:
+    """The product of this barcode, created from Open Food Facts when it is not in the base."""
+    p = db.scalar(select(Product).where(Product.ean == facts["ean"]))
+    if p is not None:
+        return p
+    p = Product(ean=facts["ean"], name=facts["name"], brand=facts["brand"], source=source, facts={}, offers=[])
+    use_facts(p, facts, now)
+    for s in stores_of(facts, cfg.stores):
+        offer_of(p, s.id)
+    db.add(p)
+    db.flush()
+    return p
+
+
+def to_read(db: Session, now: datetime, limit: int) -> list[tuple[int, str]]:
+    """R-FOOD-01: products never asked to Open Food Facts first, then the oldest readings."""
+    old = now - timedelta(days=FACTS_DAYS)
+    rows = db.execute(
+        select(Product.id, Product.ean)
+        .where(Product.ean.is_not(None), (Product.facts_at.is_(None)) | (Product.facts_at < old))
+        .order_by(Product.facts_at.is_not(None), Product.facts_at, Product.id)
+        .limit(limit)
+    )
+    return [(i, e) for i, e in rows if e]
+
+
+# ---------------------------------------------------------------- stores and prices
+
+
+def offer_of(p: Product, store_id: str) -> ProductOffer:
+    o = next((x for x in p.offers if x.store_id == store_id), None)
+    if o is None:
+        o = ProductOffer(store_id=store_id, prices=[], url="", ref="")
+        p.offers.append(o)
+    return o
+
+
+def add_price(
+    o: ProductOffer, day: date, price: float, source: str, count: int = 0, invoice_id: int | None = None
+) -> None:
+    """One price a day typed or read on a page (the last one is right); those of the invoices are all kept."""
+    if source != "invoice":
+        o.prices = [x for x in o.prices if not (x.day == day and x.source != "invoice")]
+    o.prices.append(ProductPrice(day=day, price=round(price, 2), source=source, bought=count, invoice_id=invoice_id))
+    o.prices.sort(key=lambda x: (x.day, x.id or 10**9))
+
+
+def store_or_404(cfg: AppConfig, store_id: str) -> Store:
+    s = cfg.store(store_id)
+    if s is None:
+        raise not_found("store")
+    return s
+
+
+def read_invoice(data: bytes) -> invoice.Invoice:
+    if len(data) > MAX_INVOICE:
+        raise HTTPException(413, "file too large (5 MB at most)")
+    try:
+        pages = [p.extract_text(extraction_mode="layout") for p in PdfReader(io.BytesIO(data)).pages[:60]]
+    except Exception as exc:
+        raise HTTPException(422, "this file is not a readable PDF") from exc
+    try:
+        return invoice.parse("\n\f\n".join(pages))
+    except invoice.InvoiceError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def import_invoice(db: Session, store: Store, inv: invoice.Invoice) -> dict[str, Any]:
+    """R-INV-01: products created or completed, one dated price each. The same invoice twice changes nothing."""
+    if db.scalar(select(StoreInvoice.id).where(StoreInvoice.store_id == store.id, StoreInvoice.number == inv.number)):
+        return {"number": inv.number, "day": inv.day, "known": True, "products": 0, "created": 0}
+    row = StoreInvoice(store_id=store.id, number=inv.number, day=inv.day, paid=inv.paid)
+    db.add(row)
+    db.flush()
+    created = 0
+    known = {p.ean: p for p in every(db) if p.ean}
+    for line in inv.lines:
+        p = known.get(line.ean)
+        if p is None:
+            name, brand = invoice.split_brand(line.label)
+            p = Product(
+                ean=line.ean,
+                name=name[:200],
+                brand=brand[:120],
+                section=SECTIONS.get(line.section, line.section.capitalize()),
+                source="invoice",
+                facts={},
+                offers=[],
+            )
+            db.add(p)
+            known[line.ean] = p
+            created += 1
+        p.section = p.section or SECTIONS.get(line.section, line.section.capitalize())
+        if p.amount is None and line.grams:
+            p.amount, p.amount_unit = line.grams, "g"
+        add_price(offer_of(p, store.id), inv.day, line.price, "invoice", line.delivered, row.id)
+    db.flush()
+    return {
+        "number": inv.number,
+        "day": inv.day,
+        "known": False,
+        "products": len({x.ean for x in inv.lines}),
+        "created": created,
+    }
+
+
+# ---------------------------------------------------------------- ingredients and their products (R-LINK-01)
+
+
+def ingredient_names(db: Session, cfg: AppConfig, week: Week | None = None) -> dict[str, dict[str, Any]]:
+    """Everything that may be bought, by key: ingredients of the recipes (failed ones left out) and of the components,
+    habits, consumables; or the lines of the shopping list of one week."""
+    out: dict[str, dict[str, Any]] = {}
+
+    def add(name: str, unit: str, kind: str) -> None:
+        k = ingredients.key(name)
+        if not k:
+            return
+        entry = out.setdefault(
+            k, {"key": k, "name": ingredients.split_detail(name)[0], "units": set(), "count": 0, "kind": kind}
+        )
+        entry["count"] += 1
+        if unit:
+            entry["units"].add(unit)
+
+    if week is not None:
+        for i in week.shopping_items:
+            add(i.name, i.unit if i.quantity is not None else "", i.origin)
+        return out
+    used = select(RecipeIngredient.name, RecipeIngredient.unit).join(Recipe).where(Recipe.status != "failed")
+    for name, unit in db.execute(used):
+        add(name, unit, "recipe")
+    for name, unit in db.execute(select(ComponentIngredient.name, ComponentIngredient.unit).join(Component)):
+        add(name, unit, "recipe")
+    for kind, items in (("habit", cfg.habits), ("consumable", cfg.consumables)):
+        for item in items:
+            add(item.name, "", kind)
+    return out
+
+
+def links_by_key(db: Session) -> dict[str, list[ProductLink]]:
+    out: dict[str, list[ProductLink]] = {}
+    for link in db.scalars(select(ProductLink).order_by(ProductLink.position, ProductLink.id)):
+        out.setdefault(link.name_key, []).append(link)
+    return out
+
+
+def set_links(db: Session, name_key: str, product_ids: list[int], chosen_by: str) -> None:
+    """The products of an ingredient, the preferred one first."""
+    for link in db.scalars(select(ProductLink).where(ProductLink.name_key == name_key)):
+        db.delete(link)
+    db.flush()
+    for n, product_id in enumerate(dict.fromkeys(product_ids)):
+        load(db, product_id)
+        db.add(ProductLink(name_key=name_key, product_id=product_id, position=n, chosen_by=chosen_by))
+    db.flush()
+
+
+def info_of(db: Session, name_key: str) -> IngredientInfo:
+    info = db.get(IngredientInfo, name_key)
+    if info is None:
+        info = IngredientInfo(name_key=name_key, weights={}, ignored=False)
+        db.add(info)
+    return info
+
+
+def ingredient_dicts(db: Session, cfg: AppConfig) -> list[dict[str, Any]]:
+    names = ingredient_names(db, cfg)
+    links = links_by_key(db)
+    infos = {i.name_key: i for i in db.scalars(select(IngredientInfo))}
+    for key in links.keys() - names.keys():  # typed in the notepad of a list
+        names[key] = {"key": key, "name": key, "units": set(), "count": 0, "kind": "notepad"}
+    return [
+        {
+            **{k: v for k, v in n.items() if k != "units"},
+            "units": sorted(n["units"]),
+            "ignored": bool(infos[key].ignored) if key in infos else False,
+            "weights": infos[key].weights if key in infos else {},
+            "products": [{"id": x.product_id, "chosen_by": x.chosen_by} for x in links.get(key, [])],
+        }
+        for key, n in sorted(names.items(), key=lambda x: (-x[1]["count"], x[0]))
+    ]
+
+
+# ---------------------------------------------------------------- the shopping list in products (R-PACK-01, R-ORDER-01)
+
+
+def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
+    """For each line: the product of each store, the packs and what they cost; then one order or two."""
+    links = links_by_key(db)
+    keys = {i.id: ingredients.key(i.name) for i in week.shopping_items}
+    wanted = {link.product_id for k in keys.values() for link in links.get(k, [])}
+    products = {p.id: p for p in every(db) if p.id in wanted and p.status != rules.REJECTED} if wanted else {}
+    infos = {
+        i.name_key: i for i in db.scalars(select(IngredientInfo).where(IngredientInfo.name_key.in_(keys.values())))
+    }
+    stores = [s for s in cfg.stores if s.enabled]
+    lines: dict[int, dict[str, Any]] = {}
+    costs: dict[int, dict[str, float]] = {}
+    for i in week.shopping_items:
+        info = infos.get(keys[i.id])
+        if info is not None and info.ignored:
+            lines[i.id] = {"key": keys[i.id], "ignored": True, "choices": []}
+            continue
+        choices = []
+        for link in links.get(keys[i.id], []):
+            p = products.get(link.product_id)
+            if p is None:
+                continue
+            n = rules.packs(i.quantity, i.unit, p.amount, p.amount_unit, info.weights if info else {})
+            prices: dict[str, Any] = {}
+            for o in p.offers:
+                if (last := last_price(o)) is not None:
+                    cost = round(last.price * n.count, 2)
+                    prices[o.store_id] = {"price": last.price, "day": last.day, "cost": cost}
+            choices.append(
+                {
+                    "product_id": p.id,
+                    "name": p.name,
+                    "brand": p.brand,
+                    "amount": p.amount,
+                    "amount_unit": p.amount_unit,
+                    "status": p.status,
+                    "chosen_by": link.chosen_by,
+                    "health": scores(p.facts)["health"],
+                    "green": p.facts.get("green", ""),
+                    "packs": n.count,
+                    "sure": n.sure,
+                    "stores": prices,
+                }
+            )
+        lines[i.id] = {"key": keys[i.id], "ignored": False, "choices": choices}
+        by_store: dict[str, float] = {}
+        for s in stores:  # the preferred product among those this store sells
+            offer = next((c["stores"][s.id] for c in choices if s.id in c["stores"]), None)
+            if offer is not None:
+                by_store[s.id] = offer["cost"]
+        if by_store:
+            costs[i.id] = by_store
+    plan = rules.compare(costs, [rules.StoreRule(s.id, s.min_order, s.fee) for s in stores], cfg.second_order_saving)
+    to_buy = [x for x in lines.values() if not x["ignored"]]
+    return {
+        "lines": lines,
+        "missing": sum(not x["choices"] for x in to_buy),
+        "unpriced": sum(bool(x["choices"]) for x in to_buy) - len(costs),
+        "plan": {
+            "best": vars(plan["best"]),
+            "two": vars(plan["two"]) if plan["two"] else None,
+            "more": plan["more"],
+            "saving": plan["saving"],
+        }
+        if plan
+        else None,
+    }
+
+
+# ---------------------------------------------------------------- audits (R-AUDIT-01)
+
+
+def audit_dicts(db: Session) -> list[dict[str, Any]]:
+    """The last audit of each product still in use."""
+    last = select(func.max(ProductAudit.id)).group_by(ProductAudit.product_id)
+    rows = db.scalars(select(ProductAudit).where(ProductAudit.id.in_(last)).order_by(ProductAudit.id.desc()))
+    known = {e: i for e, i in db.execute(select(Product.ean, Product.id)) if e}
+    out = []
+    for a in rows:
+        if a.product.status == rules.REJECTED and not a.decision:
+            continue
+        candidates = [{**c, "product_id": known.get(c["ean"])} for c in a.candidates]
+        out.append(
+            {
+                "id": a.id,
+                "product_id": a.product_id,
+                "verdict": a.verdict,
+                "summary": a.summary,
+                "points": a.points,
+                "candidates": candidates,
+                "decision": a.decision,
+                "created_at": a.created_at,
+            }
+        )
+    return out
+
+
+def replace_product(db: Session, old: Product, new: Product) -> None:
+    """R-AUDIT-02: the new product comes first wherever the old one served; the old one stays behind, as a spare."""
+    new.status = rules.APPROVED
+    for name_key, links in links_by_key(db).items():
+        ids = [x.product_id for x in links]
+        if old.id in ids:
+            set_links(db, name_key, [new.id, *(i for i in ids if i != new.id)], "user")
+
+
+def today(now: datetime) -> date:
+    return today_paris(now)

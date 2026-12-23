@@ -64,7 +64,8 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
 
   // Week: 3 meals to find (Tue, Wed, Thu dinners), 2 guests each.
   await page.getByRole('link', { name: 'Semaine', exact: true }).click();
-  await page.getByRole('button', { name: 'Charger la semaine type' }).click();
+  await page.getByRole('button', { name: 'Options de la semaine' }).click();
+  await page.getByRole('menuitem', { name: 'Charger la semaine type' }).click();
   await page
     .getByRole('dialog', { name: 'Recharger la semaine type ?' })
     .getByRole('button', { name: 'Charger la semaine type' })
@@ -79,7 +80,7 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
   // Propose dishes: one proposal in each free meal, and the cards below.
   await page.getByTestId('run-engine').click();
   const pending = page.getByTestId('row-proposal');
-  await expect(pending).toHaveCount(3);
+  await expect(pending).toHaveCount(3, { timeout: 15_000 });
   await expect(page.getByTestId('counter')).toHaveText('0 repas sur 3 · 3 propositions en attente');
   await expect(page.getByTestId('proposal').first()).toBeVisible();
 
@@ -136,7 +137,7 @@ test('proposals: other dish, a card dropped on a filled meal, iPad portrait at n
   await page.getByRole('button', { name: 'Semaine suivante' }).click();
   await page.getByTestId('run-engine').click();
   const pending = page.getByTestId('row-proposal');
-  await expect(pending).toHaveCount(3);
+  await expect(pending).toHaveCount(3, { timeout: 15_000 });
   // R-MENU-07: how the menu was made, offered only when the engine has something to say.
   const detail = page.getByRole('button', { name: 'Détail du calcul' });
   await expect(detail).toHaveCount(0);

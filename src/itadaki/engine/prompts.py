@@ -88,6 +88,22 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "- steps : dans l'ordre, courtes et claires, à l'infinitif, avec les durées, les feux et les températures ; de "
         "4 à 10 en général, une ou deux actions chacune, sans numéro. En français."
     ),
+    "recipe_review": (
+        "Relis la recette recipe comme un chef qui la cuisinerait telle quelle à la maison, et corrige ce qui cloche. "
+        "pages : des recettes proches trouvées sur internet, pour comparer les proportions, les temps et la technique "
+        "; ignore une page qui parle d'un autre plat. Cherche :\n"
+        "- une quantité anormale pour base_servings personnes, ou une unité fausse ;\n"
+        "- un ingrédient cité dans les étapes mais absent de la liste, ou l'inverse ;\n"
+        "- une étape oubliée, dans le mauvais ordre ou impossible à suivre ;\n"
+        "- une durée, un feu ou une température faux, une cuisson dangereuse (volaille, porc, œuf) ;\n"
+        "- un appareil absent de equipment, les appareils de la cuisine ;\n"
+        "- ce que la famille a noté : to_change (à changer) et notes.\n"
+        "Rien de sérieux : ok=true, et rends la recette telle quelle. Sinon ok=false : change le moins possible, garde "
+        "le même plat, et recopie mot pour mot ce que tu ne corriges pas. Ne change pas pour le plaisir ni pour ton "
+        "goût. N'écris pas les quantités dans les étapes : elles changent avec le nombre de personnes. remarks : une "
+        "phrase courte par correction, ce qui change et pourquoi. name = ce qu'on achète, detail = la découpe. En "
+        "français."
+    ),
     "url_to_recipe": (
         "Tu reçois une recette trouvée sur une page web (page) : la recette structurée de la page (recipe, "
         "schema.org) quand elle existe, sinon le texte de la page (text). Réécris-la au format de l'app, sans "
@@ -103,6 +119,36 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "écrit comme il s'entend (« airfrayer », « RFryer » → « airfryer »). Garde la langue, le sens, le genre et le "
         "nombre ; ne traduis pas, ne complète pas, ne remplace pas par un synonyme. Un plat ou un produit étranger "
         "garde son orthographe d'usage (« bibimbap »). Mot déjà juste, ou doute : rends-le tel quel."
+    ),
+    "product_links": (
+        "Tu relies les ingrédients des recettes d'une famille aux produits réels qu'elle achète.\n"
+        "- products : les produits possibles (nom, marque, contenance, bio, notes, bought = nombre d'achats, status "
+        "approved = validé par la famille).\n"
+        "- Pour chaque ingrédient, donne dans products les ids des produits qui sont vraiment cet ingrédient, le "
+        "meilleur d'abord, 3 au plus. Un plat préparé n'est pas un ingrédient (« Jambon sauce madère » n'est pas du "
+        "jambon), une variante aromatisée ou sucrée non plus. Si un ingrédient a une liste candidates, ne choisis que "
+        "dedans.\n"
+        "- Ordre : validé, puis déjà acheté, puis la meilleure santé (health a à e), le moins transformé (nova), le "
+        "meilleur environnement (green).\n"
+        "- Aucun produit juste : liste vide, et search = les mots à chercher en magasin. Ne force jamais un lien : un "
+        "mauvais produit est pire que rien.\n"
+        "- never_bought : seulement ce que personne n'achète (eau du robinet).\n"
+        "- weights : pour chaque unité de units qui n'est ni un poids ni un volume, le poids usuel en grammes d'une "
+        "unité (« pièce » d'oignon : 120, « gousse » d'ail : 5)."
+    ),
+    "product_audit": (
+        "Tu conseilles une famille sur un produit qu'elle achète (product) : faut-il le garder, et y a-t-il mieux "
+        "parmi candidates, vendus dans ses magasins ?\n"
+        "- summary : ton avis en une ou deux phrases courtes.\n"
+        "- points : ta lecture de la composition (composition, nutriments pour 100 g, additives) : ce que les notes ne "
+        "disent pas. Part réelle de l'ingrédient principal, sucres ou sel ajoutés, additifs discutés, huiles, arômes, "
+        "longueur de la liste. Sans composition, dis-le en un point et n'invente rien.\n"
+        "- better : les candidats vraiment meilleurs pour le même usage, le meilleur d'abord. Compare la santé, la "
+        "composition, l'environnement et le prix au kilo (per_unit ; absent = inconnu, dis-le). Même type de produit, "
+        "même goût attendu : un yaourt nature ne remplace pas un yaourt à la fraise. Un gain minime ne vaut pas un "
+        "changement : liste vide.\n"
+        "- remarks : ce que la famille a noté du produit. Respecte-le.\n"
+        "- allergies : jamais un candidat qui en contient. En français, sans jargon, factuel."
     ),
     "discovery_keywords": (
         "Tu prépares les mots-clés qui servent à trouver de nouveaux plats pour une famille. Donne `count` "

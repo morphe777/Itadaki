@@ -11,6 +11,7 @@ import { ApiError, api, type Meta } from './lib/api';
 import { AdminPage } from './pages/Admin';
 import { AuthPage } from './pages/Auth';
 import { KitchenPage, type KitchenSearch } from './pages/Kitchen';
+import { ProductsPage, type ProductsSearch } from './pages/Products';
 import { RatePage } from './pages/Rate';
 import { RecipesPage } from './pages/Recipes';
 import { ShoppingPage } from './pages/Shopping';
@@ -34,6 +35,14 @@ const shoppingRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): { start?: string } =>
     typeof s.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.start) ? { start: s.start } : {},
   component: ShoppingPage,
+});
+const productsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/produits',
+  validateSearch: (s: Record<string, unknown>): ProductsSearch => ({
+    tab: s.tab === 'ingredients' || s.tab === 'audit' ? s.tab : undefined,
+  }),
+  component: ProductsPage,
 });
 const recipesRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -72,6 +81,7 @@ const router = createRouter({
   routeTree: rootRoute.addChildren([
     weekRoute,
     shoppingRoute,
+    productsRoute,
     recipesRoute,
     kitchenRoute,
     rateRoute,

@@ -82,6 +82,8 @@ export function SortableTable<T>({
             )}
             {columns.map((c) => {
               const active = sort.key === c.key;
+              // The arrow of a centred column is out of the flow: the title alone is centred, like its values.
+              const centred = c.className?.includes('text-center');
               const Icon = active ? (sort.dir === 1 ? ChevronUp : ChevronDown) : ChevronsUpDown;
               return (
                 <th
@@ -95,7 +97,7 @@ export function SortableTable<T>({
                   {c.label && (
                     <button
                       type="button"
-                      className="group inline-flex items-center gap-1 rounded-sm uppercase hover:text-foreground"
+                      className="group relative inline-flex items-center gap-1 rounded-sm uppercase hover:text-foreground"
                       onClick={() =>
                         setSort((s) => ({ key: c.key, dir: s.key === c.key ? (s.dir === 1 ? -1 : 1) : 1 }))
                       }
@@ -103,7 +105,11 @@ export function SortableTable<T>({
                       {c.label}
                       <Icon
                         aria-hidden="true"
-                        className={cn('size-3', active ? 'text-primary' : 'opacity-0 group-hover:opacity-50')}
+                        className={cn(
+                          'size-3',
+                          centred && 'absolute left-full ml-1',
+                          active ? 'text-primary' : 'opacity-0 group-hover:opacity-50',
+                        )}
                       />
                     </button>
                   )}

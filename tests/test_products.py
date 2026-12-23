@@ -1,0 +1,439 @@
+"""Products, invoices, links with the ingredients, stores, audits."""
+
+from __future__ import annotations
+
+import time
+from datetime import timedelta
+
+import pytest
+
+from itadaki import openfoodfacts, shops
+from itadaki.domain import invoice, products
+from itadaki.domain.config import AppConfig
+from itadaki.domain.products import Item, StoreRule
+from itadaki.engine.websearch import WebResult
+from tests import invoice_pdf
+from tests.conftest import NOW
+from tests.test_api import open_week
+
+BISCUITS, OATS, RICE, ONION, MILK = (f"20000000000{n}" for n in ("15", "22", "39", "46", "53"))
+
+
+def send(client, data=None, store="carrefour"):
+    pdf = data if data is not None else invoice_pdf.pdf(invoice_pdf.pages())
+    return client.post(f"/api/invoices?store={store}", content=pdf, headers={"content-type": "application/pdf"})
+
+
+def by_ean(client):
+    return {p["ean"]: p for p in client.get("/api/products").json()}
+
+
+def run(client, path, **body):
+    r = client.post(f"/api/products/{path}", json=body)
+    assert r.status_code == 200, r.text
+    for _ in range(200):
+        out = client.get("/api/products/run").json()["run"]
+        if out["status"] != "running":
+            return out
+        time.sleep(0.02)
+    raise AssertionError("the run did not end")
+
+
+def recipe(client, *items, name="Plat test"):
+    lines = [{"name": n, "quantity": q, "unit": u} for n, q, u in items]
+    r = client.post("/api/recipes", json={"name": name, "base_servings": 4, "ingredients": lines, "status": "again"})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def notepad(client, *names):
+    wid = open_week(client)["id"]
+    for n in names:
+        item = {"name": n} if isinstance(n, str) else {"name": n[0], "quantity": n[1], "unit": n[2]}
+        out = client.post(f"/api/weeks/{wid}/shopping/items", json=item).json()
+    return wid, out
+
+
+# ---------------------------------------------------------------- R-INV-01
+
+
+def test_R_INV_01_an_invoice_gives_products_and_dated_prices(client):
+    out = send(client).json()
+    assert (out["products"], out["created"], out["known"]) == (4, 4, False)
+    p = by_ean(client)
+    assert set(p) == {BISCUITS, RICE, ONION, MILK}  # neither the bags, printed twice
+    assert (p[BISCUITS]["name"], p[BISCUITS]["brand"]) == ("Biscuits test", "MARQUE ALPHA")  # label on two lines
+    offer = p[BISCUITS]["offers"][0]
+    assert (offer["store_id"], offer["price"], offer["day"]) == ("carrefour", 2.5, "2026-11-03")
+    assert p[BISCUITS]["bought"] == 2 and p[MILK]["bought"] == 0  # ordered, but missing at the shop
+    assert (p[ONION]["amount"], p[ONION]["amount_unit"]) == (220, "g")  # weighed
+    assert p[RICE]["bio"] is True
+
+
+def test_R_INV_01_the_same_invoice_twice_changes_nothing_a_new_one_adds_a_price(client):
+    send(client)
+    assert send(client).json()["known"] is True
+    assert len(by_ean(client)[RICE]["offers"][0]["prices"]) == 1
+    later = invoice_pdf.pdf(invoice_pdf.pages(number="900000002", day="10/11/2026"))
+    assert send(client, later).json()["created"] == 0
+    assert [x["day"] for x in by_ean(client)[RICE]["offers"][0]["prices"]] == ["2026-11-03", "2026-11-10"]
+
+
+def test_R_INV_01_an_invoice_that_does_not_add_up_is_refused_whole(client):
+    r = send(client, invoice_pdf.pdf(invoice_pdf.pages(before="99.00")))
+    assert r.status_code == 422 and "do not add up" in r.text
+    assert send(client, b"not a pdf").status_code == 422
+    assert send(client, store="nowhere").status_code == 404
+    assert client.get("/api/products").json() == []
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("Comté 12 Mois AOP REFLETS DE FRANCE", ("Comté 12 Mois AOP", "REFLETS DE FRANCE")),
+        ("Yaourts fraise protéiné 0% MG HIPRO", ("Yaourts fraise protéiné 0% MG", "HIPRO")),
+        ("Carottes vrac", ("Carottes vrac", "")),
+        ("SUCRINE", ("SUCRINE", "")),
+    ],
+)
+def test_R_INV_01_the_brand_ends_the_label(label, expected):
+    assert invoice.split_brand(label) == expected
+
+
+# ---------------------------------------------------------------- R-PROD, R-FOOD, R-SCORE
+
+
+def test_R_PROD_01_a_barcode_is_enough_to_add_a_product(client):
+    p = client.post("/api/products", json={"ean": BISCUITS}).json()
+    assert (p["name"], p["brand"], p["amount"], p["nutriscore"], p["nova"], p["green"]) == (
+        "Biscuits test",
+        "Marque A",
+        500,
+        "e",
+        4,
+        "d",
+    )
+    assert [o["store_id"] for o in p["offers"]] == ["carrefour"]  # seen there, no price yet
+    assert client.post("/api/products", json={"ean": BISCUITS}).status_code == 409
+    assert client.post("/api/products", json={"ean": "2000000000016"}).status_code == 422  # wrong last digit
+    assert client.post("/api/products", json={"ean": ONION}).status_code == 422  # unknown, no name
+    assert client.post("/api/products", json={"name": "Tomates du marché"}).status_code == 200
+
+
+def test_R_FOOD_01_scores_complete_a_product_without_changing_what_is_written(client, app, box):
+    send(client)
+    app.state.food_tick()
+    p = by_ean(client)
+    assert p[BISCUITS]["brand"] == "MARQUE ALPHA" and p[BISCUITS]["nutriscore"] == "e"
+    assert p[BISCUITS]["amount"] == 500 and p[ONION]["amount"] == 220
+    asked = len(box.food.asked)
+    app.state.food_tick()
+    assert len(box.food.asked) == asked  # read, or not known there: not asked again before a month
+
+
+def test_R_FOOD_01_open_food_facts_is_left_alone_for_ten_minutes_when_it_says_so(client, app, box):
+    send(client)
+
+    def busy(ean):
+        box.food.asked.append(ean)
+        raise openfoodfacts.Busy("HTTP 429")
+
+    box.food.product = busy
+    app.state.food_tick()
+    app.state.food_tick()
+    assert len(box.food.asked) == 1
+    app.state.clock = lambda: NOW + timedelta(minutes=11)
+    app.state.food_tick()
+    assert len(box.food.asked) == 2
+
+
+@pytest.mark.parametrize(
+    ("nutriscore", "nova", "expected"), [("a", 1, "a"), ("a", 4, "b"), ("e", 4, "e"), ("c", None, "c"), ("", 4, "")]
+)
+def test_R_SCORE_01_ultra_processed_is_one_letter_lower(nutriscore, nova, expected):
+    assert products.health(nutriscore, nova) == expected
+
+
+def test_R_PROD_02_a_product_has_several_stores_and_dated_prices(client):
+    p = client.post("/api/products", json={"ean": RICE}).json()
+    url = f"/api/products/{p['id']}/offers"
+    client.put(f"{url}/carrefour", json={"price": 3.0, "day": "2026-12-01"})
+    client.put(f"{url}/intermarche", json={"price": 2.6})
+    out = client.put(f"{url}/carrefour", json={"price": 2.8, "day": "2026-11-01"}).json()  # an older one, typed later
+    offers = {o["store_id"]: o for o in out["offers"]}
+    assert (offers["carrefour"]["price"], len(offers["carrefour"]["prices"])) == (3.0, 2)
+    assert offers["intermarche"]["day"] == "2026-12-21"
+    assert offers["intermarche"]["per_unit"] == {"price": 2.6, "unit": "kg"}
+    assert client.put(f"{url}/carrefour", json={"price": 1, "day": "2027-01-01"}).status_code == 422
+    assert client.put(f"{url}/nowhere", json={"price": 1}).status_code == 404
+
+
+def test_R_PROD_02_the_price_is_read_on_the_page_of_the_store(client, box):
+    p = client.post("/api/products", json={"ean": RICE}).json()
+    good, other = "https://lafourche.fr/products/riz", "https://lafourche.fr/products/autre"
+    box.pages = {good: shops.Found(good, "Riz test", ean=RICE, price=4.2), other: shops.Found(other, "X", ean=OATS)}
+    out = client.put(f"/api/products/{p['id']}/offers/lafourche", json={"url": good}).json()
+    offer = next(o for o in out["offers"] if o["store_id"] == "lafourche")
+    assert (offer["price"], offer["prices"][0]["source"]) == (4.2, "page")
+    assert client.put(f"/api/products/{p['id']}/offers/lafourche", json={"url": other}).status_code == 409
+
+
+def test_a_page_of_a_store_is_read_from_its_structured_data():
+    html = """<script type="application/ld+json">{"@type":"Product","name":"Riz test 1 kg","gtin13":"2000000000039",
+    "brand":{"name":"Marque A"},"offers":{"price":"4,20","priceCurrency":"EUR"}}</script>"""
+    assert shops.read_page("https://x.test", html) == shops.Found(
+        "https://x.test", "Riz test 1 kg", "Marque A", RICE, 4.2
+    )
+    assert shops.read_page("https://x.test", "<p>rien</p>") is None
+
+
+# ---------------------------------------------------------------- R-PACK-01
+
+
+@pytest.mark.parametrize(
+    ("need", "pack", "weights", "expected"),
+    [
+        ((50, "cl"), (1, "l"), {}, (1, True)),  # 2 × 25 cl of milk = one bottle
+        ((1.2, "kg"), (500, "g"), {}, (3, True)),
+        ((510, "g"), (500, "g"), {}, (1, True)),  # up to 10 % short
+        ((3, "pièce"), (500, "g"), {"pièce": 200.0}, (2, True)),
+        ((3, "pièce"), (500, "g"), {}, (1, False)),
+        ((8, "pièce"), (6, "pièce"), {}, (2, True)),
+        ((400, "g"), (6, "pièce"), {"pièce": 60.0}, (2, True)),
+        ((4, "c. à s."), (25, "cl"), {}, (1, True)),
+        ((None, "2 pièce + 600 g"), (500, "g"), {"pièce": 100.0}, (2, True)),
+        ((None, ""), (500, "g"), {}, (1, False)),
+        ((200, "g"), (None, ""), {}, (1, False)),
+    ],
+)
+def test_R_PACK_01_packs_to_buy(need, pack, weights, expected):
+    out = products.packs(*need, *pack, weights)
+    assert (out.count, out.sure) == expected
+
+
+# ---------------------------------------------------------------- R-LINK-01
+
+
+def test_R_LINK_01_the_ai_fills_what_is_empty_the_user_has_the_last_word(client):
+    send(client)
+    recipe(client, ("Riz", 300, "g"), ("Oignon jaune", 2, "pièce"), ("Eau", 1, "l"))
+    out = run(client, "link")
+    assert (out["status"], out["total"], out["found"]) == ("done", 3, 2)
+    items = {i["name"]: i for i in client.get("/api/ingredients").json()}
+    p = by_ean(client)
+    assert items["Riz"]["products"] == [{"id": p[RICE]["id"], "chosen_by": "ai"}]
+    assert items["Oignon jaune"]["weights"] == {"pièce": 100}
+    assert items["Eau"]["ignored"] is True
+    client.put("/api/ingredients", json={"name": "Riz", "product_ids": [p[MILK]["id"]]})
+    assert run(client, "link")["total"] == 0  # nothing left to choose
+    items = {i["name"]: i for i in client.get("/api/ingredients").json()}
+    assert items["Riz"]["products"] == [{"id": p[MILK]["id"], "chosen_by": "user"}]
+
+
+def test_R_LINK_01_what_is_not_in_the_base_is_looked_for_in_the_stores(client):
+    recipe(client, ("Riz", 300, "g"))
+    assert run(client, "link")["found"] == 1
+    p = by_ean(client)[RICE]
+    assert (p["source"], p["status"], p["ingredients"]) == ("ai", "", ["riz"])
+
+
+def test_R_LINK_01_a_rejected_product_is_no_longer_used(client):
+    recipe(client, ("Riz", 300, "g"))
+    run(client, "link")
+    p = by_ean(client)[RICE]
+    client.put(f"/api/products/{p['id']}", json={**p, "status": "rejected", "reject_reason": "goût"})
+    wid, out = notepad(client, "Riz")
+    assert out["products"]["lines"][str(out["items"][0]["id"])]["choices"] == []
+    assert run(client, "link", week_id=wid)["found"] == 0  # nor proposed again
+
+
+# ---------------------------------------------------------------- R-ORDER-01
+
+
+def test_R_ORDER_01_two_orders_only_when_worth_it():
+    a, b = StoreRule("a", fee=2), StoreRule("b", fee=3)
+    costs = {1: {"a": 10.0, "b": 4.0}, 2: {"a": 5.0, "b": 9.0}, 3: {"a": 8.0}}
+    out = products.compare(costs, [a, b], 1)
+    assert (out["best"].stores, out["best"].total) == (["a"], 25)
+    assert (out["two"].lines, out["two"].total, out["saving"]) == ({1: "b", 2: "a", 3: "a"}, 22, 3)
+    assert products.compare(costs, [a, b], 10)["two"] is None  # saves too little
+    assert products.compare(costs, [a, StoreRule("b", min_order=30)], 1)["two"] is None  # smallest order not reached
+    more = products.compare({**costs, 4: {"b": 6.0}}, [a, b], 10)
+    assert (more["more"], more["two"].stores) == (1, ["a", "b"])  # sold only there
+    assert products.compare({}, [a, b], 1) is None
+
+
+def test_R_ORDER_01_the_shopping_list_says_what_each_store_costs(client):
+    a = client.post("/api/products", json={"ean": RICE}).json()
+    b = client.post("/api/products", json={"name": "Riz bio", "amount": 500, "amount_unit": "g"}).json()
+    client.put(f"/api/products/{a['id']}/offers/carrefour", json={"price": 3})
+    client.put(f"/api/products/{b['id']}/offers/lafourche", json={"price": 1})
+    client.put("/api/ingredients", json={"name": "Riz", "product_ids": [a["id"], b["id"]]})
+    _, out = notepad(client, ("Riz", 1.4, "kg"), "Piles")
+    view = out["products"]
+    first, second = view["lines"][str(out["items"][0]["id"])]["choices"]
+    assert (first["packs"], first["stores"]["carrefour"]["cost"]) == (2, 6)
+    assert (second["packs"], second["stores"]["lafourche"]["cost"]) == (3, 3)
+    assert view["missing"] == 1  # the batteries
+    assert (view["plan"]["best"]["stores"], view["plan"]["best"]["total"]) == (["lafourche"], 3)
+
+
+# ---------------------------------------------------------------- R-CHECK-01
+
+WANTED = Item("Sauce soja salée", "Suzi Wan", OATS, 250, "ml")
+
+
+@pytest.mark.parametrize(
+    ("found", "verdict"),
+    [
+        (Item("tout autre nom", ean=OATS), "same"),
+        (Item("Sauce soja salée Suzi Wan", amount=250, unit="ml"), "equivalent"),
+        (Item("Sauce soja salée Kikko", amount=25, unit="cl"), "equivalent"),
+        (Item("Sauce soja salée Suzi Wan"), "unsure"),  # pack not known
+        (Item("Sauce soja salée Suzi Wan", amount=1, unit="l"), "wrong"),
+        (Item("Bolognaise végétale", amount=250, unit="ml"), "wrong"),
+    ],
+)
+def test_R_CHECK_01_the_product_found_is_controlled(found, verdict):
+    assert products.check(WANTED, found).verdict == verdict
+
+
+def test_R_CHECK_01_bio_is_not_lost():
+    assert products.check(Item("Riz long bio"), Item("Riz long")).verdict == "wrong"
+
+
+def test_R_CHECK_01_a_wrong_product_makes_the_search_go_further():
+    asked = []
+
+    def search(query):
+        asked.append(query)
+        ean = OATS if len(asked) == 3 else ONION
+        name = "Sauce soja salée" if len(asked) == 3 else "Sauce tomate"
+        return [
+            WebResult(name, f"https://www.carrefour.fr/p/produit-{ean}", ""),
+            WebResult(name, f"https://ailleurs.test/{OATS}", ""),  # not this store
+        ]
+
+    out = shops.find(AppConfig().store("carrefour"), WANTED, search, lambda url: None)
+    assert out["match"].ean == OATS and out["tried"] == 3
+    assert asked[0] == f"{OATS} site:carrefour.fr"
+    # Never found: nothing is passed off as the product.
+    out = shops.find(
+        AppConfig().store("carrefour"),
+        WANTED,
+        lambda q: [WebResult("Sauce tomate", f"https://www.carrefour.fr/p/x-{ONION}", "")],
+        lambda url: None,
+    )
+    assert out == {"match": None, "close": [], "tried": 4}
+
+
+def test_R_CHECK_01_only_the_same_product_is_saved(client, box):
+    p = client.post("/api/products", json={"ean": RICE}).json()
+    good = "https://lafourche.fr/products/riz"
+    box.web.search = lambda q: [WebResult("Riz test 1 kg", good, "")]
+    path = f"/api/products/{p['id']}/offers/lafourche/find"
+    out = client.post(path).json()
+    assert (out["found"], out["close"][0]["verdict"]) == (False, "equivalent")
+    assert all(o["store_id"] != "lafourche" for o in out["product"]["offers"])
+    box.pages = {good: shops.Found(good, "Riz test", ean=RICE, price=4.2)}
+    out = client.post(path).json()
+    offer = next(o for o in out["product"]["offers"] if o["store_id"] == "lafourche")
+    assert out["found"] is True and (offer["url"], offer["price"]) == (good, 4.2)
+
+
+def test_R_CHECK_01_the_pack_is_read_at_the_end_of_the_title():
+    """Bug: « … : la barquette - 1 l à Prix Carrefour » lost its pack, and passed for a possible product."""
+
+    def search(query):
+        titles = {ONION: "Sauce soja salée SUZI WAN : la bouteille - 1 l", RICE: "Sauce soja salée SUZI WAN - 250ml"}
+        return [
+            WebResult(f"{t} à Prix Carrefour", f"https://www.carrefour.fr/p/sauce-{e}?t=1", "")
+            for e, t in titles.items()
+        ]
+
+    out = shops.find(AppConfig().store("carrefour"), WANTED, search, lambda url: None)
+    assert [(f.ean, v.verdict) for f, v in out["close"]] == [(RICE, "equivalent")]
+
+
+def test_R_PROD_02_the_address_says_which_store_it_is(client, box):
+    p = client.post("/api/products", json={"ean": RICE}).json()
+
+    def add(url):
+        return client.post(f"/api/products/{p['id']}/links", json={"url": url})
+
+    out = add("https://www.intermarche.com/produit/riz/1").json()
+    assert [o["url"] for o in out["offers"] if o["store_id"] == "intermarche"] == [
+        "https://www.intermarche.com/produit/riz/1"
+    ]
+    assert not [o for o in out["offers"] if o["store_id"] == "carrefour" and o["url"]]
+    for stranger in ("https://shop.example.test/riz", "https://www.carrefour.fr.example.test/riz"):
+        assert add(stranger).status_code == 422
+    assert add("not an address").status_code == 422
+
+
+def test_a_search_that_is_down_is_not_a_product_not_found(client, box):
+    """Bug: « nothing right found after 4 searches » while the search provider refused every call."""
+
+    def down(query):
+        raise ConnectionError("refused")
+
+    box.web.search = down
+    p = client.post("/api/products", json={"ean": RICE}).json()
+    r = client.post(f"/api/products/{p['id']}/offers/carrefour/find")
+    assert (r.status_code, r.json()["detail"]) == (502, "the internet search does not answer")
+
+
+# ---------------------------------------------------------------- R-AUDIT-01, R-COMPO-01
+
+
+def test_R_AUDIT_01_a_better_product_is_advised_then_takes_the_place(client, box):
+    old = client.post("/api/products", json={"ean": BISCUITS}).json()
+    client.put("/api/ingredients", json={"name": "Biscuits", "product_ids": [old["id"]]})
+    out = run(client, "audit")
+    assert (out["total"], out["found"]) == (1, 1)
+    sent = next(p for t, p in box.llm.calls if t == "product_audit")
+    assert sent["product"]["composition"].startswith("Sucre")  # R-COMPO-01: the AI reads it
+    audit = client.get("/api/products/audits").json()[0]
+    assert (audit["verdict"], audit["candidates"][0]["ean"], audit["candidates"][0]["stores"]) == (
+        "replace",
+        OATS,
+        ["lafourche"],
+    )
+    assert audit["points"][0]["good"] is False
+    new = client.post(f"/api/products/audits/{audit['id']}/decision", json={"ean": OATS}).json()
+    assert (new["status"], new["ingredients"]) == ("approved", ["biscuit"])
+    _, out = notepad(client, "Biscuits")
+    choices = out["products"]["lines"][str(out["items"][0]["id"])]["choices"]
+    assert [c["product_id"] for c in choices] == [new["id"], old["id"]]  # the old one stays as a spare
+    assert client.get("/api/products/audits").json()[0]["decision"] == "replaced"
+
+
+def test_R_AUDIT_01_a_product_kept_is_approved(client):
+    for ean in (BISCUITS, RICE):
+        client.post("/api/products", json={"ean": ean})
+    run(client, "audit", product_id=by_ean(client)[RICE]["id"])
+    audit = client.get("/api/products/audits").json()[0]
+    assert (audit["verdict"], audit["candidates"]) == ("keep", [])  # nothing better than the best
+    client.post(f"/api/products/audits/{audit['id']}/decision", json={})
+    assert by_ean(client)[RICE]["status"] == "approved"
+    run(client, "audit")
+    assert len(client.get("/api/products/audits").json()) == 2  # one line a product, its last audit
+
+
+def test_R_AUDIT_01_a_product_never_seen_by_open_food_facts_is_not_judged(client):
+    send(client)
+    onion = by_ean(client)[ONION]
+    out = run(client, "audit", product_id=onion["id"])
+    assert (out["status"], out["error"]) == ("failed", "Open Food Facts does not know this product")
+    assert client.get("/api/products/audits").json() == []
+
+
+def test_products_are_looked_for_by_name_or_barcode(client):
+    client.post("/api/products", json={"ean": RICE})
+    out = client.get("/api/products/find", params={"q": "riz"}).json()
+    assert out[0]["ean"] == RICE and out[0]["product_id"] is not None
+    assert client.get("/api/products/find", params={"q": OATS}).json()[0]["stores"] == ["lafourche"]
+
+
+def test_a_former_configuration_receives_the_stores():
+    assert [s.id for s in AppConfig.model_validate({"city": "X"}).stores] == ["carrefour", "intermarche", "lafourche"]

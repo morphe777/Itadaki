@@ -588,6 +588,11 @@ test('the menu bar: three icons as large as those of the menu, with their toolti
   }
 });
 
+const openOption = async (page: Page, name: string) => {
+  await page.getByRole('button', { name: 'Options de la semaine' }).click();
+  await page.getByRole('menuitem', { name }).click();
+};
+
 test('R-WEEK-09: the guests of every meal of the week changed in one go, then back to automatic', async ({
   page,
 }) => {
@@ -597,18 +602,60 @@ test('R-WEEK-09: the guests of every meal of the week changed in one go, then ba
       .getByTestId('week-grid')
       .getByText(/^\d+ pers\.$/)
       .allTextContents();
-  await page.getByRole('button', { name: 'Convives de la semaine' }).click();
+  await openOption(page, 'Convives de la semaine');
   const box = page.getByTestId('week-guests');
   const before = Number(await box.getByTestId('guests').textContent());
   await box.getByRole('button', { name: 'Un convive de plus' }).click();
   await expect(box.getByTestId('guests')).toHaveText(String(before + 1));
   for (const n of await counts()) expect(n).toBe(`${before + 1} pers.`);
   await page.reload(); // saved
-  await page.getByRole('button', { name: 'Convives de la semaine' }).click();
+  await openOption(page, 'Convives de la semaine');
   await expect(box.getByTestId('guests')).toHaveText(String(before + 1));
   await box.getByRole('button', { name: "Revenir à l'automatique" }).click();
   await expect(box.getByTestId('guests')).toHaveText(String(before));
   await expect(box.getByRole('button', { name: "Revenir à l'automatique" })).toHaveCount(0);
+});
+
+test('R-WEEK-11: « Vider le menu » asks first, then leaves a clean sheet', async ({ page }) => {
+  await login(page);
+  const grid = page.getByTestId('week-grid');
+  // Next week: every meal is to come.
+  const title = page.getByRole('heading', { level: 1 });
+  const before = (await title.textContent()) ?? '';
+  await page.getByRole('button', { name: 'Semaine suivante' }).click();
+  await expect(title).not.toHaveText(before);
+  await expect(grid).toBeVisible(); // the page has created the week
+  const start = await page.evaluate(async () => {
+    const day = new URL(location.href).searchParams.get('start')?.replaceAll('"', '');
+    const post = async (path: string, body: unknown, method = 'POST') => {
+      const r = await fetch(`/api${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
+      return r.json();
+    };
+    const w = await post(`/weeks/by-date/${day}`, {});
+    const free = w.slots.find((s: { covered: boolean; fixed: string }) => s.covered && !s.fixed);
+    await post(`/weeks/${w.id}/slots/${free.id}`, { off_track: 'Pizzeria inventée' }, 'PATCH');
+    return day;
+  });
+  expect(start).toBeTruthy();
+  await page.reload();
+  await expect(grid).toContainText('Pizzeria inventée');
+  const ask = page.getByRole('dialog', { name: 'Vider le menu ?' });
+  await openOption(page, 'Vider le menu');
+  await ask.getByRole('button', { name: 'Annuler' }).click();
+  await expect(grid).toContainText('Pizzeria inventée');
+  await openOption(page, 'Vider le menu');
+  await ask.getByRole('button', { name: 'Vider le menu' }).click();
+  await expect(grid).not.toContainText('Pizzeria inventée');
+  await page.reload(); // saved
+  await expect(grid).toBeVisible();
+  await expect(grid).not.toContainText('Pizzeria inventée');
+  await page.getByRole('button', { name: 'Options de la semaine' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Vider le menu' })).toBeDisabled();
 });
 
 test('D-37: the A5 menu in black, noon and evening of every day, lines for notes, on one page', async ({
