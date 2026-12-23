@@ -471,7 +471,17 @@ export interface Product extends Scores {
   offers: Offer[];
   ingredients: string[];
   audit: '' | 'keep' | 'replace';
+  review: ProductReview | null;
+  /** Not judged, and not read by the AI since it last changed. */
+  to_review: boolean;
   created_at: string;
+}
+
+/** R-CLEAN-01: the card as the AI would write it; not `changed` = a problem to look at by hand. */
+export interface ProductReview {
+  new: Pick<Product, 'name' | 'brand' | 'section' | 'amount' | 'amount_unit'>;
+  changed: boolean;
+  reason: string;
 }
 
 export interface FoundProduct extends Scores {
@@ -516,7 +526,7 @@ export interface Audit {
 export interface ProductRunState {
   run: {
     id: number;
-    kind: 'link' | 'audit';
+    kind: 'link' | 'audit' | 'review';
     status: 'running' | 'done' | 'failed' | 'cancelled';
     total: number;
     done: number;

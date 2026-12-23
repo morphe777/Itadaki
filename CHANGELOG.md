@@ -2,6 +2,17 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the complete menu generation.
 
+## [0.9.2] - 2026-12-23
+### Added
+- Products, new tab « Review »: the AI reads the products still to be judged and proposes corrections of the name, the brand, the aisle and the pack, before and after, with the reason. You accept them one by one or all at once, or refuse. Nothing changes without you, and an approved product is never read.
+
+### Changed
+- Products: the aisle is chosen in the list of Administration, « Shopping », no longer typed. An aisle written another way (case, accents, plural) is recognised; one that is not in the list shows as « To classify », and comes back if it is added to the list.
+
+### Fixed
+- Invoices: an article missing at the shop took the aisle of another product. The aisles already wrong are emptied, except on approved products.
+- Invoices: when the name of a product began above its line, its beginning was added to the name of the product before.
+
 ## [0.9.1] - 2026-12-23
 ### Added
 - Administration, « Stores »: what may be missing before one more pack is bought (10 % until now), and the number of products read by one audit (20 until now).

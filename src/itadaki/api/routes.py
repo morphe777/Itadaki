@@ -1466,6 +1466,28 @@ def decide_audit(audit_id: int, body: DecisionIn, request: Request, db: Session 
     return products.one_dict(db, new)
 
 
+@router.post("/products/review")
+def review_products(request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-CLEAN-01: the AI reads the cards of the products not judged yet, and proposes corrections."""
+    if not products.to_review(db):
+        raise HTTPException(409, "every product to be judged has been read already")
+    llm = request.app.state.llm_factory(services.get_config(db), services.get_secrets(db))
+    run_id = product_runs.start_run(request.app.state.db.sessions, "review")
+    request.app.state.run_products(run_id, llm)
+    return {"run_id": run_id}
+
+
+class ReviewDecisionIn(BaseModel):
+    product_ids: list[int] = Field(min_length=1, max_length=5000)
+    accept: bool  # False: the card stays as it is
+
+
+@router.post("/products/review/decision")
+def decide_reviews(body: ReviewDecisionIn, db: Session = DB) -> dict[str, int]:
+    """R-CLEAN-01: proposals accepted or refused, one or many."""
+    return {"count": products.decide_reviews(db, body.product_ids, body.accept)}
+
+
 @router.get("/products/{product_id}")
 def get_product(product_id: int, db: Session = DB) -> dict[str, Any]:
     return products.one_dict(db, products.load(db, product_id))

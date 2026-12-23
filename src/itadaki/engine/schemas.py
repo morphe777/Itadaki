@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from itadaki.domain.products import PACK_UNITS
 from itadaki.domain.units import UNITS
 
 # R-EFFORT-01: the scale is described here, so that it holds with prompts rewritten in Administration.
@@ -98,6 +99,23 @@ class AuditOut(BaseModel):
     summary: str = Field(description="the opinion in one or two short sentences")
     points: list[PointOut] = Field(description="what the composition shows, 5 at most, the most useful first")
     better: list[BetterOut] = Field(description="candidates really better, the best first, 3 at most; empty if none")
+
+
+class ProductCardOut(BaseModel):
+    """R-CLEAN-01: a product as it should be written; what is right is given back word for word."""
+
+    id: str = Field(description="products[].id")
+    ok: bool = Field(description="true when nothing is wrong")
+    name: str
+    brand: str
+    aisle: str = Field(description="one of aisles, word for word")
+    amount: float | None = Field(description="what one pack holds; null when not known")
+    amount_unit: str = Field(description="empty without amount", json_schema_extra={"enum": ["", *PACK_UNITS]})
+    reason: str = Field(description="what is wrong and why, in one short sentence; empty when ok")
+
+
+class ProductCardsOut(BaseModel):
+    products: list[ProductCardOut]
 
 
 class EstimateOut(BaseModel):

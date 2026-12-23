@@ -9,7 +9,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { compactField, Field, Input, Select, Textarea } from '@/components/ui/input';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Offer, type Product, type Store } from '@/lib/api';
-import { useChanged } from '@/lib/hooks';
+import { useChanged, useConfig } from '@/lib/hooks';
 import { cn, formatDate } from '@/lib/utils';
 import { useStartRun } from './RunBar';
 import { GradePair, PRODUCTS, useMoney, usePerUnit, useProductRun, useStores } from './shared';
@@ -27,6 +27,7 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
   const qc = useQueryClient();
   const confirm = useConfirm();
   const stores = useStores();
+  const aisles = useConfig().data?.shopping_categories ?? [];
   const [ean, setEan] = useState(p.ean ?? '');
   const [name, setName] = useState(p.name);
   const [brand, setBrand] = useState(p.brand);
@@ -138,8 +139,13 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
           <Field label={t('prod.brand')}>
             <Input value={brand} onChange={(e) => setBrand(e.target.value)} maxLength={120} />
           </Field>
-          <Field label={t('prod.section')}>
-            <Input value={section} onChange={(e) => setSection(e.target.value)} maxLength={80} />
+          <Field label={t('prod.section')} hint={t('prod.sectionHint')}>
+            <Select value={section} onChange={(e) => setSection(e.target.value)}>
+              {!p.section && <option value="">{t('prod.toClassify')}</option>}
+              {aisles.map((a) => (
+                <option key={a}>{a}</option>
+              ))}
+            </Select>
           </Field>
           <Field label={t('prod.ean')} hint={t('prod.eanHint')}>
             <Input value={ean} onChange={(e) => setEan(e.target.value)} inputMode="numeric" maxLength={14} />

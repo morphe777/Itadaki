@@ -13,6 +13,7 @@ from itadaki.domain import ingredients, shopping, units
 
 GRADES = "abcde"
 APPROVED, REJECTED = "approved", "rejected"
+PACK_UNITS = ("g", "kg", "ml", "cl", "l", "pièce")
 
 
 def valid_ean(code: str) -> bool:
@@ -21,6 +22,12 @@ def valid_ean(code: str) -> bool:
         return False
     digits = [int(c) for c in reversed(code)]
     return (digits[0] + 3 * sum(digits[1::2]) + sum(digits[2::2])) % 10 == 0
+
+
+def aisle(text: str, aisles: Sequence[str]) -> str:
+    """R-PROD-03: the aisle of the list this one is, whatever its case, accents or plural; "" = to be classified."""
+    wanted = ingredients.key(text)
+    return next((a for a in aisles if wanted and ingredients.key(a) == wanted), "")
 
 
 # ---------------------------------------------------------------- scores

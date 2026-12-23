@@ -27,6 +27,8 @@ from itadaki.engine.schemas import (
     LinksOut,
     MenuCritiqueOut,
     PointOut,
+    ProductCardOut,
+    ProductCardsOut,
     RecipeOut,
     RecipeReviewOut,
     SlotRemarkOut,
@@ -136,6 +138,23 @@ class FakeLLM:
                 points=[PointOut(good=False, text="Le sucre est le premier ingrédient.")],
                 better=better,
             )
+        if task == "product_review":  # wrong: no aisle, or « vrac » in the name
+            cards = []
+            for p in payload["products"]:
+                fine = bool(p["aisle"]) and "vrac" not in p["name"]
+                cards.append(
+                    ProductCardOut(
+                        id=p["id"],
+                        ok=fine,
+                        name=p["name"].replace(" vrac", ""),
+                        brand=p["brand"],
+                        aisle=p["aisle"] or payload["aisles"][0],
+                        amount=p["amount"],
+                        amount_unit=p["amount_unit"],
+                        reason="" if fine else "Le rayon et le nom ne vont pas ensemble.",
+                    )
+                )
+            return ProductCardsOut(products=cards)  # type: ignore[return-value]
         raise ValueError(task)
 
     def _title(self, payload: dict[str, Any]) -> TitleOut:

@@ -67,6 +67,34 @@ test('R-INV-01, R-PROD-02: an invoice fills the products; a price at another sto
   await shot(page, 'products');
 });
 
+test('R-CLEAN-01, R-PROD-03: the AI corrects the cards, the user decides', async ({ page }) => {
+  await login(page);
+  await page.goto('/produits');
+  await expect(page.getByRole('row', { name: /Oignon Jaune vrac/ })).toContainText('À classer');
+  await page.getByRole('tab', { name: 'Relecture' }).click();
+  await page.getByRole('button', { name: /Relire les fiches/ }).click();
+  await expect(page.getByTestId('product-run')).toContainText('Dernière relecture');
+  const cards = page.getByTestId('review');
+  const onion = cards.filter({ hasText: 'Oignon Jaune vrac' });
+  await expect(onion.getByText('Oignon Jaune', { exact: true })).toBeVisible();
+  await expect(onion.getByText('Fruits', { exact: true })).toBeVisible();
+  await shot(page, 'review');
+  const milk = cards.filter({ hasText: 'Lait test' }); // missing on the invoice: no aisle known
+  await milk.getByRole('button', { name: 'Refuser' }).click();
+  await expect(milk).toBeHidden();
+  await onion.getByRole('button', { name: 'Accepter' }).click();
+  await expect(onion).toBeHidden();
+  await expect(page.getByRole('button', { name: /Relire les fiches/ })).toBeDisabled();
+  await page.getByRole('tab', { name: 'Produits' }).click();
+  await expect(page.getByRole('row', { name: /Oignon Jaune/ })).toContainText('Fruits');
+  await page.getByRole('button', { name: 'Oignon Jaune' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Rayon').selectOption('Légumes');
+  await shot(page, 'review-aisle');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).last().click();
+  await expect(page.getByRole('row', { name: /Oignon Jaune/ })).toContainText('Légumes');
+});
+
 test('R-PHOTO-05: a photo is looked for by hand, then removed', async ({ page }) => {
   const picture = 'https://pictures.example.test/biscuits.png';
   const body = { path: new URL('./fixtures/dish.png', import.meta.url).pathname, contentType: 'image/png' };

@@ -1,4 +1,5 @@
-"""Product runs, in the background: ingredients linked to products (R-LINK-01), products audited (R-AUDIT-01).
+"""Product runs, in the background: ingredients linked to products (R-LINK-01), products audited (R-AUDIT-01), cards
+read again (R-CLEAN-01).
 
 One transaction per step, the AI and the internet outside of them, one run at a time. What the user chose is never
 changed: a run only fills what is empty, or advises.
@@ -7,6 +8,7 @@ changed: a run only fills what is empty, or advises.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -22,7 +24,7 @@ from itadaki.domain import products as rules
 from itadaki.domain.config import AppConfig
 from itadaki.engine.llm import LLM
 from itadaki.engine.prompts import prompt
-from itadaki.engine.schemas import AuditOut, LinksOut
+from itadaki.engine.schemas import AuditOut, LinksOut, ProductCardOut, ProductCardsOut
 from itadaki.models import Product, ProductAudit, ProductRun, Week
 from itadaki.openfoodfacts import Busy, OpenFoodFacts
 from itadaki.services import get_config
@@ -31,6 +33,7 @@ log = logging.getLogger("itadaki.products")
 
 Sessions = Callable[[], Any]
 BATCH = 30  # ingredients in one question to the AI
+CARDS = 20  # products in one question of a review
 FOUND_BATCH = 10  # ingredients whose products come from the shops
 HITS = 6  # products of a shop search shown to the AI
 CANDIDATES = 6  # products compared to the audited one
@@ -190,6 +193,48 @@ class _Run:
             self._save(x["key"], bought_ids, a, x["units"])
             self.step(done=1, found=int(bool(bought_ids)))
 
+    # ------------------------------------------------ R-CLEAN-01
+
+    def review(self) -> None:
+        with self.sessions() as db:
+            cfg = get_config(db)
+            ids = [p.id for p in store.to_review(db)]
+        self.step(total=len(ids))
+        aisles = cfg.shopping_categories
+        for start in range(0, len(ids), CARDS):
+            batch = ids[start : start + CARDS]
+            with self.sessions() as db:
+                # Deleted, approved or rejected since the start: no longer to be read.
+                rows = [p for i in batch if (p := db.get(Product, i)) is not None and not p.status]
+                asked = {p.id: _state(p) for p in rows}
+                cards = [_review_card(db, p, aisles) for p in rows]
+            found = 0
+            if cards:
+                self.step(current=cards[0]["name"])
+                out = self.llm.structured(
+                    task="product_review",
+                    system=prompt(cfg.prompts, "product_review"),
+                    payload={"aisles": aisles, "products": cards},
+                    schema=ProductCardsOut,
+                )
+                answers = {x.id: x for x in out.products}
+                found = self._save_reviews(asked, answers, aisles)
+            self.step(done=len(batch), found=found)
+
+    def _save_reviews(self, asked: dict[int, Any], answers: dict[str, ProductCardOut], aisles: list[str]) -> int:
+        found = 0
+        with self.sessions() as db, db.begin():
+            for i, state in asked.items():
+                p, a = db.get(Product, i), answers.get(f"p{i}")
+                if a is None or p is None or p.status or _state(p) != state:  # changed meanwhile: for the next review
+                    continue
+                changes = {} if a.ok else _changes(p, a, aisles)
+                reason = " ".join(a.reason.split())
+                p.reviewed_at = self.now
+                p.review = {"changes": changes, "reason": reason} if not a.ok and (changes or reason) else {}
+                found += bool(p.review)
+        return found
+
     # ------------------------------------------------ R-AUDIT-01
 
     def audit(self, product_id: int | None) -> None:
@@ -329,6 +374,57 @@ def _card(ref: str, p: Product, full: bool = False) -> dict[str, Any]:
     return out
 
 
+def _state(p: Product) -> tuple[Any, ...]:
+    return (p.ean, *(getattr(p, k) for k in store.CARD))
+
+
+def _review_card(db: Session, p: Product, aisles: list[str]) -> dict[str, Any]:
+    """A card and what helps to judge it. The aisle of the store says something even when it is not in the list."""
+    f = p.facts
+    aisle = rules.aisle(p.section, aisles)
+    card: dict[str, Any] = {
+        "id": f"p{p.id}",
+        "name": p.name,
+        "brand": p.brand,
+        "aisle": aisle,
+        "amount": p.amount,
+        "amount_unit": p.amount_unit,
+    }
+    if p.section and not aisle:
+        card["store_aisle"] = p.section
+    if not re.search(r"[a-zà-ÿ]", p.name) and (before := store.before_on_invoice(db, p)):
+        card["before_on_invoice"] = before
+    if f:
+        card["open_food_facts"] = {
+            "name": f.get("name", ""),
+            "brand": f.get("brand", ""),
+            "pack": f"{f['amount']:g} {f['amount_unit']}" if f.get("amount") else "",
+            "categories": f.get("categories", [])[-4:],
+        }
+    return card
+
+
+def _changes(p: Product, a: ProductCardOut, aisles: list[str]) -> dict[str, Any]:
+    """What the answer really changes. Nothing is ever emptied, an aisle or a unit out of its list is dropped."""
+    out: dict[str, Any] = {}
+    for field, new, limit in (("name", a.name, 200), ("brand", a.brand, 120)):
+        text = " ".join(new.split())[:limit]
+        if text and text.casefold() != getattr(p, field).casefold():
+            out[field] = text
+    aisle = rules.aisle(a.aisle, aisles)
+    if aisle and aisle != rules.aisle(p.section, aisles):
+        out["section"] = aisle
+    pack = (a.amount, a.amount_unit)
+    if (
+        a.amount
+        and 0 < a.amount <= 1_000_000
+        and a.amount_unit in rules.PACK_UNITS
+        and pack != (p.amount, p.amount_unit)
+    ):
+        out |= {"amount": a.amount, "amount_unit": a.amount_unit}
+    return out
+
+
 def _advice(c: dict[str, Any], reason: str) -> dict[str, Any]:
     f, price = c["facts"], c["price"]
     per = store.per_unit_dict(price["price"] if price else None, f["amount"], f["amount_unit"])
@@ -372,7 +468,12 @@ def execute_run(
     try:
         with sessions() as db:
             kind = db.get(ProductRun, run_id).kind
-        run.link(week_id) if kind == "link" else run.audit(product_id)
+        if kind == "link":
+            run.link(week_id)
+        elif kind == "review":
+            run.review()
+        else:
+            run.audit(product_id)
     except Cancelled:
         status = "cancelled"
     except Exception as exc:

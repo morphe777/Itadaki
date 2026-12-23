@@ -54,11 +54,11 @@ export function RunBar() {
   );
 }
 
-/** Starts the AI: links (all the ingredients, or those of a week) or audit (the most bought, or one product). */
+/** Starts the AI: links (all the ingredients, or those of a week), audit (the most bought, or one product) or review. */
 export function useStartRun(onError: (e: Error) => void) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (r: { kind: 'link' | 'audit'; week_id?: number; product_id?: number }) => {
+    mutationFn: (r: { kind: 'link' | 'audit' | 'review'; week_id?: number; product_id?: number }) => {
       const { kind, ...body } = r;
       return api.post(`/products/${kind}`, body);
     },

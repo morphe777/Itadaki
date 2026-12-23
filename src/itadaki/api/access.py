@@ -101,6 +101,8 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("POST", "/api/products/link"): "write",
     ("POST", "/api/products/audit"): "write",
     ("GET", "/api/products/audits"): "read",
+    ("POST", "/api/products/review"): "write",
+    ("POST", "/api/products/review/decision"): "write",
     ("POST", "/api/products/audits/{audit_id}/decision"): "write",
     ("GET", "/api/products/{product_id}"): "read",
     ("PUT", "/api/products/{product_id}"): "write",

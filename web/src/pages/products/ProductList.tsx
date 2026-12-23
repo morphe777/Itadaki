@@ -70,9 +70,11 @@ export function ProductList() {
     return all.filter(
       (p) =>
         (filter === 'used' ? p.status !== 'rejected' : filter === 'todo' ? !p.status : p.status === filter) &&
-        words.every((w) => plain(`${p.name} ${p.brand} ${p.section} ${p.ean ?? ''}`).includes(w)),
+        words.every((w) =>
+          plain(`${p.name} ${p.brand} ${p.section || t('prod.toClassify')} ${p.ean ?? ''}`).includes(w),
+        ),
     );
-  }, [all, q, filter]);
+  }, [all, q, filter, t]);
   const storeName = (id?: string) => stores.find((s) => s.id === id)?.name ?? id ?? '';
   const current = all.find((p) => p.id === open);
   return (
@@ -182,6 +184,7 @@ export function ProductList() {
             label: t('prod.section'),
             value: (p) => p.section || null,
             className: 'w-36 max-lg:hidden',
+            render: (p) => p.section || <span className="text-subtle">{t('prod.toClassify')}</span>,
           },
           {
             key: 'health',

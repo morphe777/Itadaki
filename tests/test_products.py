@@ -7,12 +7,14 @@ from datetime import timedelta
 from importlib import import_module
 
 import pytest
+from sqlalchemy import text
 
 from itadaki import openfoodfacts, shops
 from itadaki.domain import invoice, products
 from itadaki.domain.config import AppConfig
 from itadaki.domain.products import Item, StoreRule
 from itadaki.engine import service
+from itadaki.engine.schemas import ProductCardOut, ProductCardsOut
 from itadaki.engine.websearch import ImageResult, WebResult
 from tests import invoice_pdf
 from tests.conftest import NOW
@@ -96,6 +98,28 @@ def test_R_INV_01_the_title_of_the_next_table_is_not_a_label(client):
     pages[2] += [" Malgré tous les efforts de votre préparateur, un article manque.", title, pages[2][0], pages[2][1]]
     assert send(client, invoice_pdf.pdf(pages)).status_code == 200
     assert by_ean(client)[MILK]["name"] == "Lait test"
+
+
+def test_R_INV_01_the_table_of_missing_articles_has_no_section(client):
+    """Bug: a missing article took the last section read above, a roast of pork was in « Poisson »."""
+    pages = invoice_pdf.pages()
+    pages[1].insert(1, " POISSONNERIE")
+    assert send(client, invoice_pdf.pdf(pages)).status_code == 200
+    assert by_ean(client)[MILK]["section"] == ""
+
+
+def test_R_INV_01_a_label_begun_above_its_line_is_not_given_to_the_product_before(client):
+    """Bug: « Riz test BIO VILLAGE Pilons test », and the product itself was only « SELECTION »."""
+    pages = invoice_pdf.pages(before="17.20")
+    at = next(n for n, x in enumerate(pages[0]) if "Riz test" in x) + 1
+    head = " " * 26 + "Pilons test MARQUE"
+    pages[0][at:at] = ["", head, invoice_pdf.row("2000000000060", "SELECTION", 1, 1, 4.00, 4.00)]
+    pages[0].insert(at + 3, " " * 26 + "1.30 kg à 3.08/kg")
+    assert send(client, invoice_pdf.pdf(pages)).status_code == 200
+    p = by_ean(client)
+    assert (p[RICE]["name"], p[RICE]["brand"]) == ("Riz test", "BIO VILLAGE")
+    split = p["2000000000060"]
+    assert (split["name"], split["brand"], split["amount"]) == ("Pilons test", "MARQUE SELECTION", 1300)
 
 
 @pytest.mark.parametrize(
@@ -574,3 +598,112 @@ def test_products_are_looked_for_by_name_or_barcode(client):
 
 def test_a_former_configuration_receives_the_stores():
     assert [s.id for s in AppConfig.model_validate({"city": "X"}).stores] == ["carrefour", "intermarche", "lafourche"]
+
+
+# ---------------------------------------------------------------- R-PROD-03, R-CLEAN-01
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("boisson", "Boissons"), ("EPICERIE", "Épicerie"), (" Boissons ", "Boissons"), ("Frais", ""), ("", "")],
+)
+def test_R_PROD_03_an_aisle_is_one_of_the_list(text, expected):
+    assert products.aisle(text, AppConfig().shopping_categories) == expected
+
+
+def test_R_PROD_03_the_aisle_of_a_product_is_never_free_text(client):
+    body = {"name": "Jus test", "section": "boisson"}
+    p = client.post("/api/products", json=body).json()
+    assert p["section"] == "Boissons"
+    r = client.put(f"/api/products/{p['id']}", json={**body, "section": "Rayon inventé"})
+    assert r.status_code == 422 and "aisle" in r.text
+
+
+def test_R_PROD_03_a_section_out_of_the_list_comes_back_when_it_joins_it(client):
+    send(client)
+    onion = by_ean(client)[ONION]
+    assert onion["section"] == ""  # « Fruits et légumes »: two aisles here
+    client.put(f"/api/products/{onion['id']}", json={"name": "Oignon", "ean": ONION, "section": ""})
+    configure(client, shopping_categories=["Fruits et légumes", "Épicerie"])
+    assert by_ean(client)[ONION]["section"] == "Fruits et légumes"
+
+
+def test_R_INV_01_a_better_invoice_gives_the_aisle_that_was_missing(client):
+    send(client)
+    assert by_ean(client)[MILK]["section"] == ""
+    pages = invoice_pdf.pages(number="900000002", before="14.30")
+    pages[0].insert(-2, " BOISSONS")
+    pages[0].insert(-2, invoice_pdf.row(MILK, "Lait test", 1, 1, 1.10, 1.10))
+    assert send(client, invoice_pdf.pdf(pages)).status_code == 200
+    assert by_ean(client)[MILK]["section"] == "Boissons"
+
+
+def test_R_CLEAN_01_corrections_are_proposed_then_accepted_or_refused(client, box):
+    send(client)
+    p = by_ean(client)
+    client.put(f"/api/products/{p[MILK]['id']}", json={"name": "Lait test vrac", "ean": MILK, "status": "approved"})
+    assert sum(x["to_review"] for x in client.get("/api/products").json()) == 3  # never an approved one
+    out = run(client, "review")
+    assert (out["status"], out["total"], out["done"], out["found"]) == ("done", 3, 3, 1)
+    p = by_ean(client)
+    assert p[ONION]["name"] == "Oignon Jaune vrac"  # nothing changes without the user
+    review = p[ONION]["review"]
+    assert (review["changed"], review["new"]["name"], review["new"]["section"]) == (True, "Oignon Jaune", "Fruits")
+    assert review["new"]["amount"] == 220 and review["reason"]
+    assert p[RICE]["review"] is None and p[MILK]["review"] is None
+    sent = next(x for t, x in box.llm.calls if t == "product_review")
+    assert next(x for x in sent["products"] if "Oignon" in x["name"])["store_aisle"] == "Fruits et légumes"
+    # Read once: not asked again until something changes on the card.
+    assert client.post("/api/products/review").status_code == 409
+    ids = [x["id"] for x in p.values()]
+    assert client.post("/api/products/review/decision", json={"product_ids": ids, "accept": True}).json()["count"] == 1
+    p = by_ean(client)
+    assert (p[ONION]["name"], p[ONION]["section"], p[ONION]["review"]) == ("Oignon Jaune", "Fruits", None)
+    assert p[ONION]["status"] == ""  # corrected is not approved
+    client.put(f"/api/products/{p[ONION]['id']}", json={"name": "Oignon rose vrac", "ean": ONION, "section": "Fruits"})
+    run(client, "review")
+    body = {"product_ids": [p[ONION]["id"]], "accept": False}
+    assert client.post("/api/products/review/decision", json=body).json()["count"] == 1
+    onion = by_ean(client)[ONION]
+    assert (onion["name"], onion["review"]) == ("Oignon rose vrac", None)
+
+
+def test_R_CLEAN_01_a_card_changed_by_hand_loses_its_proposal(client):
+    send(client)
+    run(client, "review")
+    onion = by_ean(client)[ONION]
+    client.put(f"/api/products/{onion['id']}", json={"name": "Oignon rose", "ean": ONION, "section": "Légumes"})
+    assert by_ean(client)[ONION]["review"] is None
+    assert sum(x["to_review"] for x in client.get("/api/products").json()) == 1
+
+
+def test_R_CLEAN_01_an_answer_never_empties_a_card_nor_leaves_the_lists(client, box, monkeypatch):
+    p = client.post("/api/products", json={"name": "Jus", "brand": "Marque A", "section": "Boissons"}).json()
+    card = {"id": f"p{p['id']}", "ok": False, "name": "JUS", "brand": " ", "aisle": "Bar", "amount": 3}
+    answer = ProductCardsOut(products=[ProductCardOut(**card, amount_unit="seau", reason="Code-barres douteux.")])
+    monkeypatch.setattr(box.llm, "structured", lambda **_: answer)
+    run(client, "review")
+    review = client.get(f"/api/products/{p['id']}").json()["review"]
+    assert (review["changed"], review["reason"]) == (False, "Code-barres douteux.")  # to be looked at by hand
+
+
+def test_R_CLEAN_01_the_start_of_a_name_is_looked_for_on_the_product_before(client, box):
+    pages = invoice_pdf.pages(before="17.20")
+    at = next(n for n, x in enumerate(pages[0]) if "Riz test" in x) + 1
+    pages[0].insert(at, invoice_pdf.row("2000000000060", "SELECTION", 1, 1, 4.00, 4.00))
+    assert send(client, invoice_pdf.pdf(pages)).status_code == 200
+    run(client, "review")
+    sent = next(x for t, x in box.llm.calls if t == "product_review")["products"]
+    assert next(x for x in sent if x["name"] == "SELECTION")["before_on_invoice"] == "Riz test BIO VILLAGE"
+    assert sum("before_on_invoice" in x for x in sent) == 1
+
+
+def test_R_INV_01_the_sections_already_wrong_are_emptied(client, app):
+    send(client)
+    p = by_ean(client)
+    client.put(f"/api/products/{p[MILK]['id']}", json={"name": "Lait test", "ean": MILK, "section": "Poisson"})
+    repair = import_module("itadaki.migrations.versions.0031_product_review")
+    with app.state.db.sessions() as db, db.begin():
+        db.execute(text(repair.WRONG_SECTION))
+    after = by_ean(client)
+    assert (after[MILK]["section"], after[RICE]["section"]) == ("", "Épicerie")

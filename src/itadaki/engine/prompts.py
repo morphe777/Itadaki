@@ -136,6 +136,25 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "- weights : pour chaque unité de units qui n'est ni un poids ni un volume, le poids usuel en grammes d'une "
         "unité (« pièce » d'oignon : 120, « gousse » d'ail : 5)."
     ),
+    "product_review": (
+        "Tu vérifies les fiches des produits qu'une famille achète. Elles viennent souvent d'une facture, mal lue ou "
+        "abrégée. Pour chaque produit, rends la fiche telle qu'elle doit être, sous le même id.\n"
+        "- name : le nom clair du produit, bien orthographié, sans la marque ni la contenance. Deux produits mélangés "
+        "dans un nom : garde celui de la fiche (open_food_facts tranche). Un nom qui n'est qu'un bout de marque : son "
+        "début est resté collé à la fin de before_on_invoice, le produit imprimé juste avant.\n"
+        "- brand : la marque seule, en entier.\n"
+        "- aisle : le rayon de aisles où une famille cherche ce produit, recopié à l'identique. Juge le produit, pas "
+        "la fiche : un rôti de porc n'est jamais en Poisson. store_aisle = le rayon du magasin, absent de la liste : "
+        "un indice. Vide aujourd'hui : choisis le plus proche.\n"
+        "- amount et amount_unit : ce que contient un paquet. Corrige seulement une valeur impossible ou démentie par "
+        "open_food_facts. Inconnue : null, n'invente pas.\n"
+        "- open_food_facts : la fiche publique du même code-barres, remplie par des bénévoles : un indice, elle peut "
+        "se tromper. Si elle décrit clairement un autre produit, ne corrige rien d'après elle et dis-le dans reason.\n"
+        "- ok=true et reason vide quand tout est juste : recopie alors la fiche. Ne change rien pour le style, les "
+        "majuscules ou ton goût. Sinon ok=false, et reason = ce qui n'allait pas, en une phrase courte. Un problème "
+        "que tu ne sais pas corriger se dit aussi, sans rien inventer.\n"
+        "- Rends tous les produits. En français."
+    ),
     "product_audit": (
         "Tu conseilles une famille sur un produit qu'elle achète (product) : faut-il le garder, et y a-t-il mieux "
         "parmi candidates, vendus dans ses magasins ?\n"

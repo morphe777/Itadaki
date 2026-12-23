@@ -344,7 +344,7 @@ class Product(Base):
     ean: Mapped[str | None] = mapped_column(String(14), unique=True, nullable=True)
     name: Mapped[str] = mapped_column(String(200))
     brand: Mapped[str] = mapped_column(String(120), default="")
-    section: Mapped[str] = mapped_column(String(80), default="")  # of the shop
+    section: Mapped[str] = mapped_column(String(80), default="")  # as written; read with rules.aisle (R-PROD-03)
     amount: Mapped[float | None] = mapped_column(Float, nullable=True)  # what a pack holds
     amount_unit: Mapped[str] = mapped_column(String(24), default="")
     status: Mapped[str] = mapped_column(String(10), default="")  # "" to be judged | approved | rejected
@@ -354,6 +354,9 @@ class Product(Base):
     facts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # R-FOOD-01: read at Open Food Facts
     facts_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # last asked, found or not
     photo: Mapped[str] = mapped_column(String(64), default="")  # R-PHOTO-05: file name; "" = the one of the facts
+    # R-CLEAN-01: what the AI proposes: changes (field -> new value) and reason; {} = nothing.
+    review: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # None = to be read (again)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     offers: Mapped[list[ProductOffer]] = relationship(
         back_populates="product", cascade="all, delete-orphan", order_by="ProductOffer.id"
@@ -441,7 +444,7 @@ class ProductAudit(Base):
 class ProductRun(Base):
     __tablename__ = "product_runs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    kind: Mapped[str] = mapped_column(String(8))  # link | audit
+    kind: Mapped[str] = mapped_column(String(8))  # link | audit | review
     status: Mapped[str] = mapped_column(String(10), default="running")  # running | done | failed | cancelled
     total: Mapped[int] = mapped_column(Integer, default=0)
     done: Mapped[int] = mapped_column(Integer, default=0)

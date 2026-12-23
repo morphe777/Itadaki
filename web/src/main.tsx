@@ -40,7 +40,7 @@ const productsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/produits',
   validateSearch: (s: Record<string, unknown>): ProductsSearch => ({
-    tab: s.tab === 'ingredients' || s.tab === 'audit' ? s.tab : undefined,
+    tab: s.tab === 'review' || s.tab === 'ingredients' || s.tab === 'audit' ? s.tab : undefined,
   }),
   component: ProductsPage,
 });

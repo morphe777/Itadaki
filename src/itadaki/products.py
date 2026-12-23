@@ -32,7 +32,7 @@ from itadaki.models import (
     Week,
 )
 from itadaki.openfoodfacts import Busy
-from itadaki.services import not_found
+from itadaki.services import get_config, not_found
 
 __all__ = ["Busy", "Product"]
 
@@ -50,6 +50,7 @@ SECTIONS = {
     "CONFORT DE LA MAISON": "Maison",
     "CHARCUT.TRAITEUR": "Charcuterie, traiteur",
 }
+CARD = ("name", "brand", "section", "amount", "amount_unit")  # what a review reads and may correct (R-CLEAN-01)
 
 
 def load(db: Session, product_id: int) -> Product:
@@ -119,14 +120,28 @@ def offer_dict(p: Product, o: ProductOffer) -> dict[str, Any]:
     }
 
 
-def product_dict(p: Product, links: dict[int, list[str]], verdicts: dict[int, str]) -> dict[str, Any]:
+def review_dict(p: Product, aisles: list[str]) -> dict[str, Any] | None:
+    """R-CLEAN-01: the proposal waiting for the user, against the product as it is now."""
+    if p.status or not p.review:
+        return None
+    new = {k: p.review["changes"].get(k, v) for k, v in _card_of(p, aisles).items()}
+    return {"new": new, "changed": bool(p.review["changes"]), "reason": p.review["reason"]}
+
+
+def _card_of(p: Product, aisles: list[str]) -> dict[str, Any]:
+    return {k: getattr(p, k) for k in CARD} | {"section": rules.aisle(p.section, aisles)}
+
+
+def product_dict(
+    p: Product, links: dict[int, list[str]], verdicts: dict[int, str], aisles: list[str]
+) -> dict[str, Any]:
     days = [x.day for o in p.offers for x in o.prices if x.bought]
     return {
         "id": p.id,
         "ean": p.ean,
         "name": p.name,
         "brand": p.brand,
-        "section": p.section,
+        "section": rules.aisle(p.section, aisles),
         "amount": p.amount,
         "amount_unit": p.amount_unit,
         "status": p.status,
@@ -143,23 +158,25 @@ def product_dict(p: Product, links: dict[int, list[str]], verdicts: dict[int, st
         "offers": [offer_dict(p, o) for o in p.offers],
         "ingredients": links.get(p.id, []),
         "audit": verdicts.get(p.id, ""),
+        "review": review_dict(p, aisles),
+        "to_review": not p.status and p.reviewed_at is None,
         "created_at": p.created_at,
     }
 
 
-def _context(db: Session) -> tuple[dict[int, list[str]], dict[int, str]]:
+def _context(db: Session) -> tuple[dict[int, list[str]], dict[int, str], list[str]]:
     links: dict[int, list[str]] = {}
     for link in db.scalars(select(ProductLink).order_by(ProductLink.name_key)):
         links.setdefault(link.product_id, []).append(link.name_key)
     verdicts = {
         a.product_id: a.verdict if not a.decision else "" for a in db.scalars(select(ProductAudit).order_by("id"))
     }
-    return links, verdicts
+    return links, verdicts, get_config(db).shopping_categories
 
 
 def list_dicts(db: Session) -> list[dict[str, Any]]:
-    links, verdicts = _context(db)
-    return [product_dict(p, links, verdicts) for p in every(db)]
+    context = _context(db)
+    return [product_dict(p, *context) for p in every(db)]
 
 
 def one_dict(db: Session, p: Product) -> dict[str, Any]:
@@ -174,10 +191,20 @@ def apply(db: Session, p: Product, data: dict[str, Any]) -> Product:
         raise HTTPException(409, "a product already has this barcode")
     if ean != p.ean:
         p.facts, p.facts_at = {}, None  # another product: what was read is no longer true
+    aisles = get_config(db).shopping_categories
+    if data.get("section"):
+        data = {**data, "section": rules.aisle(data["section"], aisles)}
+        if not data["section"]:
+            raise HTTPException(422, "this aisle is not in the list of Administration")
+    elif not rules.aisle(p.section or "", aisles):
+        data = {**data, "section": p.section or ""}  # still to be classified: its former aisle may join the list
+    before = (p.ean, *(getattr(p, k) for k in CARD))
     p.ean = ean
-    for field in ("name", "brand", "section", "amount", "amount_unit", "status", "reject_reason", "remarks"):
+    for field in (*CARD, "status", "reject_reason", "remarks"):
         if field in data:
             setattr(p, field, data[field])
+    if before != (p.ean, *(getattr(p, k) for k in CARD)):
+        p.review, p.reviewed_at = {}, None  # R-CLEAN-01: written about the former card
     if p.status != rules.REJECTED:
         p.reject_reason = ""
     return p
@@ -188,6 +215,8 @@ def use_facts(p: Product, facts: dict[str, Any] | None, now: datetime) -> None:
     p.facts_at = now
     if facts is None:
         return
+    if not p.facts:
+        p.reviewed_at = None  # R-CLEAN-01: something new to compare the card with
     p.facts = {k: v for k, v in facts.items() if k not in ("ean", "scans")}
     p.name = p.name or facts["name"]
     p.brand = p.brand or facts["brand"]
@@ -281,7 +310,9 @@ def import_invoice(db: Session, store: Store, inv: invoice.Invoice) -> dict[str,
     db.flush()
     created = 0
     known = {p.ean: p for p in every(db) if p.ean}
+    aisles = get_config(db).shopping_categories
     for line in inv.lines:
+        section = SECTIONS.get(line.section, line.section.capitalize())
         p = known.get(line.ean)
         if p is None:
             name, brand = invoice.split_brand(line.label)
@@ -289,7 +320,7 @@ def import_invoice(db: Session, store: Store, inv: invoice.Invoice) -> dict[str,
                 ean=line.ean,
                 name=name[:200],
                 brand=brand[:120],
-                section=SECTIONS.get(line.section, line.section.capitalize()),
+                section=section,
                 source="invoice",
                 facts={},
                 offers=[],
@@ -297,7 +328,8 @@ def import_invoice(db: Session, store: Store, inv: invoice.Invoice) -> dict[str,
             db.add(p)
             known[line.ean] = p
             created += 1
-        p.section = p.section or SECTIONS.get(line.section, line.section.capitalize())
+        if section and not rules.aisle(p.section, aisles):
+            p.section = section
         if p.amount is None and line.grams:
             p.amount, p.amount_unit = line.grams, "g"
         add_price(offer_of(p, store.id), inv.day, line.price, "invoice", line.delivered, row.id)
@@ -496,6 +528,50 @@ def replace_product(db: Session, old: Product, new: Product) -> None:
         ids = [x.product_id for x in links]
         if old.id in ids:
             set_links(db, name_key, [new.id, *(i for i in ids if i != new.id)], "user")
+
+
+# ---------------------------------------------------------------- cards read again (R-CLEAN-01)
+
+
+def to_review(db: Session) -> list[Product]:
+    """Neither approved nor rejected, and never read by the AI as they are now."""
+    return list(
+        db.scalars(select(Product).where(Product.status == "", Product.reviewed_at.is_(None)).order_by(Product.id))
+    )
+
+
+def before_on_invoice(db: Session, p: Product) -> str:
+    """The product printed just before on the invoice that created this one: it may hold the start of its name."""
+    first = db.execute(
+        select(ProductPrice.id, ProductPrice.invoice_id)
+        .join(ProductOffer)
+        .where(ProductOffer.product_id == p.id, ProductPrice.invoice_id.is_not(None))
+        .order_by(ProductPrice.id)
+    ).first()
+    if first is None:
+        return ""
+    other = db.scalar(
+        select(Product)
+        .join(ProductOffer)
+        .join(ProductPrice)
+        .where(ProductPrice.invoice_id == first[1], ProductPrice.id < first[0])
+        .order_by(ProductPrice.id.desc())
+        .limit(1)
+    )
+    return f"{other.name} {other.brand}".strip() if other else ""
+
+
+def decide_reviews(db: Session, product_ids: list[int], accept: bool) -> int:
+    """The proposals taken or refused; a product whose proposal is gone meanwhile is left alone."""
+    n = 0
+    for p in db.scalars(select(Product).where(Product.id.in_(product_ids), Product.status == "")):
+        if not p.review:
+            continue
+        for field, value in p.review["changes"].items() if accept else ():
+            setattr(p, field, value)
+        p.review = {}
+        n += 1
+    return n
 
 
 def today(now: datetime) -> date:

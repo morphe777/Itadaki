@@ -1,8 +1,8 @@
 """R-INV-01: reading a Carrefour Drive invoice (text of the PDF). Deterministic, no AI (D-03).
 
 An invoice is taken whole or refused: the lines read must add up to the total printed on it. Traps of the format: a
-label goes on under its line; a line delivered in part, and the bags, are printed twice; « delivered 0 » is a product
-that was missing; « ordered 0 » is one sent in place of another.
+label goes on under its line, or begins above it; a line delivered in part, and the bags, are printed twice;
+« delivered 0 » is a product that was missing; « ordered 0 » is one sent in place of another.
 """
 
 from __future__ import annotations
@@ -81,23 +81,30 @@ def parse(text: str) -> Invoice:
     for page in text.split("\f"):
         in_table = False
         after_row = False
-        for raw in page.splitlines():
+        head = ""  # beginning of a label, printed above its line
+        rows = page.splitlines()
+        for n, raw in enumerate(rows):
             line = " ".join(raw.split())
             if not line:
                 continue
             if "Code EAN13" in line:
-                in_table, after_row = True, False
+                # Each table names its sections, except the one of the missing articles.
+                in_table, after_row, section = True, False, ""
                 continue
             if not in_table:
                 continue
             if m := _ROW.match(raw):
-                row = InvoiceLine(m[1], " ".join(m[2].split()), int(m[3]), int(m[4]), float(m[5]), float(m[7]), section)
+                label = " ".join(f"{head} {m[2]}".split())
+                head = ""
+                row = InvoiceLine(m[1], label, int(m[3]), int(m[4]), float(m[5]), float(m[7]), section)
                 lines.append(row)
                 after_row = True
             elif line.startswith(("La présente facture", "Total", "Montant")):
                 in_table = False
             elif after_row and (w := re.match(r"(\d+\.\d+) kg à ", line)):
                 lines[-1] = replace(lines[-1], grams=round(float(w[1]) * 1000))
+            elif not raw[:20].strip() and n and not rows[n - 1].strip() and _ROW.match("".join(rows[n + 1 : n + 2])):
+                head = line  # an empty line above, none below: it belongs to the next line
             elif raw[:20].strip() == "" and after_row and not line.startswith("Nb sac"):
                 lines[-1] = replace(lines[-1], label=f"{lines[-1].label} {line}")  # the label goes on
                 after_row = False
