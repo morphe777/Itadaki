@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ExternalLink, Loader2, Plus, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { type PhotoChange, PhotoPicker, savePhoto } from '@/components/RecipePhoto';
 import { Button } from '@/components/ui/button';
 import { Badge, GroupTitle } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
@@ -35,6 +36,7 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
   const [status, setStatus] = useState(p.status);
   const [reason, setReason] = useState(p.reject_reason);
   const [remarks, setRemarks] = useState(p.remarks);
+  const [photo, setPhoto] = useState<PhotoChange>(null);
   // Read at Open Food Facts while the window is open: shown, or « Save » would erase it.
   const [size, setSize] = useState(p.amount);
   if (p.amount !== size) {
@@ -49,8 +51,8 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
     qc.invalidateQueries({ queryKey: ['shopping'] });
   };
   const save = useMutation({
-    mutationFn: () =>
-      api.put(`/products/${p.id}`, {
+    mutationFn: async () => {
+      await api.put(`/products/${p.id}`, {
         ean: ean.trim() || null,
         name,
         brand,
@@ -60,7 +62,9 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
         status,
         reject_reason: reason,
         remarks,
-      }),
+      });
+      await savePhoto(`/products/${p.id}`, photo);
+    },
     onSuccess: () => {
       refresh();
       onClose();
@@ -77,7 +81,7 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
   const { running } = useProductRun();
   const audit = useStartRun(() => undefined);
   const form = useRef<HTMLFormElement>(null);
-  const changed = useChanged([ean, name, brand, section, amount, unit, status, reason, remarks]);
+  const changed = useChanged([ean, name, brand, section, amount, unit, status, reason, remarks, photo]);
   const failed = save.error ?? remove.error ?? read.error ?? audit.error;
   return (
     <Dialog
@@ -119,28 +123,24 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
             save.mutate();
           }}
         >
-          <div className="flex gap-4 max-sm:flex-col sm:col-span-2">
-            {p.image && (
-              <img
-                src={p.image}
-                // Open Food Facts keeps each photo in several sizes: the sharper one for a fine screen.
-                srcSet={`${p.image} 1x, ${p.image.replace('.200.', '.400.')} 2x`}
-                alt={t('prod.photo', { name: p.name })}
-                className="size-36 shrink-0 self-center rounded-xl border border-border bg-white object-contain p-1.5"
-              />
-            )}
-            <div className="grid min-w-0 flex-1 content-start gap-4 sm:grid-cols-2">
-              <Field label={t('recipes.name')} className="sm:col-span-2">
-                <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} />
-              </Field>
-              <Field label={t('prod.brand')}>
-                <Input value={brand} onChange={(e) => setBrand(e.target.value)} maxLength={120} />
-              </Field>
-              <Field label={t('prod.section')}>
-                <Input value={section} onChange={(e) => setSection(e.target.value)} maxLength={80} />
-              </Field>
-            </div>
+          <div className="sm:col-span-2">
+            <PhotoPicker
+              name={`${brand} ${name}`}
+              current={p.photo_url}
+              change={photo}
+              onChange={setPhoto}
+              product={p}
+            />
           </div>
+          <Field label={t('recipes.name')} className="sm:col-span-2">
+            <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} />
+          </Field>
+          <Field label={t('prod.brand')}>
+            <Input value={brand} onChange={(e) => setBrand(e.target.value)} maxLength={120} />
+          </Field>
+          <Field label={t('prod.section')}>
+            <Input value={section} onChange={(e) => setSection(e.target.value)} maxLength={80} />
+          </Field>
           <Field label={t('prod.ean')} hint={t('prod.eanHint')}>
             <Input value={ean} onChange={(e) => setEan(e.target.value)} inputMode="numeric" maxLength={14} />
           </Field>

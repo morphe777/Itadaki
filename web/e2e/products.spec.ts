@@ -67,6 +67,35 @@ test('R-INV-01, R-PROD-02: an invoice fills the products; a price at another sto
   await shot(page, 'products');
 });
 
+test('R-PHOTO-05: a photo is looked for by hand, then removed', async ({ page }) => {
+  const picture = 'https://pictures.example.test/biscuits.png';
+  const body = { path: new URL('./fixtures/dish.png', import.meta.url).pathname, contentType: 'image/png' };
+  let asked = '';
+  await page.route('**/api/products/*/photo-search?*', (r) => {
+    asked = new URL(r.request().url()).searchParams.get('q') ?? '';
+    return r.fulfill({ json: [{ thumbnail: picture, url: picture }] });
+  });
+  await page.route('**/api/photo-proxy?*', (r) => r.fulfill(body));
+  await page.route(picture, (r) => r.fulfill(body));
+  await login(page);
+  await page.goto('/produits');
+  await page.getByRole('button', { name: 'Lait test' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Lait test' });
+  await dialog.getByRole('button', { name: 'Chercher sur internet' }).click();
+  await shot(page, 'product-photo-search');
+  await dialog.getByRole('button', { name: 'Choisir la photo 1' }).click();
+  expect(asked).toContain('Lait test');
+  await expect(dialog.getByRole('img', { name: 'Photo de Lait test' })).toBeVisible();
+  await shot(page, 'product-photo');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).last().click();
+  const row = page.getByRole('row', { name: /Lait test/ });
+  await expect(row.locator('img[src^="/api/photos/"]')).toBeVisible();
+  await row.getByRole('button', { name: 'Lait test' }).click();
+  await dialog.getByRole('button', { name: 'Retirer la photo' }).click();
+  await dialog.getByRole('button', { name: 'Enregistrer' }).last().click();
+  await expect(row.locator('img')).toHaveCount(0);
+});
+
 test('R-LINK-01: the AI links the ingredients, the user has the last word', async ({ page }) => {
   await login(page);
   await page.goto('/produits?tab=ingredients');
@@ -127,9 +156,15 @@ test('R-STORE-01: a store is added in Administration', async ({ page }) => {
   await section.getByRole('button', { name: 'Ajouter' }).click();
   await section.getByLabel('Nom', { exact: true }).last().fill('Marché test');
   await section.getByLabel('Site', { exact: true }).last().fill('https://www.marche.example.test/x');
+  await section.getByLabel('Produits par audit').fill('12');
+  await section.getByLabel('Manque accepté (%)').fill('5');
   await shot(page, 'stores');
   await page.getByRole('button', { name: 'Enregistrer' }).last().click();
   await page.reload();
   await expect(section.getByLabel('Nom', { exact: true }).last()).toHaveValue('Marché test');
   await expect(section.getByLabel('Site', { exact: true }).last()).toHaveValue('marche.example.test');
+  await expect(section.getByLabel('Manque accepté (%)')).toHaveValue('5');
+  await page.goto('/produits');
+  await page.getByRole('tab', { name: 'Audit' }).click();
+  await expect(page.getByText('12 par audit')).toBeVisible();
 });

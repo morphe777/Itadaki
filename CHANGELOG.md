@@ -2,6 +2,16 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the complete menu generation.
 
+## [0.9.1] - 2026-12-23
+### Added
+- Administration, « Stores »: what may be missing before one more pack is bought (10 % until now), and the number of products read by one audit (20 until now).
+- Products: a photo can be added to a product: from a file, or looked for in its window, on its pages at the stores then on the internet.
+- Products: one without a photo takes the one of its page at a store, when a link is added or found and the store lets its pages be read.
+- Products: hygiene and household products are looked for in Open Beauty Facts and Open Products Facts. Those not known until now are asked again.
+
+### Fixed
+- Invoices: the title of the next table was added to the name of the last product of a table (« … Remise TTC Montant »). The names already imported are repaired.
+
 ## [0.9.0] - 2026-12-23
 ### Added
 - Week: « Clear the menu » starts again from a clean sheet, after a confirmation. Placed dishes, dishes to place, proposals and meals outside tracking go. Fixed meals, meals of the past or already rated, rejected dishes and the settings of the meals stay. Recipes and the shopping list do not change.

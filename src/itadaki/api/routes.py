@@ -539,13 +539,16 @@ def get_photo(name: str, request: Request, db: Session = DB) -> FileResponse:
 @router.get("/photo-search")
 def photo_search(q: str = Query(min_length=1, max_length=200), db: Session = DB) -> list[dict[str, str]]:
     """R-PHOTO-03: pictures of a dish (its name in q) found by the search providers."""
-    cfg = services.get_config(db)
-    find = engine.make_image_search(cfg, services.get_secrets(db))
+    word = "recipe" if services.get_config(db).language == "en" else "recette"
+    return _pictures(db, f"{q.strip()} {word}")
+
+
+def _pictures(db: Session, query: str) -> list[dict[str, str]]:
+    find = engine.make_image_search(services.get_config(db), services.get_secrets(db))
     if find is None:
         raise HTTPException(409, "no internet search provider: add one in Administration")
-    word = "recipe" if cfg.language == "en" else "recette"
     try:
-        found = find(f"{q.strip()} {word}")
+        found = find(query)
     except RuntimeError as exc:
         raise HTTPException(502, "every search provider failed") from exc
     return [{"thumbnail": x.thumbnail, "url": x.url} for x in found[:12]]
@@ -1421,7 +1424,7 @@ def audit_products(body: AuditIn, request: Request, db: Session = DB) -> dict[st
     if body.product_id is not None:
         if not products.load(db, body.product_id).ean:
             raise HTTPException(409, "a product without a barcode cannot be audited")
-    elif not product_runs.to_audit(db):
+    elif not product_runs.to_audit(db, 1):
         raise HTTPException(409, "no product with scores yet")
     llm = request.app.state.llm_factory(services.get_config(db), services.get_secrets(db))
     run_id = product_runs.start_run(request.app.state.db.sessions, "audit")
@@ -1479,9 +1482,71 @@ def update_product(product_id: int, body: ProductIn, db: Session = DB) -> dict[s
 
 
 @router.delete("/products/{product_id}")
-def delete_product(product_id: int, db: Session = DB) -> dict[str, bool]:
-    db.delete(products.load(db, product_id))
+def delete_product(product_id: int, request: Request, db: Session = DB) -> dict[str, bool]:
+    p = products.load(db, product_id)
+    db.delete(p)
+    db.flush()
+    photos.remove(settings_of(request).data_dir, p.photo)
     return {"ok": True}
+
+
+@router.put("/products/{product_id}/photo")
+def put_product_photo(
+    product_id: int, request: Request, data: bytes = Body(media_type="image/jpeg"), db: Session = DB
+) -> dict[str, Any]:
+    """R-PHOTO-05: like the photo of a recipe. It is shown instead of the one of Open Food Facts."""
+    p = products.load(db, product_id)
+    data_dir = settings_of(request).data_dir
+    old, p.photo = p.photo, photos.save(data_dir, p.id, data)
+    db.flush()
+    photos.remove(data_dir, old)
+    return products.one_dict(db, p)
+
+
+@router.delete("/products/{product_id}/photo")
+def delete_product_photo(product_id: int, request: Request, db: Session = DB) -> dict[str, Any]:
+    """The one of Open Food Facts, if any, is shown again."""
+    p = products.load(db, product_id)
+    old, p.photo = p.photo, ""
+    db.flush()
+    photos.remove(settings_of(request).data_dir, old)
+    return products.one_dict(db, p)
+
+
+@router.get("/products/{product_id}/photo-search")
+def product_photo_search(
+    product_id: int, request: Request, q: str = Query(min_length=1, max_length=330), db: Session = DB
+) -> list[dict[str, str]]:
+    """R-PHOTO-05: the pictures of its pages at the stores first, then those of the internet for q (brand and name)."""
+    p = products.load(db, product_id)
+    urls = []
+    for o in p.offers:
+        try:
+            page = request.app.state.read_shop(o.url) if o.url else None
+        except Exception as exc:  # most big stores refuse
+            log.info("store_page_refused", extra={"store": o.store_id, "error": str(exc)})
+            continue
+        if page is not None and page.image and not (page.ean and p.ean and page.ean != p.ean):
+            urls.append(page.image)
+    of_stores = [{"thumbnail": u, "url": u} for u in dict.fromkeys(urls)]
+    try:
+        found = _pictures(db, q.strip())
+    except HTTPException:
+        if not of_stores:
+            raise
+        found = []
+    return [*of_stores, *(x for x in found if x["url"] not in urls)]
+
+
+def _photo_of_store(request: Request, p: products.Product, page: shops.Found | None) -> None:
+    """R-PHOTO-05: a product without any photo takes the one of its page at a store. A failure changes nothing."""
+    if page is None or not page.image or p.photo or p.facts.get("image"):
+        return
+    try:
+        data, _ = request.app.state.picture(page.image)
+        p.photo = photos.save(settings_of(request).data_dir, p.id, data, photos.MAX_DOWNLOAD)
+    except Exception as exc:
+        log.info("store_photo_failed", extra={"product_id": p.id, "error": str(exc)})
 
 
 @router.post("/products/{product_id}/facts")
@@ -1540,6 +1605,7 @@ def set_offer(product_id: int, store_id: str, body: OfferIn, request: Request, d
             if page.ean and p.ean and page.ean != p.ean:
                 raise HTTPException(409, "this page is about another product: its barcode is different")
             price, source = page.price, "page"
+            _photo_of_store(request, p, page)
     o.ref, o.url = body.ref.strip(), body.url.strip()
     if body.day is not None and body.day > today:
         raise HTTPException(422, "the price cannot be in the future")
@@ -1577,6 +1643,7 @@ def find_offer(product_id: int, store_id: str, request: Request, db: Session = D
     if match is not None:
         o = products.offer_of(p, store_id)
         o.url = match.url
+        _photo_of_store(request, p, match)
         if match.price is not None:
             products.add_price(o, products.today(request.app.state.clock()), match.price, "page")
         db.flush()

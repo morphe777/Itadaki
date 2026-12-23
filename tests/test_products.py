@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from datetime import timedelta
+from importlib import import_module
 
 import pytest
 
@@ -11,10 +12,11 @@ from itadaki import openfoodfacts, shops
 from itadaki.domain import invoice, products
 from itadaki.domain.config import AppConfig
 from itadaki.domain.products import Item, StoreRule
-from itadaki.engine.websearch import WebResult
+from itadaki.engine import service
+from itadaki.engine.websearch import ImageResult, WebResult
 from tests import invoice_pdf
 from tests.conftest import NOW
-from tests.test_api import open_week
+from tests.test_api import configure, open_week
 
 BISCUITS, OATS, RICE, ONION, MILK = (f"20000000000{n}" for n in ("15", "22", "39", "46", "53"))
 
@@ -85,6 +87,28 @@ def test_R_INV_01_an_invoice_that_does_not_add_up_is_refused_whole(client):
     assert send(client, b"not a pdf").status_code == 422
     assert send(client, store="nowhere").status_code == 404
     assert client.get("/api/products").json() == []
+
+
+def test_R_INV_01_the_title_of_the_next_table_is_not_a_label(client):
+    """Bug: « Lait test Qté Qté Prix Unit Prix Unit Remise TTC Montant »."""
+    pages = invoice_pdf.pages()
+    title = " " * 96 + "Qté     Qté     Prix Unit   Prix Unit   Remise TTC   Montant"
+    pages[2] += [" Malgré tous les efforts de votre préparateur, un article manque.", title, pages[2][0], pages[2][1]]
+    assert send(client, invoice_pdf.pdf(pages)).status_code == 200
+    assert by_ean(client)[MILK]["name"] == "Lait test"
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("Dentifrice test ALPHA", ("Dentifrice test", "ALPHA")),
+        ("Poisson test ASC MARQUE BETA", ("Poisson test ASC", "MARQUE BETA")),
+        ("Lait test", ("Lait test", "")),
+    ],
+)
+def test_R_INV_01_the_names_already_imported_are_repaired(label, expected):
+    repair = import_module("itadaki.migrations.versions.0030_invoice_labels")
+    assert repair.clean(label + repair.TITLE) == expected == invoice.split_brand(label)
 
 
 @pytest.mark.parametrize(
@@ -180,11 +204,96 @@ def test_R_PROD_02_the_price_is_read_on_the_page_of_the_store(client, box):
 
 def test_a_page_of_a_store_is_read_from_its_structured_data():
     html = """<script type="application/ld+json">{"@type":"Product","name":"Riz test 1 kg","gtin13":"2000000000039",
-    "brand":{"name":"Marque A"},"offers":{"price":"4,20","priceCurrency":"EUR"}}</script>"""
+    "brand":{"name":"Marque A"},"image":["/riz.jpg"],"offers":{"price":"4,20","priceCurrency":"EUR"}}</script>"""
     assert shops.read_page("https://x.test", html) == shops.Found(
-        "https://x.test", "Riz test 1 kg", "Marque A", RICE, 4.2
+        "https://x.test", "Riz test 1 kg", "Marque A", RICE, 4.2, "https://x.test/riz.jpg"
     )
     assert shops.read_page("https://x.test", "<p>rien</p>") is None
+
+
+# ---------------------------------------------------------------- R-PHOTO-05
+
+PAGE = "https://lafourche.fr/products/biscuits"
+PICTURE = "https://pictures.example.test/biscuits.png"
+
+
+def files(app):
+    return sorted(x.name for x in (app.state.settings.data_dir / "photos").glob("*"))
+
+
+def test_R_PHOTO_05_the_page_of_a_store_gives_the_missing_photo(client, app, box):
+    p = client.post("/api/products", json={"ean": BISCUITS}).json()  # Open Food Facts has no photo of it
+    assert (p["image"], p["photo_url"]) == ("", "")
+    box.pages = {PAGE: shops.Found(PAGE, "Biscuits test", ean=BISCUITS, price=2, image=PICTURE)}
+    out = client.post(f"/api/products/{p['id']}/links", json={"url": PAGE}).json()
+    assert client.get(out["photo_url"]).status_code == 200
+    client.delete(f"/api/products/{p['id']}")
+    assert files(app) == []
+
+
+def test_R_PHOTO_05_a_product_found_at_a_store_takes_its_photo(client, box):
+    p = client.post("/api/products", json={"ean": BISCUITS}).json()
+    box.web.search = lambda q: [WebResult("Biscuits test", PAGE, "")]
+    box.pages = {PAGE: shops.Found(PAGE, "Biscuits test", ean=BISCUITS, image=PICTURE)}
+    out = client.post(f"/api/products/{p['id']}/offers/lafourche/find").json()
+    assert out["product"]["photo_url"].startswith("/api/photos/")
+
+
+def test_R_PHOTO_05_the_photo_of_a_store_never_replaces_one_nor_blocks_the_link(client, app, box):
+    rice = client.post("/api/products", json={"ean": RICE}).json()  # has its photo
+    box.pages = {PAGE: shops.Found(PAGE, "Riz test", image=PICTURE)}
+    assert client.post(f"/api/products/{rice['id']}/links", json={"url": PAGE}).json()["photo_url"] == ""
+
+    def refused(url):
+        raise ConnectionError("refused")
+
+    box.web.picture = refused
+    p = client.post("/api/products", json={"ean": BISCUITS}).json()
+    out = client.post(f"/api/products/{p['id']}/links", json={"url": PAGE})
+    assert (out.status_code, out.json()["photo_url"], files(app)) == (200, "", [])
+
+
+def test_R_PHOTO_05_the_photo_chosen_by_hand_wins_until_removed(client, app, box):
+    p = client.post("/api/products", json={"ean": RICE}).json()
+    path = f"/api/products/{p['id']}/photo"
+    data, _ = box.web.picture(PICTURE)
+    first = client.put(path, content=data, headers={"content-type": "image/png"}).json()
+    second = client.put(path, content=data, headers={"content-type": "image/png"}).json()
+    assert first["photo_url"] != second["photo_url"] and len(files(app)) == 1
+    assert client.put(path, content=b"text", headers={"content-type": "image/png"}).status_code == 415
+    out = client.delete(path).json()
+    assert (out["photo_url"], out["image"]) == ("", p["image"]) and files(app) == []
+
+
+def test_R_PHOTO_05_photos_are_looked_for_at_the_stores_then_on_the_internet(client, box, monkeypatch):
+    p = client.post("/api/products", json={"ean": RICE}).json()
+    path = f"/api/products/{p['id']}/photo-search"
+    assert client.get(path, params={"q": "Riz test"}).status_code == 409  # neither store page nor search provider
+    box.pages = {PAGE: shops.Found(PAGE, "Riz test", image=PICTURE)}
+    client.post(f"/api/products/{p['id']}/links", json={"url": PAGE})
+    assert [x["url"] for x in client.get(path, params={"q": "Riz test"}).json()] == [PICTURE]
+    asked = []
+
+    def find(query):
+        asked.append(query)
+        return [ImageResult("https://t.example.test/2", "https://t.example.test/2"), ImageResult(PICTURE, PICTURE)]
+
+    monkeypatch.setattr(service, "make_image_search", lambda cfg, secrets: find)
+    out = client.get(path, params={"q": "Marque A Riz test"}).json()
+    assert [x["url"] for x in out] == [PICTURE, "https://t.example.test/2"]
+    assert asked == ["Marque A Riz test"]  # not « recette », as for a dish
+
+
+def test_R_FOOD_01_hygiene_and_household_products_are_asked_too(monkeypatch):
+    asked = []
+
+    def get(self, url, params):
+        asked.append(params["product_type"])
+        return {"status": 1, "product": {"product_name": "Savon test", "nutriscore_grade": "not-applicable"}}
+
+    monkeypatch.setattr(openfoodfacts.OpenFoodFacts, "_get", get)
+    out = openfoodfacts.OpenFoodFacts().product(RICE)
+    assert (asked, out["name"], out["nutriscore"]) == (["all"], "Savon test", "")
 
 
 # ---------------------------------------------------------------- R-PACK-01
@@ -207,8 +316,27 @@ def test_a_page_of_a_store_is_read_from_its_structured_data():
     ],
 )
 def test_R_PACK_01_packs_to_buy(need, pack, weights, expected):
-    out = products.packs(*need, *pack, weights)
+    out = products.packs(*need, *pack, weights, 10)
     assert (out.count, out.sure) == expected
+
+
+@pytest.mark.parametrize(("missing", "expected"), [(0, 2), (1, 2), (2, 1), (50, 1)])
+def test_R_PACK_01_what_may_be_missing_is_set(missing, expected):
+    assert products.packs(510, "g", 500, "g", {}, missing).count == expected
+
+
+def test_R_PACK_01_the_list_follows_the_administration(client):
+    rice = client.post("/api/products", json={"name": "Riz", "amount": 500, "amount_unit": "g"}).json()
+    client.put("/api/ingredients", json={"name": "Riz", "product_ids": [rice["id"]]})
+    wid, out = notepad(client, ("Riz", 540, "g"))
+
+    def packs():
+        products = client.get(f"/api/weeks/{wid}/shopping").json()["products"]
+        return products["lines"][str(out["items"][0]["id"])]["choices"][0]["packs"]
+
+    assert packs() == 1
+    configure(client, pack_missing=5)
+    assert packs() == 2
 
 
 # ---------------------------------------------------------------- R-LINK-01
@@ -418,6 +546,15 @@ def test_R_AUDIT_01_a_product_kept_is_approved(client):
     assert by_ean(client)[RICE]["status"] == "approved"
     run(client, "audit")
     assert len(client.get("/api/products/audits").json()) == 2  # one line a product, its last audit
+
+
+def test_R_AUDIT_01_the_size_of_an_audit_is_set(client):
+    for ean in (BISCUITS, RICE):
+        client.post("/api/products", json={"ean": ean})
+    configure(client, audit_products=1)
+    assert run(client, "audit")["total"] == 1
+    assert run(client, "audit")["total"] == 1  # the next one, never audited
+    assert len(client.get("/api/products/audits").json()) == 2
 
 
 def test_R_AUDIT_01_a_product_never_seen_by_open_food_facts_is_not_judged(client):

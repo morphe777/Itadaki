@@ -40,7 +40,6 @@ def rank(letter: str) -> int:
 
 # ---------------------------------------------------------------- packs to buy (R-PACK-01)
 
-SHORT = 0.1  # up to 10 % may be missing: 510 g is one pack of 500 g
 SPOONS = {"c. à s.": 15.0, "c. à c.": 5.0}  # ml
 
 
@@ -64,9 +63,10 @@ def packs(
     amount: float | None,
     amount_unit: str,
     weights: Mapping[str, float],
+    missing: int,
 ) -> Packs:
     """R-PACK-01: how many packs cover a need. weights: grams of one unit of this ingredient (« pièce » → 120).
-    One gram and one millilitre count the same."""
+    missing: % of a pack that may be missing before one more is bought. One gram and one millilitre count the same."""
     parts = _parts(quantity, unit)
     if not parts or not amount:
         return Packs(1, False)
@@ -90,7 +90,7 @@ def packs(
             total += base * grams
         else:
             return Packs(1, False)
-    return Packs(max(1, math.ceil(round(total / size - SHORT, 6))), True)
+    return Packs(max(1, math.ceil(round(total / size - missing / 100, 6))), True)
 
 
 def per_unit(price: float | None, amount: float | None, amount_unit: str) -> tuple[float, str] | None:

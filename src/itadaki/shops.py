@@ -14,7 +14,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 from itadaki import webpage
 from itadaki.domain import products as rules
@@ -38,6 +38,7 @@ class Found:
     brand: str = ""
     ean: str = ""
     price: float | None = None
+    image: str = ""  # R-PHOTO-05
 
 
 def _product_block(node: Any) -> dict[str, Any] | None:
@@ -74,6 +75,7 @@ def read_page(url: str, html: str) -> Found | None:
         if p is None:
             continue
         brand = p.get("brand")
+        image = webpage.recipe_image(p)
         code = next((str(p[k]) for k in ("gtin13", "gtin", "gtin14", "gtin12", "gtin8") if p.get(k)), "")
         return Found(
             url,
@@ -81,6 +83,7 @@ def read_page(url: str, html: str) -> Found | None:
             str((brand.get("name") if isinstance(brand, dict) else brand) or "")[:120],
             code if rules.valid_ean(code) else "",
             _price(p.get("offers")),
+            urljoin(url, image) if image else "",
         )
     return None
 

@@ -7,6 +7,7 @@ import { Select } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { errorText, useLang, useT } from '@/i18n';
 import { type Audit, api, type Product } from '@/lib/api';
+import { useConfig } from '@/lib/hooks';
 import { formatDate } from '@/lib/utils';
 import { ProductEditor } from './ProductEditor';
 import { cheapest } from './ProductList';
@@ -45,7 +46,9 @@ export function AuditList() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="mr-auto max-w-2xl text-sm text-muted">{t('prod.auditHelp')}</p>
+        <p className="mr-auto max-w-2xl text-sm text-muted">
+          {t('prod.auditHelp', { n: useConfig().data?.audit_products ?? '…' })}
+        </p>
         <Select
           wrapperClassName="w-56"
           aria-label={t('prod.filter')}

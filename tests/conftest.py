@@ -63,6 +63,7 @@ def app(tmp_path: Path, box: Box, empty_base: Path):
         web_factory=lambda cfg, secrets, llm: box.web,
         food=box.food,
         read_shop=lambda url: box.pages.get(url),
+        picture=lambda url: box.web.picture(url),
     )
 
 

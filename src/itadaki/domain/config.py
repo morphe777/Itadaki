@@ -234,6 +234,8 @@ class AppConfig(BaseModel):
     consumables: list[ListItem] = Field(default_factory=list)
     stores: list[Store] = Field(default_factory=default_stores, max_length=10)  # R-STORE-01
     second_order_saving: float = Field(default=10, ge=0, le=500)  # R-ORDER-01, in euros
+    pack_missing: int = Field(default=10, ge=0, le=50)  # R-PACK-01, % of a pack: 510 g is one pack of 500 g
+    audit_products: int = Field(default=20, ge=1, le=100)  # R-AUDIT-01, products of one run
     # R-PUSH-01: hour of the morning rating reminder, Paris time (« 09:00 »); "" = no reminder.
     rating_reminder: str = Field(default="09:00", pattern=r"^(([01]\d|2[0-3]):[0-5]\d)?$")
 

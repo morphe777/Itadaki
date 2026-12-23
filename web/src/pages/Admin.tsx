@@ -698,7 +698,7 @@ function NumberField({
   value: number;
   min: number;
   max: number;
-  step?: number;
+  step?: number | 'any';
   onChange: (n: number) => void;
 }) {
   return (
@@ -941,7 +941,7 @@ function ShoppingSettings({ draft, set }: SectionProps) {
   );
 }
 
-/** R-STORE-01, R-ORDER-01: the stores, and when a second order is worth it. */
+/** R-STORE-01, R-ORDER-01, R-PACK-01, R-AUDIT-01: the stores, and the settings of the products. */
 function Stores({ draft, set }: SectionProps) {
   const t = useT();
   const rows = useRowKeys(draft.stores.length);
@@ -1032,15 +1032,33 @@ function Stores({ draft, set }: SectionProps) {
         <Plus />
         {t('common.add')}
       </Button>
-      <Field label={t('admin.secondOrder')} hint={t('hint.secondOrder')} className="max-w-64">
-        <Input
-          type="number"
+      <div className="grid gap-4 sm:grid-cols-3">
+        <NumberField
+          label={t('admin.secondOrder')}
+          hint={t('hint.secondOrder')}
           min={0}
+          max={500}
           step="any"
           value={draft.second_order_saving}
-          onChange={(e) => set({ second_order_saving: Number(e.target.value) })}
+          onChange={(second_order_saving) => set({ second_order_saving })}
         />
-      </Field>
+        <NumberField
+          label={t('admin.packMissing')}
+          hint={t('hint.packMissing')}
+          min={0}
+          max={50}
+          value={draft.pack_missing}
+          onChange={(pack_missing) => set({ pack_missing })}
+        />
+        <NumberField
+          label={t('admin.auditProducts')}
+          hint={t('hint.auditProducts')}
+          min={1}
+          max={100}
+          value={draft.audit_products}
+          onChange={(audit_products) => set({ audit_products })}
+        />
+      </div>
     </Section>
   );
 }

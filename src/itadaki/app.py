@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
-from itadaki import __version__, push, shops
+from itadaki import __version__, photos, push, shops
 from itadaki.api.routes import router
 from itadaki.config import Settings
 from itadaki.db import Database, migrate
@@ -102,6 +102,7 @@ def create_app(
     web_factory: Callable[[AppConfig, Secrets, LLM], Any] | None = None,
     food: OpenFoodFacts | None = None,
     read_shop: Callable[[str], shops.Found | None] | None = None,
+    picture: Callable[[str], tuple[bytes, str]] | None = None,
 ) -> FastAPI:
     check_data_dir(settings.data_dir)
     db = Database(settings.db_path)
@@ -150,6 +151,7 @@ def create_app(
 
     api.state.run_discovery = run_discovery_job
     api.state.read_shop = read_shop or (fake_shop if settings.fake_llm else shops.fetch)
+    api.state.picture = picture or (FakeWeb().picture if settings.fake_llm else photos.download)
     api.state.food = food or (FakeFood() if settings.fake_llm else OpenFoodFacts())
 
     def run_products_job(run_id: int, llm: LLM, week_id: int | None = None, product_id: int | None = None) -> None:

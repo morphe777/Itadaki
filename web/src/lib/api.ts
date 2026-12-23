@@ -461,6 +461,8 @@ export interface Product extends Scores {
   remarks: string;
   source: 'user' | 'invoice' | 'ai';
   bio: boolean;
+  /** R-PHOTO-05: its own photo, before `image`, the one of Open Food Facts. */
+  photo_url: string;
   /** Open Food Facts knows it. */
   known: boolean;
   facts_at: string | null;
@@ -598,6 +600,10 @@ export interface AppConfig {
   /** R-STORE-01, R-ORDER-01 */
   stores: Store[];
   second_order_saving: number;
+  /** R-PACK-01, % */
+  pack_missing: number;
+  /** R-AUDIT-01 */
+  audit_products: number;
   /** R-PUSH-01: hour of the morning rating reminder (« 09:00 »), "" = none. */
   rating_reminder: string;
   /** R-DISC-01..05 */

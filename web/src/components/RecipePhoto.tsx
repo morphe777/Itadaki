@@ -1,15 +1,32 @@
 import { useMutation } from '@tanstack/react-query';
-import { Globe, ImagePlus, Loader2, Trash2, UtensilsCrossed, X } from 'lucide-react';
+import {
+  Globe,
+  ImagePlus,
+  Loader2,
+  type LucideIcon,
+  Package,
+  Trash2,
+  UtensilsCrossed,
+  X,
+} from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
-import { api } from '@/lib/api';
+import { api, type Product } from '@/lib/api';
 import { fetchPicture, shrink } from '@/lib/image';
 import { cn } from '@/lib/utils';
 import { Button } from './ui/button';
 
 /** A recipe photo, small and square; a neutral icon when there is none. */
-export function Thumb({ url, className }: { url: string; className?: string }) {
+export function Thumb({
+  url,
+  className,
+  icon: Icon = UtensilsCrossed,
+}: {
+  url: string;
+  className?: string;
+  icon?: LucideIcon;
+}) {
   return url ? (
     <img src={url} alt="" loading="lazy" className={cn('shrink-0 rounded-md object-cover', className)} />
   ) : (
@@ -20,7 +37,7 @@ export function Thumb({ url, className }: { url: string; className?: string }) {
         className,
       )}
     >
-      <UtensilsCrossed className="size-1/2" />
+      <Icon className="size-1/2" />
     </span>
   );
 }
@@ -28,17 +45,20 @@ export function Thumb({ url, className }: { url: string; className?: string }) {
 /** What the recipe form will do with the photo when it is saved: nothing, a new picture, or remove it. */
 export type PhotoChange = null | 'remove' | { blob: Blob; preview: string };
 
-/** R-PHOTO-01..03: the photo block of the form of a recipe or of a known plate. Changes are saved with the form. */
+/** R-PHOTO-01..03: the photo block of the form of a recipe or of a known plate. Changes are saved with the form.
+ * product (R-PHOTO-05): shown whole, with the photo of Open Food Facts while it has none of its own. */
 export function PhotoPicker({
   name,
   current,
   change,
   onChange,
+  product,
 }: {
   name: string;
   current: string;
   change: PhotoChange;
   onChange: (c: PhotoChange) => void;
+  product?: Product;
 }) {
   const t = useT();
   const lang = useLang();
@@ -46,7 +66,9 @@ export function PhotoPicker({
   const file = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
-  const shown = change === 'remove' ? '' : change ? change.preview : current;
+  const own = change === 'remove' ? '' : change ? change.preview : current;
+  const shown = own || product?.image || '';
+  const path = product ? `/products/${product.id}/photo-search` : '/photo-search';
 
   const use = async (picture: Blob, key: string) => {
     setError('');
@@ -63,7 +85,7 @@ export function PhotoPicker({
   };
   const search = useMutation({
     mutationFn: () =>
-      api.get<{ thumbnail: string; url: string }[]>(`/photo-search?q=${encodeURIComponent(name.trim())}`),
+      api.get<{ thumbnail: string; url: string }[]>(`${path}?q=${encodeURIComponent(name.trim())}`),
     onError: (e) => setError(errorText(lang, e)),
     onMutate: () => setError(''),
   });
@@ -71,7 +93,17 @@ export function PhotoPicker({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-4">
-        <Thumb url={shown} className="size-24" />
+        {product && shown ? (
+          <img
+            src={shown}
+            // Open Food Facts keeps each photo in several sizes: the sharper one for a fine screen.
+            srcSet={own ? undefined : `${shown} 1x, ${shown.replace('.200.', '.400.')} 2x`}
+            alt={t('prod.photo', { name: product.name })}
+            className="size-36 shrink-0 rounded-xl border border-border bg-white object-contain p-1.5"
+          />
+        ) : (
+          <Thumb url={shown} className="size-24" icon={product && Package} />
+        )}
         <div className="flex flex-col items-start gap-1">
           <input
             ref={file}
@@ -90,7 +122,10 @@ export function PhotoPicker({
             {busy === 'file' ? <Loader2 className="animate-spin" /> : <ImagePlus />}
             {shown ? t('photo.replace') : t('photo.add')}
           </Button>
-          <Tip title={t('photo.search')} label={name.trim() ? t('photo.searchHint') : t('photo.nameFirst')}>
+          <Tip
+            title={t('photo.search')}
+            label={t(!name.trim() ? 'photo.nameFirst' : product ? 'prod.photoHint' : 'photo.searchHint')}
+          >
             <span>
               <Button
                 size="sm"
@@ -104,7 +139,7 @@ export function PhotoPicker({
               </Button>
             </span>
           </Tip>
-          {shown && (
+          {own && (
             <Button size="sm" variant="danger-ghost" onClick={() => onChange(current ? 'remove' : null)}>
               <Trash2 />
               {t('photo.remove')}
@@ -117,7 +152,9 @@ export function PhotoPicker({
         <div className="rounded-lg border border-border bg-surface-sunken p-2">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="text-xs text-muted">
-              {search.data.length ? t('photo.pick') : t('photo.noneFound', { name: name.trim() })}
+              {search.data.length
+                ? t(product ? 'prod.photoPick' : 'photo.pick')
+                : t('photo.noneFound', { name: name.trim() })}
             </span>
             <Button
               size="icon-sm"
@@ -151,7 +188,7 @@ export function PhotoPicker({
                     alt=""
                     loading="lazy"
                     referrerPolicy="no-referrer"
-                    className="size-full object-cover"
+                    className={cn('size-full', product ? 'bg-white object-contain' : 'object-cover')}
                     onError={(e) => {
                       (e.currentTarget.closest('li') as HTMLElement).hidden = true;
                     }}

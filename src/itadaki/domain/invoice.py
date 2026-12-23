@@ -101,8 +101,8 @@ def parse(text: str) -> Invoice:
             elif raw[:20].strip() == "" and after_row and not line.startswith("Nb sac"):
                 lines[-1] = replace(lines[-1], label=f"{lines[-1].label} {line}")  # the label goes on
                 after_row = False
-            elif raw[:20].strip() and _is_section(line):
-                section, after_row = line, False
+            elif raw[:20].strip():  # a section or a sentence: the label is over, what follows is not a part of it
+                section, after_row = line if _is_section(line) else section, False
     # The table of what was not delivered as ordered comes last: a line already read is not a second purchase.
     seen: dict[tuple[str, int, int, float], InvoiceLine] = {}
     for x in lines:

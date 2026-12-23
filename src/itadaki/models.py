@@ -353,6 +353,7 @@ class Product(Base):
     source: Mapped[str] = mapped_column(String(10), default="user")  # user | invoice | ai
     facts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # R-FOOD-01: read at Open Food Facts
     facts_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # last asked, found or not
+    photo: Mapped[str] = mapped_column(String(64), default="")  # R-PHOTO-05: file name; "" = the one of the facts
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     offers: Mapped[list[ProductOffer]] = relationship(
         back_populates="product", cascade="all, delete-orphan", order_by="ProductOffer.id"

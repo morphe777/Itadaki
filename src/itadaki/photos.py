@@ -8,6 +8,8 @@
 - R-PHOTO-02: a picture found on the internet is downloaded by the server for the browser (same origin, so the
   browser can shrink it), only from public addresses: never from this machine or the local network.
 - R-PHOTO-03: searching pictures of a dish asks every enabled search provider that can find images.
+- R-PHOTO-05: the photo of a product: the one chosen by the user, else the one of Open Food Facts; when there is none,
+  the one of its page at a store is taken as soon as that page is read. Never picked alone in an internet search.
 """
 
 from __future__ import annotations

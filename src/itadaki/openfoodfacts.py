@@ -111,7 +111,10 @@ class OpenFoodFacts:
         return r.json()
 
     def product(self, ean: str) -> dict[str, Any] | None:
-        data = self._get(f"https://world.openfoodfacts.org/api/v2/product/{ean}.json", {"fields": FIELDS})
+        """product_type=all: hygiene and household products too, redirected to the sister bases (Open Beauty Facts, Open
+        Products Facts)."""
+        params = {"fields": FIELDS, "product_type": "all"}
+        data = self._get(f"https://world.openfoodfacts.org/api/v2/product/{ean}", params)
         if not data or data.get("status") != 1:
             return None
         return tidy({"code": ean, **data["product"]})

@@ -34,7 +34,6 @@ BATCH = 30  # ingredients in one question to the AI
 FOUND_BATCH = 10  # ingredients whose products come from the shops
 HITS = 6  # products of a shop search shown to the AI
 CANDIDATES = 6  # products compared to the audited one
-AUDITS = 20  # products of one audit run
 PRICE_DAYS = 365  # an older price seen in a shop says nothing
 PER_MINUTE = 12  # R-FOOD-01: products read in the background at each tick
 
@@ -196,7 +195,7 @@ class _Run:
     def audit(self, product_id: int | None) -> None:
         with self.sessions() as db:
             cfg = get_config(db)
-            ids = [product_id] if product_id else to_audit(db)
+            ids = [product_id] if product_id else to_audit(db, cfg.audit_products)
         self.step(total=len(ids))
         for i in ids:
             self._audit(cfg, i, forced=product_id is not None)
@@ -348,14 +347,14 @@ def _advice(c: dict[str, Any], reason: str) -> dict[str, Any]:
     }
 
 
-def to_audit(db: Session) -> list[int]:
+def to_audit(db: Session, limit: int) -> list[int]:
     """What Open Food Facts knows, never audited, the most bought first; when all are, those audited longest ago."""
     last: dict[int, datetime] = {}
     for product_id, at in db.execute(select(ProductAudit.product_id, ProductAudit.created_at).order_by("id")):
         last[product_id] = at
     ready = [p for p in store.every(db) if p.facts.get("nutriscore") and p.status != rules.REJECTED]
     ready.sort(key=lambda p: (p.id in last, last.get(p.id, datetime.min.replace(tzinfo=UTC)), -store.bought(p), p.id))
-    return [p.id for p in ready[:AUDITS]]
+    return [p.id for p in ready[:limit]]
 
 
 def execute_run(

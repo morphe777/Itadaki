@@ -12,6 +12,7 @@ from pypdf import PdfReader
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from itadaki import photos
 from itadaki.domain import ingredients, invoice, shopping
 from itadaki.domain import products as rules
 from itadaki.domain.config import AppConfig, Store
@@ -134,6 +135,7 @@ def product_dict(p: Product, links: dict[int, list[str]], verdicts: dict[int, st
         "source": p.source,
         "bio": is_bio(p),
         **scores(p.facts),
+        "photo_url": photos.url_of(p.photo),
         "facts_at": p.facts_at,
         "known": bool(p.facts),
         "bought": bought(p),
@@ -412,7 +414,7 @@ def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
             p = products.get(link.product_id)
             if p is None:
                 continue
-            n = rules.packs(i.quantity, i.unit, p.amount, p.amount_unit, info.weights if info else {})
+            n = rules.packs(i.quantity, i.unit, p.amount, p.amount_unit, info.weights if info else {}, cfg.pack_missing)
             prices: dict[str, Any] = {}
             for o in p.offers:
                 if (last := last_price(o)) is not None:

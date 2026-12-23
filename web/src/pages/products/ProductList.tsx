@@ -148,9 +148,9 @@ export function ProductList() {
             value: (p) => p.name,
             render: (p) => (
               <div className="flex min-w-0 items-center gap-2.5 py-1">
-                {p.image ? (
+                {p.photo_url || p.image ? (
                   <img
-                    src={p.image}
+                    src={p.photo_url || p.image}
                     alt=""
                     loading="lazy"
                     className="size-9 shrink-0 rounded-md bg-white object-contain"
