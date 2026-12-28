@@ -14,7 +14,7 @@ import { errorText, useLang, useT } from '@/i18n';
 import { type AppConfig, api, type ShoppingItem, type ShoppingList, type Week } from '@/lib/api';
 import { bullets, cn, formatQty } from '@/lib/utils';
 import { IngredientDialog } from './products/IngredientDialog';
-import { LineProduct, type PlanChoice, ShoppingPlan } from './products/ShoppingPlan';
+import { LineProduct, LineStock, type PlanChoice, ShoppingPlan } from './products/ShoppingPlan';
 import { useWeek } from './Week';
 
 export function ShoppingPage() {
@@ -56,6 +56,12 @@ export function ShoppingPage() {
   });
   const remove = useMutation({
     mutationFn: (id: number) => api.del<ShoppingList>(`/weeks/${wid}/shopping/items/${id}`),
+    onSuccess: setList,
+    onError,
+  });
+  const answer = useMutation({
+    mutationFn: ({ id, left }: { id: number; left: boolean }) =>
+      api.put<ShoppingList>(`/weeks/${wid}/shopping/items/${id}/stock`, { left }),
     onSuccess: setList,
     onError,
   });
@@ -173,6 +179,11 @@ export function ShoppingPage() {
                       itemId={r.id}
                       plan={plan}
                       onOpen={() => setChoosing(r)}
+                    />
+                    <LineStock
+                      view={list.data.products}
+                      itemId={r.id}
+                      onAnswer={(left) => answer.mutate({ id: r.id, left })}
                     />
                   </div>
                 ),

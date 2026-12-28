@@ -196,3 +196,51 @@ test('R-STORE-01: a store is added in Administration', async ({ page }) => {
   await page.getByRole('tab', { name: 'Audit' }).click();
   await expect(page.getByText('12 par audit')).toBeVisible();
 });
+
+test('R-LAST-03: a spoon of oil: « Il en reste ? », then the bottle leaves the order or comes back', async ({
+  page,
+}) => {
+  await login(page);
+  const send = async (method: 'post' | 'put' | 'patch', path: string, data: unknown) => {
+    const r = await page.request[method](`/api${path}`, { data });
+    expect(r.ok(), `${path}: ${r.status()}`).toBe(true);
+    return r.json();
+  };
+  const oil = await send('post', '/products', { name: 'Huile e2e', amount: 1, amount_unit: 'l' });
+  await send('put', `/products/${oil.id}/offers/carrefour`, { price: 7 });
+  await send('put', '/ingredients', { name: 'Huile e2e', product_ids: [oil.id] });
+  const dish = await send('post', '/recipes', {
+    name: 'Plat à l’huile e2e',
+    base_servings: 4,
+    ingredients: [{ name: 'Huile e2e', quantity: 2, unit: 'c. à s.' }],
+  });
+  let week = await send('post', '/weeks/by-date/2028-03-07', {});
+  week = await send('post', `/weeks/${week.id}/proposals`, { recipe_id: dish.id });
+  const slot = week.slots.find((s: { covered: boolean; fixed: string }) => s.covered && !s.fixed);
+  await send('patch', `/weeks/${week.id}/slots/${slot.id}`, { proposal_id: week.proposals[0].id });
+
+  await page.goto('/courses?start=2028-03-07');
+  await page.getByTestId('generate-list').click();
+  const row = page.getByRole('row').filter({ has: page.locator('input[value="Huile e2e"]') });
+  const plan = page.getByTestId('shopping-plan');
+  await expect(row.getByText('Il en reste ?')).toBeVisible();
+  await expect(plan).toContainText('1 × « Il en reste ? »');
+  await expect(row).toContainText('1 × Huile e2e'); // bought until it is answered
+  await shot(page, 'stock-ask');
+  await row.getByRole('button', { name: 'Oui' }).click();
+  await expect(row.getByText('Encore à la maison')).toBeVisible();
+  await expect(row).not.toContainText('1 × Huile e2e');
+  await expect(plan).toContainText('1 encore à la maison');
+  await shot(page, 'stock-home');
+  await row.getByRole('button', { name: 'En acheter' }).click();
+  await expect(row.getByText('À racheter')).toBeVisible();
+  await expect(row).toContainText('1 × Huile e2e');
+
+  // Said once for all in the window of the ingredient.
+  await row.getByRole('button', { name: /1 × Huile e2e/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Se garde longtemps', { exact: true }).selectOption({ label: 'Non' });
+  await shot(page, 'stock-setting');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(row.getByTestId('stock')).toHaveCount(0);
+});

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
-import { Checkbox, Field, GroupField, Input } from '@/components/ui/input';
+import { Checkbox, Field, GroupField, Input, Select } from '@/components/ui/input';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type IngredientLinks, type Product } from '@/lib/api';
 import { useChanged } from '@/lib/hooks';
@@ -37,6 +37,7 @@ export function IngredientDialog({
     kind: 'notepad',
     ignored: false,
     weights: {},
+    lasting: null,
     products: [],
   };
   return (
@@ -68,6 +69,7 @@ function Editor({
   const qc = useQueryClient();
   const [ids, setIds] = useState(i.products.map((p) => p.id));
   const [ignored, setIgnored] = useState(i.ignored);
+  const [lasting, setLasting] = useState(i.lasting);
   const units = i.units.filter((u) => !MEASURED.includes(u));
   const [weights, setWeights] = useState<Record<string, string>>(
     Object.fromEntries(units.map((u) => [u, i.weights[u] ? String(i.weights[u]) : ''])),
@@ -75,7 +77,7 @@ function Editor({
   const [q, setQ] = useState('');
   const [finding, setFinding] = useState(false);
   const linked = useChanged(ids);
-  const changed = useChanged([ids, ignored, weights]);
+  const changed = useChanged([ids, ignored, lasting, weights]);
   const save = useMutation({
     mutationFn: () =>
       api.put('/ingredients', {
@@ -83,6 +85,7 @@ function Editor({
         // Not touched: what the AI chose stays its choice.
         ...(linked ? { product_ids: ids } : {}),
         ignored,
+        lasting,
         weights: {
           ...i.weights,
           ...Object.fromEntries(
@@ -232,6 +235,16 @@ function Editor({
             </div>
           </GroupField>
         )}
+        <Field label={t('stock.lasting')} hint={t('stock.lastingHint')}>
+          <Select
+            value={lasting === null ? '' : lasting ? 'yes' : 'no'}
+            onChange={(e) => setLasting(e.target.value === '' ? null : e.target.value === 'yes')}
+          >
+            <option value="">{t('stock.byAisle')}</option>
+            <option value="yes">{t('stock.yes')}</option>
+            <option value="no">{t('stock.no')}</option>
+          </Select>
+        </Field>
         <label className="flex items-center gap-2.5 text-sm">
           <Checkbox checked={ignored} onChange={(e) => setIgnored(e.target.checked)} />
           {t('prod.ignored')}

@@ -398,3 +398,21 @@ test('R-AI-01, R-SEARCH-04: providers in tables, edited in a window, saved at on
     await expect(search.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
   }
 });
+
+test('administration: a link to a section stops on it, even when what is above comes late', async ({
+  page,
+}) => {
+  await login(page);
+  await page.setViewportSize({ width: 1400, height: 700 });
+  await page.route('**/api/prompts/defaults', async (r) => {
+    await new Promise((done) => setTimeout(done, 800));
+    await r.continue();
+  });
+  await page.goto('about:blank');
+  await page.goto('/administration#extension'); // the link of the Chrome extension
+  await expect(page.locator('#prompts textarea').first()).toBeAttached();
+  await expect(page.getByRole('heading', { name: 'Extension Chrome' })).toBeInViewport();
+  await page.mouse.move(700, 300);
+  await page.mouse.wheel(0, -3000); // the user leaves: not brought back
+  await expect(page.getByRole('heading', { name: 'Extension Chrome' })).not.toBeInViewport();
+});

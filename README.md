@@ -63,6 +63,8 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 - Computed from the menu, scaled to the guests and the leftovers: **one line per ingredient**, units merged, grouped
   by aisle.
 - Habits, consumables and a free notepad.
+- **What lasts for weeks** (rice, oil, spices) is not bought for each recipe: the invoices say when it runs out, and
+  the list asks « Is there any left? » only when they cannot tell.
 - **In products**: packs to buy, cost, one or two orders when the second one is worth it.
 
 ### Products and stores

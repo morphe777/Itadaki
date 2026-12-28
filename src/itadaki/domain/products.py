@@ -71,20 +71,15 @@ def _parts(quantity: float | None, unit: str) -> list[tuple[float, str]]:
     return [(float(m[1].replace(",", ".")), m[2]) for m in found if m] if all(found) else []
 
 
-def packs(
-    quantity: float | None,
-    unit: str,
-    amount: float | None,
-    amount_unit: str,
-    weights: Mapping[str, float],
-    missing: int,
-) -> Packs:
-    """R-PACK-01: how many packs cover a need. weights: grams of one unit of this ingredient (« pièce » → 120).
-    missing: % of a pack that may be missing before one more is bought. One gram and one millilitre count the same,
-    unless the weights hold « l »: grams of a dry product that make one litre (stock)."""
+def share(
+    quantity: float | None, unit: str, amount: float | None, amount_unit: str, weights: Mapping[str, float]
+) -> float | None:
+    """How many times a pack a need is; None when they cannot be compared. weights: grams of one unit of this
+    ingredient (« pièce » → 120). One gram and one millilitre count the same, unless the weights hold « l »: grams of
+    a dry product that make one litre (stock)."""
     parts = _parts(quantity, unit)
     if not parts or not amount:
-        return Packs(1, False)
+        return None
     size, size_unit = shopping.to_base(amount, amount_unit)
     assert size is not None
     total = 0.0
@@ -100,14 +95,27 @@ def packs(
             elif base_unit in ("g", "ml") and piece:
                 total += base / piece
             else:
-                return Packs(1, False)
+                return None
         elif base_unit in ("g", "ml"):
             total += base
         elif grams := weights.get(base_unit) or SPOONS.get(base_unit):
             total += base * grams
         else:
-            return Packs(1, False)
-    return Packs(max(1, math.ceil(round(total / size - missing / 100, 6))), True)
+            return None
+    return total / size
+
+
+def packs(
+    quantity: float | None,
+    unit: str,
+    amount: float | None,
+    amount_unit: str,
+    weights: Mapping[str, float],
+    missing: int,
+) -> Packs:
+    """R-PACK-01: how many packs cover a need. missing: % of a pack that may be missing before one more is bought."""
+    n = share(quantity, unit, amount, amount_unit, weights)
+    return Packs(1, False) if n is None else Packs(max(1, math.ceil(round(n - missing / 100, 6))), True)
 
 
 def per_unit(price: float | None, amount: float | None, amount_unit: str) -> tuple[float, str] | None:

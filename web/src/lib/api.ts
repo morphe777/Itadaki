@@ -504,6 +504,8 @@ export interface IngredientLinks {
   kind: string;
   ignored: boolean;
   weights: Record<string, number>;
+  /** R-LAST-01: null = by its aisle. */
+  lasting: boolean | null;
   products: { id: number; chosen_by: 'user' | 'ai' }[];
 }
 
@@ -562,9 +564,17 @@ export interface ProductChoice {
   stores: Record<string, { price: number; day: string; cost: number }>;
 }
 
-/** R-PACK-01, R-ORDER-01: the shopping list in products. */
+/** R-LAST-03: what is known of what is left at home; « ask » = bought until it is answered. */
+export interface Stock {
+  state: 'home' | 'buy' | 'ask';
+  why: 'answer' | 'big' | 'recent' | 'rhythm' | 'unknown';
+  last: string | null;
+  until: string | null;
+}
+
+/** R-PACK-01, R-ORDER-01: the shopping list in products. ignored: not to be bought. */
 export interface ShoppingProducts {
-  lines: Record<string, { key: string; ignored: boolean; choices: ProductChoice[] }>;
+  lines: Record<string, { key: string; ignored: boolean; choices: ProductChoice[]; stock: Stock | null }>;
   missing: number;
   unpriced: number;
   plan: { best: Order; two: Order | null; more: number; saving: number } | null;

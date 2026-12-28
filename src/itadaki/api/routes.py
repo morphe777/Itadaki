@@ -1363,6 +1363,18 @@ def patch_shopping_item(week_id: int, item_id: int, body: ShoppingItemPatch, db:
     return _shopping(db, week)
 
 
+class StockIn(BaseModel):
+    left: bool
+
+
+@router.put("/weeks/{week_id}/shopping/items/{item_id}/stock")
+def answer_stock(week_id: int, item_id: int, body: StockIn, db: Session = DB) -> dict[str, Any]:
+    """R-LAST-03: some is left at home (not bought), or none (bought)."""
+    week = services.load_week(db, week_id)
+    products.answer_stock(db, week, services.get_config(db), item_id, body.left)
+    return _shopping(db, week)
+
+
 @router.delete("/weeks/{week_id}/shopping/items/{item_id}")
 def delete_shopping_item(week_id: int, item_id: int, db: Session = DB) -> dict[str, Any]:
     week = services.load_week(db, week_id)
@@ -1818,6 +1830,7 @@ class IngredientLinksIn(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     product_ids: list[int] | None = Field(default=None, max_length=10)  # the preferred one first
     ignored: bool | None = None
+    lasting: bool | None = None  # R-LAST-01; null = by its aisle
     weights: dict[str, Annotated[float, Field(gt=0, le=20_000)]] | None = Field(default=None, max_length=20)
 
 
@@ -1830,6 +1843,8 @@ def update_ingredient(body: IngredientLinksIn, db: Session = DB) -> list[dict[st
         products.set_links(db, name_key, body.product_ids, "user")
     if body.ignored is not None:
         info.ignored = body.ignored
+    if "lasting" in body.model_fields_set:
+        info.lasting = body.lasting
     if body.weights is not None:
         info.weights = {units.same(u): w for u, w in body.weights.items()}
     db.flush()

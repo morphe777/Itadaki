@@ -2,6 +2,18 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9.
 
+## [1.0.2] - 2026-12-28
+### Added
+- Shopping list: what lasts for weeks (rice, oil, spices, tins) is no longer bought each time a recipe takes a spoon of it.
+  - The invoices give the rhythm, from three purchases: « Still at home » until the last one runs out, then « To buy again ».
+  - « Is there any left? » is asked only when they cannot tell: too few purchases, or more than half a pack needed. Without an answer it is bought, as before. An answer also holds for the four next weeks.
+  - What is still at home leaves the cost and the cart of the extension, which needs no update. One click buys it anyway.
+  - It is about the lines of the menu, and what is not in a fresh aisle. « Lasts for weeks », in the window of an ingredient, decides otherwise.
+- API: `PUT /api/weeks/{week}/shopping/items/{item}/stock`, and `stock` on each line of the list in products.
+
+### Fixed
+- Administration: a link to a section (« By hand » in the extension, the links of the footer) stops on it. The blocks that came later pushed it out of sight.
+
 ## [1.0.1] - 2026-12-28
 ### Added
 - Rate the meals: « Not made », under the three ratings. The meal is no longer asked, nor in the morning reminder. Its recipe keeps its status and does not count as served recently. « Undo » takes it back.

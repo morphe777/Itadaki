@@ -84,8 +84,23 @@ export function AdminPage() {
   const tab: AdminTab =
     hash === 'technical' || (TABS.technical as readonly string[]).includes(hash) ? 'technical' : 'home';
   const ready = !!draft;
+  // The blocks above come one after the other and push the section down: it is followed until the user does something.
   useEffect(() => {
-    if (ready && hash) document.getElementById(hash)?.scrollIntoView();
+    const section = ready && hash ? document.getElementById(hash) : null;
+    if (!section?.parentElement) return;
+    const go = () => section.scrollIntoView();
+    const moving = new ResizeObserver(go);
+    const stop = () => moving.disconnect();
+    const gestures = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    for (const g of gestures) window.addEventListener(g, stop, { passive: true });
+    const timer = setTimeout(stop, 5000);
+    go();
+    moving.observe(section.parentElement);
+    return () => {
+      stop();
+      clearTimeout(timer);
+      for (const g of gestures) window.removeEventListener(g, stop);
+    };
   }, [ready, hash]);
   // What the draft started from. The AI and search blocks save at once: the other changes of the page stay unsaved.
   const base = useRef<AppConfig | null>(null);

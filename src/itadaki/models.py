@@ -412,6 +412,18 @@ class IngredientInfo(Base):
     ignored: Mapped[bool] = mapped_column(default=False)  # never bought (tap water)
     weights: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # R-PACK-01: unit -> grams
     looked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # by the AI
+    lasting: Mapped[bool | None] = mapped_column(nullable=True, default=None)  # R-LAST-01: None = by its aisle
+
+
+class StockAnswer(Base):
+    """R-LAST-03: « Is there any left? », answered for an ingredient of the list of a week."""
+
+    __tablename__ = "stock_answers"
+    __table_args__ = (UniqueConstraint("week_id", "name_key"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    week_id: Mapped[int] = mapped_column(ForeignKey("weeks.id", ondelete="CASCADE"))
+    name_key: Mapped[str] = mapped_column(String(160), index=True)
+    left: Mapped[bool] = mapped_column()
 
 
 class ProductLink(Base):

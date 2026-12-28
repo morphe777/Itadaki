@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from itadaki import openfoodfacts, photos, shops
-from itadaki.domain import ingredients, invoice, shopping
+from itadaki.domain import ingredients, invoice, shopping, stock
 from itadaki.domain import products as rules
 from itadaki.domain.config import AppConfig, Store
 from itadaki.domain.week import today_paris
@@ -29,6 +29,7 @@ from itadaki.models import (
     Recipe,
     RecipeIngredient,
     ShoppingItem,
+    StockAnswer,
     StoreInvoice,
     Week,
 )
@@ -416,6 +417,7 @@ def ingredient_dicts(db: Session, cfg: AppConfig) -> list[dict[str, Any]]:
             "units": sorted(n["units"]),
             "ignored": bool(infos[key].ignored) if key in infos else False,
             "weights": infos[key].weights if key in infos else {},
+            "lasting": infos[key].lasting if key in infos else None,
             "products": [{"id": x.product_id, "chosen_by": x.chosen_by} for x in links.get(key, [])],
         }
         for key, n in sorted(names.items(), key=lambda x: (-x[1]["count"], x[0]))
@@ -425,8 +427,40 @@ def ingredient_dicts(db: Session, cfg: AppConfig) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------- the shopping list in products (R-PACK-01, R-ORDER-01)
 
 
+def _purchases(db: Session, product_ids: set[int], before: date) -> list[tuple[date, float]]:
+    """R-LAST-02: what the invoices say was bought, in weight or volume when it is known for every product, else in
+    packs."""
+    rows = db.execute(
+        select(ProductPrice.day, ProductPrice.bought, Product.amount, Product.amount_unit)
+        .join(ProductOffer, ProductOffer.id == ProductPrice.offer_id)
+        .join(Product, Product.id == ProductOffer.product_id)
+        .where(Product.id.in_(product_ids), ProductPrice.bought > 0, ProductPrice.day < before)
+    ).all()
+    sizes = [shopping.to_base(amount, unit) for _, _, amount, unit in rows]
+    same = len({unit for _, unit in sizes}) == 1 and all(size for size, _ in sizes)
+    return [(day, n * (size if same and size else 1)) for (day, n, _, _), (size, _) in zip(rows, sizes, strict=True)]
+
+
+def _answers(db: Session, week: Week) -> tuple[dict[str, bool], set[str]]:
+    """R-LAST-03: the answers of this week, and the ingredients answered in the weeks before that still count."""
+    now: dict[str, bool] = {}
+    recent: set[str] = set()
+    since = week.start_date - stock.ANSWER
+    for a, start in db.execute(
+        select(StockAnswer, Week.start_date)
+        .join(Week, Week.id == StockAnswer.week_id)
+        .where(Week.start_date >= since, Week.start_date <= week.start_date)
+    ):
+        if start == week.start_date:
+            now[a.name_key] = a.left
+        else:
+            recent.add(a.name_key)
+    return now, recent
+
+
 def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
-    """For each line: the product of each store, the packs and what they cost; then one order or two."""
+    """For each line: the product of each store, the packs and what they cost; then one order or two. What is still at
+    home (R-LAST-03) is not bought: `ignored`, like tap water, with the reason in `stock`."""
     links = links_by_key(db)
     keys = {i.id: ingredients.key(i.name) for i in week.shopping_items}
     wanted = {link.product_id for k in keys.values() for link in links.get(k, [])}
@@ -437,10 +471,33 @@ def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
     stores = [s for s in cfg.stores if s.enabled]
     lines: dict[int, dict[str, Any]] = {}
     costs: dict[int, dict[str, float]] = {}
+    answers, recent = _answers(db, week)
+
+    def left(i: ShoppingItem, first: Product | None, info: IngredientInfo | None) -> dict[str, Any] | None:
+        """R-LAST: what is known of what is left of a line of the menu; None = not followed."""
+        name_key = keys[i.id]
+        lasting = info.lasting if info else None
+        if lasting is None:
+            lasting = first is not None and stock.keeps(i.category or first.section, i.name)
+        if i.origin != "menu" or not lasting:
+            return None
+        weights = rules.weights_of(name_key, info.weights if info else {})
+        need = rules.share(i.quantity, i.unit, first.amount, first.amount_unit, weights) if first else None
+        purchases = _purchases(db, {x.product_id for x in links.get(name_key, [])}, week.start_date)
+        until = stock.lasts_until(purchases)
+        big = need is not None and need > stock.BIG
+        state, why = stock.decide(week.start_date, until, big, answers.get(name_key), name_key in recent)
+        return {"state": state, "why": why, "last": max((d for d, _ in purchases), default=None), "until": until}
+
     for i in week.shopping_items:
         info = infos.get(keys[i.id])
         if info is not None and info.ignored:
-            lines[i.id] = {"key": keys[i.id], "ignored": True, "choices": []}
+            lines[i.id] = {"key": keys[i.id], "ignored": True, "choices": [], "stock": None}
+            continue
+        first = next((products[x.product_id] for x in links.get(keys[i.id], []) if x.product_id in products), None)
+        at_home = left(i, first, info)
+        if at_home and at_home["state"] == "home":
+            lines[i.id] = {"key": keys[i.id], "ignored": True, "choices": [], "stock": at_home}
             continue
         choices = []
         for link in links.get(keys[i.id], []):
@@ -470,7 +527,7 @@ def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
                     "stores": prices,
                 }
             )
-        lines[i.id] = {"key": keys[i.id], "ignored": False, "choices": choices}
+        lines[i.id] = {"key": keys[i.id], "ignored": False, "choices": choices, "stock": at_home}
         by_store: dict[str, float] = {}
         for s in stores:  # the preferred product among those this store sells
             offer = next((c["stores"][s.id] for c in choices if s.id in c["stores"]), None)
@@ -493,6 +550,21 @@ def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
         if plan
         else None,
     }
+
+
+def answer_stock(db: Session, week: Week, cfg: AppConfig, item_id: int, some_left: bool) -> None:
+    """R-LAST-03: « Is there any left? », for this week and the four next ones."""
+    line = shopping_view(db, week, cfg)["lines"].get(item_id)
+    if line is None:
+        raise not_found("shopping item")
+    if line["stock"] is None:
+        raise HTTPException(409, "what is left of this line is not followed")
+    answer = db.scalar(
+        select(StockAnswer).where(StockAnswer.week_id == week.id, StockAnswer.name_key == line["key"])
+    ) or StockAnswer(week_id=week.id, name_key=line["key"])
+    answer.left = some_left
+    db.add(answer)
+    db.flush()
 
 
 # ---------------------------------------------------------------- not sold under its barcode (R-CART-05, R-CART-06)

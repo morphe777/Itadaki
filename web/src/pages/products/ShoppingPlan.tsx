@@ -5,7 +5,7 @@ import { useToast } from '@/components/ui/toast';
 import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
 import type { Order, ProductChoice, ShoppingProducts } from '@/lib/api';
-import { cn } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 import { RunBar, useStartRun } from './RunBar';
 import { pack, useMoney, useProductRun, useStores } from './shared';
 
@@ -45,7 +45,10 @@ export function ShoppingPlan({
   const start = useStartRun((e) => toast(errorText(lang, e), { tone: 'error' }));
   const name = (id: string) => stores.find((s) => s.id === id)?.name ?? id;
   const count = Object.values(view.lines).filter((l) => !l.ignored).length;
-  if (count === 0) return null;
+  const stocks = Object.values(view.lines).map((l) => l.stock?.state);
+  const asked = stocks.filter((s) => s === 'ask').length;
+  const home = stocks.filter((s) => s === 'home').length;
+  if (count + home === 0) return null;
   const option = (key: PlanChoice, o: Order) => (
     <button
       key={key}
@@ -91,10 +94,14 @@ export function ShoppingPlan({
         </div>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
-        <span>
+        <span hidden={count === 0}>
           {view.missing > 0 ? t('prod.linesMissing', { n: view.missing }) : t('prod.linesAll')}
           {view.unpriced > 0 && ` ${t('prod.linesUnpriced', { n: view.unpriced })}`}
         </span>
+        {home > 0 && <span>{t('stock.homeCount', { n: home })}</span>}
+        {asked > 0 && (
+          <span className="font-medium text-foreground">{t('stock.askCount', { n: asked })}</span>
+        )}
         {view.missing > 0 && (
           <Button
             size="sm"
@@ -154,4 +161,50 @@ export function LineProduct({
     </button>
   );
   return c ? <Tip title={[c.name, c.brand].filter(Boolean).join(' · ')}>{line}</Tip> : line;
+}
+
+/** R-LAST-03: « Is there any left? », or what the invoices say of it. */
+export function LineStock({
+  view,
+  itemId,
+  onAnswer,
+}: {
+  view: ShoppingProducts;
+  itemId: number;
+  onAnswer: (left: boolean) => void;
+}) {
+  const t = useT();
+  const lang = useLang();
+  const s = view.lines[itemId]?.stock;
+  if (!s) return null;
+  const day = (d: string | null) => (d ? formatDate(d, lang) : '');
+  const answer = (left: boolean, label: string) => (
+    <Button size="sm" onClick={() => onAnswer(left)}>
+      {label}
+    </Button>
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-2 pb-1.5 text-xs" data-testid="stock">
+      <Tip
+        title={t(`stock.${s.state}`)}
+        label={[
+          t(`stock.why.${s.why}`, { until: day(s.until) }),
+          s.last && t('stock.last', { day: day(s.last) }),
+          s.state === 'ask' && t('stock.noAnswer'),
+        ]
+          .filter(Boolean)
+          .join('\n')}
+      >
+        <span
+          className={s.state === 'home' ? 'text-success' : s.state === 'ask' ? 'font-medium' : 'text-muted'}
+        >
+          {t(`stock.${s.state}`)}
+        </span>
+      </Tip>
+      {s.state === 'ask' && answer(true, t('stock.yes'))}
+      {s.state === 'ask' && answer(false, t('stock.no'))}
+      {s.state === 'home' && answer(false, t('stock.buyIt'))}
+      {s.state === 'buy' && answer(true, t('stock.some'))}
+    </div>
+  );
 }

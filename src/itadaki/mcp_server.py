@@ -128,7 +128,8 @@ def build_mcp(api_app: ASGIApp) -> MCPServer:
         return json.dumps({"start_date": data["start_date"], "slots": slots}, ensure_ascii=False, default=str)
 
     async def get_shopping_list(date: str) -> str:
-        """Shopping list of the week containing this date, with quantities, units and shopping categories."""
+        """Shopping list of the week containing this date, with quantities, units and shopping categories. In
+        products.lines, a line whose stock.state is « home » is still at home: not to be bought."""
         data = await week(date)
         if data is None:
             return json.dumps({"week": None, "message": "no list for this week"})

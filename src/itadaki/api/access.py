@@ -151,6 +151,7 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("POST", "/api/weeks/{week_id}/shopping/match"): "read",  # saves nothing
     ("POST", "/api/weeks/{week_id}/shopping/choice"): "write",
     ("PATCH", "/api/weeks/{week_id}/shopping/items/{item_id}"): "write",
+    ("PUT", "/api/weeks/{week_id}/shopping/items/{item_id}/stock"): "write",
     ("DELETE", "/api/weeks/{week_id}/shopping/items/{item_id}"): "write",
 }
 
