@@ -4,11 +4,12 @@
     "includes": [
       "**/*.ts",
       "**/*.tsx",
+      "**/*.js",
       "**/*.json",
       "**/*.css",
       "!**/node_modules",
       "!**/dist",
-      "!**/test-results"
+      "!**/test-results*"
     ]
   },
   "css": { "parser": { "tailwindDirectives": true } },

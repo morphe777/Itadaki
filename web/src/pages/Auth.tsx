@@ -31,7 +31,12 @@ export function AuthPage({ hasPassword }: { hasPassword: boolean }) {
       await qc.invalidateQueries();
     } catch (err) {
       const status = err instanceof ApiError ? err.status : 0;
-      setError(t(status === 403 ? 'auth.badCode' : status === 422 ? 'auth.tooShort' : 'auth.wrong'));
+      const known: Record<number, string> = {
+        403: 'auth.badCode',
+        422: hasPassword ? 'auth.wrong' : 'auth.tooShort',
+        429: 'auth.tooMany',
+      };
+      setError(t(known[status] ?? 'auth.wrong'));
     } finally {
       setBusy(false);
     }

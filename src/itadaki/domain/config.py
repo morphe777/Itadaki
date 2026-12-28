@@ -339,11 +339,14 @@ class AppConfig(BaseModel):
         provider = self.ai_provider()
         return provider is not None and bool(self.ai_model.model) and bool(secrets.get(provider.secret_name()))
 
+    def key_targets(self) -> dict[str, tuple[str, str]]:
+        """R-SEC-01: every key the Administration asks for, one per AI provider and one per search provider that needs
+        one, with the kind and the address of the service it is sent to."""
+        ai = {p.secret_name(): (p.kind, p.url()) for p in self.ai_providers}
+        return ai | {s.secret_name(): (s.kind, "") for s in self.search_providers if s.needs_key()}
+
     def secret_names(self) -> list[str]:
-        """Every key the Administration asks for: one per AI provider, one per search provider that needs one."""
-        return [p.secret_name() for p in self.ai_providers] + [
-            s.secret_name() for s in self.search_providers if s.needs_key()
-        ]
+        return list(self.key_targets())
 
     @field_validator("equipment")
     @classmethod

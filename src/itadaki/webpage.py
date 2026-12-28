@@ -131,7 +131,9 @@ def json_blocks(html: str) -> list[str]:
 
 def download(url: str) -> tuple[str, str]:
     """The HTML of the page at url (redirects checked one by one), with its final address."""
-    with httpx.Client(timeout=20, follow_redirects=False, headers={"User-Agent": "Mozilla/5.0 Itadaki"}) as client:
+    headers = {"User-Agent": "Mozilla/5.0 Itadaki"}
+    transport = photos.PublicOnly("page")
+    with httpx.Client(transport=transport, timeout=20, follow_redirects=False, headers=headers) as client:
         for _ in range(photos.MAX_REDIRECTS + 1):
             photos.check_url(url, what="page")
             with client.stream("GET", url) as r:

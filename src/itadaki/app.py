@@ -29,9 +29,10 @@ from itadaki.engine import discovery, products
 from itadaki.engine import service as engine
 from itadaki.engine.fake import FakeFood, FakeWeb, fake_shop
 from itadaki.engine.llm import LLM
+from itadaki.http_guard import HttpGuard
 from itadaki.mcp_server import build_mcp, mcp_asgi
 from itadaki.openfoodfacts import OpenFoodFacts
-from itadaki.security import SetupCode, has_password
+from itadaki.security import Attempts, SetupCode, has_password
 from itadaki.services import get_config, get_secrets, lighten_photos, unrated_labels_of_day
 
 log = logging.getLogger("itadaki")
@@ -119,11 +120,13 @@ def create_app(
     if needs_setup:
         setup_code.issue()
 
-    api = FastAPI(title="Itadaki", version=__version__, docs_url=None, redoc_url=None, openapi_url="/api/openapi.json")
+    api = FastAPI(title="Itadaki", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     api.include_router(router)
+    api.add_middleware(HttpGuard, web_dir=settings.web_dir)
     api.state.settings = settings
     api.state.db = db
     api.state.setup_code = setup_code
+    api.state.attempts = Attempts()
     api.state.clock = clock or (lambda: datetime.now(UTC))
     factory = llm_factory or partial(engine.make_llm, settings)
     api.state.llm_factory = factory

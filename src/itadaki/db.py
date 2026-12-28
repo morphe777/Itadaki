@@ -34,6 +34,12 @@ def one_moment(db: Session) -> None:
         db.execute(text("BEGIN"))
 
 
+def write_alone(db: Session) -> None:
+    """From here to the end of the call, nobody else writes: what is read after this cannot be created twice."""
+    if not db.connection().connection.driver_connection.in_transaction:  # type: ignore[union-attr]
+        db.execute(text("BEGIN IMMEDIATE"))
+
+
 def migrate(engine: Engine) -> None:
     cfg = Config()
     cfg.set_main_option("script_location", str(MIGRATIONS_DIR))

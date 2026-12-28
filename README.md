@@ -60,7 +60,8 @@ cd web && pnpm lint && pnpm typecheck && pnpm build && pnpm test:e2e
 Everything is set in the app, page « Administration »: typical week and number of meals per week, guests, engine,
 AI providers (Anthropic, OpenAI, OpenRouter or any OpenAI-compatible API) and the model used, internet search providers
 (Claude's built-in search, Tavily, Brave Search, SearXNG instances with the JSON format enabled), each with its API
-key. Keys are stored in the database, never shown back, never readable with an API token.
+key. Keys are stored in the database as they are, never shown back, never readable with an API token. A key is erased
+when its provider gets another address: it is never sent anywhere else.
 
 Servers of the local network (OpenAI-compatible API, SearXNG) with a certificate signed by a private authority: put the
 certificate of this authority (PEM) in the data folder, named `ca.crt`. No restart needed.
@@ -72,11 +73,43 @@ Environment variables (prefix `ITADAKI_`), for the process only:
 | `ITADAKI_DATA_DIR` | Data folder (default `/data`) |
 | `ITADAKI_SECURE_COOKIES` | `true` behind HTTPS, `false` for plain HTTP |
 
+## Access
+- One password, for one household. Five wrong ones in a row: a minute of rest, for everybody. Administration,
+  « Password », changes it, which logs the other devices out. A session lasts 30 days.
+- API tokens: « read » sees the content; « write » also adds, changes and deletes recipes, products, menus and shopping
+  lists, and can start AI calls that you pay for. No token changes the settings, or reaches the keys, the
+  password or the other tokens.
+- Put it behind an HTTPS reverse proxy, preferably not open to the internet.
+
 ## Deployment
 Image `morphe777/itadaki` on Docker Hub (tags `X.Y.Z` and `latest`), runs as UID:GID `1000:1000`, data in `/data`.
 Example stack: [`install/docker-compose.yml`](install/docker-compose.yml) and [`install/.env.example`](install/.env.example).
 ```sh
 docker compose pull && docker compose up -d
+```
+
+### Backup and update
+The whole data folder is needed: the base (`itadaki.db`), the photos and `ca.crt`. An update changes the base at the first
+start and there is **no way back**: an older version cannot read a newer base. Back up first, app stopped:
+```sh
+docker compose stop && cp -a data data-backup && docker compose pull && docker compose up -d
+```
+To go back: the former image tag **and** the folder saved with it.
+
+App running, never copy `itadaki.db` alone (its last changes are in another file). Ask SQLite for a copy, then take it with
+the photos (remove the former `backup.db` first):
+```sh
+docker compose exec itadaki python -c "import sqlite3; sqlite3.connect('/data/itadaki.db').execute(\"VACUUM INTO '/data/backup.db'\")"
+```
+A backup holds the API keys: keep it as private as the app.
+
+### Lost password
+Needs access to the host. Removes the password and the sessions, nothing else; the code to create a new one is then written
+in the logs:
+```sh
+docker compose stop
+docker compose run --rm --entrypoint python itadaki -c "import sqlite3; c = sqlite3.connect('/data/itadaki.db'); c.execute(\"DELETE FROM settings WHERE key = 'admin_password'\"); c.execute('DELETE FROM ui_sessions'); c.commit()"
+docker compose up -d && docker compose logs itadaki | grep setup_code
 ```
 
 ## License

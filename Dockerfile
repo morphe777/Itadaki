@@ -2,8 +2,8 @@
 # Itadaki: one image, API + MCP server + web front. Build from the repository root:
 #   docker build --build-arg ITADAKI_COMMIT=$(git rev-parse --short HEAD) -t itadaki:dev .
 # Pinned multi-arch indexes; install/build-and-push.sh passes the linux/amd64 manifests (legacy builder).
-ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
-ARG NODE_IMAGE=node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+ARG PYTHON_IMAGE=python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 FROM ${NODE_IMAGE} AS web
 RUN npm install -g pnpm@12.15.0

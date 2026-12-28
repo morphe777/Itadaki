@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
-    "lint": "biome check .",
+    "lint": "biome check . && biome check --config-path=. ../extension",
     "format": "biome format --write .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "check": "pnpm lint && pnpm typecheck",
@@ -44,6 +44,6 @@
     "@vitejs/plugin-react": "6.2.1",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
-    "vite": "8.3.6"
+    "vite": "8.3.7"
   }
 }

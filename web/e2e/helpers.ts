@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 
-const PASSWORD = 'e2e-password-1234';
+export const PASSWORD = 'e2e-password-1234';
 
 function setupCode(): string {
   const log = readFileSync(

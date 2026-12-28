@@ -20,7 +20,16 @@ T = TypeVar("T", bound=BaseModel)
 WEB_SEARCH_TOOL = {"type": "web_search_20260318", "name": "web_search", "max_uses": 5}
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # Models that accept the server-side refusal fallback (fallbacks="default"); others are called without it.
-FALLBACK_MODELS = ("claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5")
+FALLBACK_MODELS = (
+    "claude-fable-5-2",
+    "claude-fable-5-1",
+    "claude-fable-5",
+    "claude-opus-5-6",
+    "claude-opus-5-5",
+    "claude-opus-5",
+    "claude-sonnet-5-6",
+    "claude-sonnet-5-5",
+)
 
 
 class LLMError(RuntimeError):

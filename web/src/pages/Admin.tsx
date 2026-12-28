@@ -37,6 +37,7 @@ import { bullets, cn, formatDate } from '@/lib/utils';
 import extension from '../../../extension/manifest.json';
 import { AiSection, SearchSection } from './admin/Providers';
 import { Section } from './admin/Section';
+import { SecuritySection } from './admin/Security';
 
 const csv = (xs: string[]) => xs.join(', ');
 const fromCsv = (s: string) =>
@@ -63,7 +64,7 @@ const TABS = {
     'shopping',
     'stores',
   ],
-  technical: ['ai', 'search', 'prompts', 'notifications', 'tokens', 'extension'],
+  technical: ['ai', 'search', 'prompts', 'notifications', 'security', 'tokens', 'extension'],
 } as const;
 type AdminTab = keyof typeof TABS;
 
@@ -176,6 +177,7 @@ export function AdminPage() {
               <SearchSection saved={config.data} />
               <Prompts draft={draft} set={set} />
               <Notifications draft={draft} set={set} />
+              <SecuritySection />
               <Tokens />
               <ExtensionSection />
             </>

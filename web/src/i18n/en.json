@@ -267,7 +267,7 @@
   "hint.personName": "First name shown in the menus.",
   "hint.dislikes": "The engine **never proposes them**.\nIngredients separated by commas.",
   "hint.tokenName": "To recognise the token.\nExamples: **agent**, **MCP**.",
-  "hint.tokenScope": "- **Read**: see menus and recipes. Enough for the MCP server\n- **Write**: change them too\nNo token can read the keys.",
+  "hint.tokenScope": "- **Read**: see menus and recipes. Enough for the MCP server\n- **Write**: change them too, except Administration\nNo token can read the keys.",
   "hint.aiProvider": "Its model runs the **whole app**: menus, discoveries, recipes.",
   "hint.model": "Id at this provider.\n- “**Model list**” shows the available ones\n- **OpenRouter**: only those with structured outputs",
   "hint.providerName": "Free name, to recognise it in the list.",
@@ -1099,5 +1099,18 @@
   "admin.extensionOpen": "Paste this address in Chrome, then turn on « Developer mode » at the top right, and leave it on:",
   "admin.extensionLoad": "Click « Load unpacked » and choose this folder.",
   "admin.extensionSettings": "Open the extension with its icon, then give the address of Itadaki and a « Read and write » token, created above.",
-  "admin.extensionUpdate": "Updates: the extension says when Itadaki holds a newer one, and installs it in one click."
+  "admin.extensionUpdate": "Updates: the extension says when Itadaki holds a newer one, and installs it in one click.",
+  "auth.tooMany": "Too many attempts. Wait a minute, then try again.",
+  "auth.wrongCurrent": "The current password is wrong.",
+  "admin.security": "Password",
+  "admin.securityHelp": "A new password logs the other devices out. Tokens stay valid.",
+  "admin.changePassword": "Change the password",
+  "admin.currentPassword": "Current password",
+  "admin.newPassword": "New password",
+  "admin.passwordChanged": "Password changed, other devices logged out.",
+  "admin.otherSessions": "Other devices logged in: {count}",
+  "admin.closeSessions": "Log out the other devices",
+  "admin.confirmCloseSessions": "The other phones, tablets and computers will have to give the password again. This device stays logged in.",
+  "admin.sessionsClosed": "Devices logged out: {count}",
+  "admin.keyMoved": "New address: paste the key again"
 }

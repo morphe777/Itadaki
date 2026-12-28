@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import select
@@ -75,6 +75,12 @@ def health(db: Session = DB) -> dict[str, str]:
     return {"status": "ok"}
 
 
+@router.get("/openapi.json")
+def api_description(request: Request, _db: Session = DB) -> dict[str, Any]:
+    app: FastAPI = request.app
+    return app.openapi()
+
+
 @router.get("/meta")
 def meta(request: Request, db: Session = DB) -> dict[str, Any]:
     """Version and commit only once logged in (before login: the app name alone)."""
@@ -120,6 +126,16 @@ class SetupIn(BaseModel):
     password: str = Field(min_length=10, max_length=200)
 
 
+def _look_at_password(request: Request, db: Session, password: str, wrong: int) -> None:
+    """R-AUTH-01: refused with the status `wrong`, or 429 after too many wrong ones."""
+    attempts: security.Attempts = request.app.state.attempts
+    if wait := attempts.begin(_now(request)):
+        raise HTTPException(429, "too many attempts", headers={"Retry-After": str(wait)})
+    if not security.check_password(db, password):
+        raise HTTPException(wrong, "wrong password")
+    attempts.succeeded()
+
+
 def _set_cookie(response: Response, request: Request, token: str) -> None:
     response.set_cookie(
         security.SESSION_COOKIE,
@@ -144,15 +160,18 @@ def auth_setup(body: SetupIn, request: Request, response: Response, db: Session 
 
 
 class LoginIn(BaseModel):
-    password: str
+    password: str = Field(max_length=200)
 
 
 @router.post("/auth/login")
 def auth_login(body: LoginIn, request: Request, response: Response, db: Session = DB) -> dict[str, bool]:
-    if not security.check_password(db, body.password):
-        raise HTTPException(401, "wrong password")
+    _look_at_password(request, db, body.password, wrong=401)
     _set_cookie(response, request, security.open_session(db, datetime.now(UTC)))
     return {"ok": True}
+
+
+def _session_token(request: Request) -> str:
+    return request.cookies.get(security.SESSION_COOKIE, "")
 
 
 @router.post("/auth/logout")
@@ -162,6 +181,30 @@ def auth_logout(request: Request, response: Response, db: Session = DB) -> dict[
         security.close_session(db, cookie)
     response.delete_cookie(security.SESSION_COOKIE)
     return {"ok": True}
+
+
+class PasswordIn(BaseModel):
+    current: str = Field(max_length=200)
+    password: str = Field(min_length=10, max_length=200)
+
+
+@router.put("/auth/password")
+def change_password(body: PasswordIn, request: Request, db: Session = DB) -> dict[str, int]:
+    """R-AUTH-02: a new password closes every other session. 403 and not 401: this browser stays logged in."""
+    _look_at_password(request, db, body.current, wrong=403)
+    security.set_password(db, body.password)
+    return {"closed": security.close_other_sessions(db, _session_token(request), datetime.now(UTC))}
+
+
+@router.get("/auth/sessions")
+def count_sessions(request: Request, db: Session = DB) -> dict[str, int]:
+    return {"others": security.other_sessions(db, _session_token(request), datetime.now(UTC))}
+
+
+@router.delete("/auth/sessions")
+def close_sessions(request: Request, db: Session = DB) -> dict[str, int]:
+    """R-AUTH-02: a lost or lent device, without a new password."""
+    return {"closed": security.close_other_sessions(db, _session_token(request), datetime.now(UTC))}
 
 
 class TokenIn(BaseModel):
@@ -227,8 +270,10 @@ class ModelsIn(BaseModel):
 @router.post("/ai/models")
 def ai_models(body: ModelsIn, db: Session = DB) -> list[dict[str, str]]:
     """R-AI-02: models offered by a provider, read live from its API. Saves nothing: the provider may be new."""
-    stored = services.get_secrets(db).get(body.provider.secret_name())
-    return engine.list_models(body.provider, body.key.strip() or stored)
+    p, name = body.provider, body.provider.secret_name()
+    same = services.get_config(db).key_targets().get(name) == (p.kind, p.url())  # R-SEC-01: the key goes nowhere else
+    stored = services.get_secrets(db).get(name) if same else ""
+    return engine.list_models(p, body.key.strip() or stored)
 
 
 @router.get("/prompts/defaults")
@@ -834,7 +879,7 @@ def delete_component(component_id: int, request: Request, db: Session = DB) -> d
 
 
 @router.get("/units")
-def list_units() -> list[str]:
+def list_units(_db: Session = DB) -> list[str]:
     """R-UNIT-01: the only units of the ingredients of a recipe or a component."""
     return list(units.UNITS)
 

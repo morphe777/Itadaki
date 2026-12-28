@@ -1,6 +1,29 @@
 # Changelog
 
-Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the complete menu generation.
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the menus and the cart.
+
+## [0.9.4] - 2026-12-28
+Security and maintenance, after a review of the whole code. No change of the base.
+
+### Added
+- Administration, « Password »: change the password, see how many other devices are logged in, log them out. A new password logs them out too.
+- README: backup and update, lost password, what each token may do.
+
+### Changed
+- **API**: a « write » token can no longer change the settings (`PUT /api/config`): only a logged-in browser can.
+- The key of an AI or search provider is erased when this provider gets another address or kind: paste it again.
+- Extension for Chrome, version 0.2.3: same behaviour, code checked like the rest.
+- Newer base images and Vite: known vulnerabilities fixed.
+
+### Fixed
+- Login: after five wrong passwords, a minute of rest. Attempts were unlimited.
+- A request that is too big is refused while it arrives. It was read whole into memory, even without a login.
+- Pages and pictures read from the internet: the address checked is the one used. A site could pass the check, then send Itadaki to the local network.
+- Opening the same new week twice at once no longer fails.
+- The list of units and the description of the API need a login, like the rest.
+- Every answer tells the browser what a page may load, and that it cannot be shown inside another site.
+- Sessions that are over are deleted at the next login.
+- Claude Opus 5.6, Sonnet 5.6 and Fable 5 used directly: when the model declines, the call falls back to another one, as with the other recent models.
 
 ## [0.9.3] - 2026-12-28
 ### Added

@@ -144,27 +144,60 @@ def url_of(name: str) -> str:
 # ---------------------------------------------------------------- R-PHOTO-02: download from the internet
 
 
-def _public(host: str) -> bool:
-    """True when every address of the host is a public one (no loopback, private, link-local, reserved…)."""
+def _is_public(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    return (getattr(ip, "ipv4_mapped", None) or ip).is_global  # ::ffff:127.0.0.1 is this machine too
+
+
+def _addresses(host: str, what: str) -> list[str]:
+    """The addresses of a host, every one of them public (no loopback, private, link-local, reserved…)."""
     try:
-        infos = socket.getaddrinfo(host, None)
+        found = list(dict.fromkeys(str(info[4][0]).split("%")[0] for info in socket.getaddrinfo(host, None)))
     except OSError:
-        return False
-    addresses = {info[4][0] for info in infos}
-    return bool(addresses) and all(ipaddress.ip_address(str(a).split("%")[0]).is_global for a in addresses)
+        found = []
+    if not found or not all(_is_public(a) for a in found):
+        raise HTTPException(422, f"{what} address must be a public internet address")
+    return found
+
+
+class PublicOnly(httpx.HTTPTransport):
+    """R-PHOTO-02: connects to the very address that was checked. Left to httpx, the name would be looked up a second
+    time, and could then answer an address of the local network. The site still sees its own name (Host header, set
+    by the client) and its certificate is checked against that name."""
+
+    def __init__(self, what: str) -> None:
+        super().__init__()
+        self.what = what
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        host = request.url.raw_host.decode("ascii").strip("[]")
+        failed: httpx.TransportError | None = None
+        for address in _addresses(host, self.what):
+            try:
+                return super().handle_request(
+                    httpx.Request(
+                        request.method,
+                        request.url.copy_with(host=address),
+                        headers=request.headers,
+                        extensions={**request.extensions, "sni_hostname": host},
+                    )
+                )
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                failed = exc  # the next address, as a browser does
+        raise failed or httpx.ConnectError("no address")
 
 
 def check_url(url: str, what: str = "picture") -> None:
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise HTTPException(422, f"{what} address must start with http:// or https://")
-    if not _public(parts.hostname):
-        raise HTTPException(422, f"{what} address must be a public internet address")
+    _addresses(parts.hostname, what)
 
 
 def download(url: str) -> tuple[bytes, str]:
     """R-PHOTO-02: the picture at url (redirects checked one by one), with its type."""
-    with httpx.Client(timeout=15, follow_redirects=False, headers={"User-Agent": "Itadaki"}) as client:
+    headers = {"User-Agent": "Itadaki"}
+    with httpx.Client(transport=PublicOnly("picture"), timeout=15, follow_redirects=False, headers=headers) as client:
         for _ in range(MAX_REDIRECTS + 1):
             check_url(url)
             with client.stream("GET", url) as r:

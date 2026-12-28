@@ -97,13 +97,17 @@ export function inPage(action, ean, rules) {
         name: (text('name') || a.textContent.replace(/\s+/g, ' ').trim()).slice(0, 200),
         brand: text('brand').slice(0, 120),
         size: text('size').slice(0, 60),
-        price: Number(text('price').match(/\d+(?:[.,]\d+)?/)?.[0].replace(',', '.')) || null,
+        price:
+          Number(
+            text('price')
+              .match(/\d+(?:[.,]\d+)?/)?.[0]
+              .replace(',', '.'),
+          ) || null,
         url: url.origin + url.pathname,
         image: [picture?.currentSrc, picture?.src].find((x) => x?.startsWith('https://')) ?? '',
         bought: Boolean(card.querySelector(rules.bought)),
         out:
-          Boolean(card.querySelector(rules.seller)) ||
-          /indisponible|rupture|épuisé/i.test(card.textContent),
+          Boolean(card.querySelector(rules.seller)) || /indisponible|rupture|épuisé/i.test(card.textContent),
       });
     }
     return [...all.values()].filter((x) => x.name && !x.out).slice(0, 60);
@@ -120,9 +124,7 @@ export function inPage(action, ean, rules) {
       const text = e.children.length ? '' : e.textContent.trim().slice(0, 60);
       return `<${[e.tagName.toLowerCase(), ...attrs].join(' ')}>${inner}${text}</>`;
     };
-    const link = [...root.querySelectorAll(rules.link)].find(
-      (a) => shown(a) && eanIn(a.href) === wanted,
-    );
+    const link = [...root.querySelectorAll(rules.link)].find((a) => shown(a) && eanIn(a.href) === wanted);
     const any = link ?? [...root.querySelectorAll(rules.link)].find(shown);
     const card = any ? cardOf(any) : here ? root : null;
     return {

@@ -57,8 +57,7 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(version) },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: {
-    port: 4541,
-    host: true,
+    port: 4541, // this machine only: a development server reads files for whoever asks
     proxy: {
       '/api': `http://127.0.0.1:${apiPort}`,
       '/mcp': `http://127.0.0.1:${apiPort}`,

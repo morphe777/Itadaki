@@ -10,8 +10,8 @@ IMAGE="morphe777/itadaki"
 PLATFORM="linux/amd64"
 # linux/amd64 manifests of the indexes pinned in the Dockerfile: the legacy builder could otherwise reuse a local
 # variant of another platform stored under the index digest.
-PYTHON_IMAGE_AMD64="python:3.12-slim@sha256:4a68d3169325c47e1bafbb86425220f03fbdff6f079a419e8d39407183288217"
-NODE_IMAGE_AMD64="node:24-bookworm-slim@sha256:987aaf3d2df4ec9686fff519d7a4f88b30843b1eed8576c14a045db49fcced96"
+PYTHON_IMAGE_AMD64="python:3.12-slim@sha256:c0f2c86bffc717a7b42cb53ff6022ff5f51f25f355ef496fca4b06b316e78fcd"
+NODE_IMAGE_AMD64="node:24-bookworm-slim@sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0"
 cd "$(dirname "$0")/.."
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)

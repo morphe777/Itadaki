@@ -131,7 +131,9 @@ const tick = (item, on) => {
 };
 
 function pick(test) {
-  cart?.ready.forEach((item, i) => tick(item, test(i)));
+  cart?.ready.forEach((item, i) => {
+    tick(item, test(i));
+  });
   draw();
 }
 
@@ -340,7 +342,9 @@ async function one({ item, found }, report) {
   draw();
   const r = found ? await fillInstead(found, shop, pause) : await fillOne(item, shop, pause);
   const good = GOOD.includes(r.result);
-  const other = r.instead ? ` (${t('instead', [r.instead.name, r.instead.size].filter(Boolean).join(', '))})` : '';
+  const other = r.instead
+    ? ` (${t('instead', [r.instead.name, r.instead.size].filter(Boolean).join(', '))})`
+    : '';
   setResult(item, {
     kind: good ? 'good' : 'bad',
     text: t(r.result, r.qty, r.packs) + other,

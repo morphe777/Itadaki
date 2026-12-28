@@ -1,11 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Globe, Loader2, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
-import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Field, Input, Select } from '@/components/ui/input';
 import { type Column, SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
@@ -22,6 +20,7 @@ import {
   type SecretsStatus,
 } from '@/lib/api';
 import { useChanged, useSaveConfig } from '@/lib/hooks';
+import { FormDialog } from './FormDialog';
 import { Section } from './Section';
 
 const AI_KINDS: AiKind[] = ['anthropic', 'openai', 'openrouter', 'openai_compatible'];
@@ -115,63 +114,6 @@ function RowActions({
   );
 }
 
-/** The window of a provider. Outside the form of the page: its own Enter and its own « Save ». */
-function ProviderDialog({
-  title,
-  changed,
-  saving,
-  onSave,
-  onClose,
-  children,
-}: {
-  title: string;
-  changed: boolean;
-  saving: boolean;
-  onSave: () => void;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  const t = useT();
-  const id = useId();
-  return createPortal(
-    <Dialog
-      open
-      onClose={onClose}
-      onOutside={() => {
-        // R-DIALOG-01: saves what was changed; a missing field keeps the window open.
-        if (changed) (document.getElementById(id) as HTMLFormElement).requestSubmit();
-        else onClose();
-      }}
-      title={title}
-      className="w-[min(560px,calc(100vw-32px))]"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button type="submit" form={id} variant="primary" disabled={saving}>
-            {t('common.save')}
-          </Button>
-        </>
-      }
-    >
-      <form
-        id={id}
-        className="flex flex-col gap-4"
-        onKeyDown={(e) => e.stopPropagation()}
-        onSubmit={(e) => {
-          e.preventDefault();
-          e.stopPropagation(); // React sends it to the form of the page too
-          if (!saving) onSave();
-        }}
-      >
-        {children}
-      </form>
-    </Dialog>,
-    document.body,
-  );
-}
-
 /** Type and name of a provider. The type is chosen once; the name follows it until it is typed. */
 function KindAndName<K extends string>({
   kinds,
@@ -216,12 +158,15 @@ function KeyInput({
   value,
   onChange,
   save,
+  moved = false,
 }: {
   name: string;
   label: string;
   value: string;
   onChange: (v: string) => void;
   save: Save;
+  /** The address is another one: the stored key was given for the former and goes away. */
+  moved?: boolean;
 }) {
   const t = useT();
   const confirm = useConfirm();
@@ -232,7 +177,13 @@ function KeyInput({
         <Input
           type="password"
           autoComplete="off"
-          placeholder={status?.set ? t('admin.keyKeep', { hint: status.hint }) : t('admin.keyPaste')}
+          placeholder={
+            !status?.set
+              ? t('admin.keyPaste')
+              : moved
+                ? t('admin.keyMoved')
+                : t('admin.keyKeep', { hint: status.hint })
+          }
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -291,11 +242,13 @@ function AiDialog({
     onSuccess: (list) => toast(t('admin.modelsLoaded', { count: list.length })),
     onError: (e) => toast(errorText(lang, e), { tone: 'error' }),
   });
-  const hasKey = !!key.trim() || !!secrets.data?.[secret]?.set;
+  const address = (x: AiProvider) => x.base_url.replace(/\/+$/, '');
+  const moved = !!provider && address(provider) !== address(p);
+  const hasKey = !!key.trim() || (!moved && !!secrets.data?.[secret]?.set);
   const ready = hasKey && !!p.name.trim() && (p.kind !== 'openai_compatible' || !!p.base_url.trim());
   const listId = useId();
   return (
-    <ProviderDialog
+    <FormDialog
       title={provider ? provider.name : t('admin.addProvider')}
       changed={changed}
       saving={save.isPending}
@@ -340,7 +293,7 @@ function AiDialog({
           />
         </Field>
       )}
-      <KeyInput name={secret} label={p.name} value={key} onChange={setKey} save={save} />
+      <KeyInput name={secret} label={p.name} value={key} onChange={setKey} save={save} moved={moved} />
       <div className="flex items-end gap-2">
         <Field label={t('admin.model')} hint={t('hint.model')} className="flex-1">
           <Input
@@ -366,7 +319,7 @@ function AiDialog({
           </span>
         </Tip>
       </div>
-    </ProviderDialog>
+    </FormDialog>
   );
 }
 
@@ -493,7 +446,7 @@ function SearchDialog({
   const changed = useChanged([p, key]);
   const secret = `search:${p.id}`;
   return (
-    <ProviderDialog
+    <FormDialog
       title={provider ? provider.name : t('admin.addSearch')}
       changed={changed}
       saving={save.isPending}
@@ -534,7 +487,7 @@ function SearchDialog({
       ) : (
         <KeyInput name={secret} label={p.name} value={key} onChange={setKey} save={save} />
       )}
-    </ProviderDialog>
+    </FormDialog>
   );
 }
 

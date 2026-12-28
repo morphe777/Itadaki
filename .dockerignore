@@ -12,7 +12,9 @@ temp
 .ruff_cache
 .pytest_cache
 web/dist
-web/test-results
+web/test-results*
 web/playwright-report
 .env
 .env.*
+*.db
+*.db-*

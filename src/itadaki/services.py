@@ -14,6 +14,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, object_session
 
 from itadaki import photos, starter
+from itadaki.db import write_alone
 from itadaki.domain import (
     checker,
     country,
@@ -84,6 +85,7 @@ def get_config(db: Session) -> AppConfig:
 
 
 def save_config(db: Session, cfg: AppConfig) -> AppConfig:
+    former = get_config(db).key_targets()
     db.merge(Setting(key=CONFIG_KEY, value=cfg.model_dump(mode="json")))
     # R-EQUIP-01: recipes and components follow the spelling of the equipment list.
     # R-EQUIP-03: tags naming an item of the list become equipment.
@@ -93,9 +95,10 @@ def save_config(db: Session, cfg: AppConfig) -> AppConfig:
             item.equipment = names
         if tags != item.tags:
             item.tags = tags
-    # R-SEC-01: a removed provider takes its key with it.
-    secrets = get_secrets(db)
-    kept = {k: v for k, v in secrets.keys.items() if k in cfg.secret_names()}
+    # R-SEC-01: a key goes away with its provider, and when the provider changes kind or address: it was given for
+    # the former one.
+    secrets, targets = get_secrets(db), cfg.key_targets()
+    kept = {k: v for k, v in secrets.keys.items() if k in targets and targets[k] == former.get(k)}
     if kept != secrets.keys:
         db.merge(Setting(key=SECRETS_KEY, value=Secrets(keys=kept).model_dump()))
     return cfg
@@ -528,6 +531,9 @@ def plate_components(db: Session, ids: list[int]) -> list[Component]:
 def get_or_create_week(db: Session, start: date, cfg: AppConfig) -> Week:
     start = align_week_start(start, cfg.week_start_day)
     week = db.scalar(select(Week).where(Week.start_date == start))
+    if week is None:
+        write_alone(db)  # opened twice at once: the second one finds the week of the first
+        week = db.scalar(select(Week).where(Week.start_date == start))
     if week is None:
         week = Week(start_date=start)
         week.slots = [

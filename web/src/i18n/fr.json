@@ -267,7 +267,7 @@
   "hint.personName": "Prénom affiché dans les menus.",
   "hint.dislikes": "Le moteur **ne les propose pas**.\nIngrédients séparés par des virgules.",
   "hint.tokenName": "Pour reconnaître le jeton.\nExemples : **agent**, **MCP**.",
-  "hint.tokenScope": "- **Lecture** : consulter menus et recettes. Suffit pour le serveur MCP\n- **Écriture** : modifier aussi\nAucun jeton ne lit les clés.",
+  "hint.tokenScope": "- **Lecture** : consulter menus et recettes. Suffit pour le serveur MCP\n- **Écriture** : modifier aussi, sauf l'Administration\nAucun jeton ne lit les clés.",
   "hint.aiProvider": "Son modèle fait tourner **toute l'app** : menus, découvertes, recettes.",
   "hint.model": "Identifiant chez ce fournisseur.\n- « **Liste des modèles** » montre ceux disponibles\n- **OpenRouter** : seulement ceux à sortie structurée",
   "hint.providerName": "Nom libre, pour le reconnaître dans la liste.",
@@ -1099,5 +1099,18 @@
   "admin.extensionOpen": "Coller cette adresse dans Chrome, puis activer « Mode développeur » en haut à droite, et le laisser activé :",
   "admin.extensionLoad": "Cliquer sur « Charger l'extension non empaquetée » et choisir ce dossier.",
   "admin.extensionSettings": "Ouvrir l'extension par son icône, puis donner l'adresse d'Itadaki et un jeton « Lecture et écriture », à créer ci-dessus.",
-  "admin.extensionUpdate": "Mises à jour : l'extension prévient quand Itadaki en contient une plus récente, et l'installe en un clic."
+  "admin.extensionUpdate": "Mises à jour : l'extension prévient quand Itadaki en contient une plus récente, et l'installe en un clic.",
+  "auth.tooMany": "Trop d'essais. Attends une minute, puis réessaie.",
+  "auth.wrongCurrent": "Le mot de passe actuel est incorrect.",
+  "admin.security": "Mot de passe",
+  "admin.securityHelp": "Un nouveau mot de passe déconnecte les autres appareils. Les jetons restent valables.",
+  "admin.changePassword": "Changer le mot de passe",
+  "admin.currentPassword": "Mot de passe actuel",
+  "admin.newPassword": "Nouveau mot de passe",
+  "admin.passwordChanged": "Mot de passe changé, autres appareils déconnectés.",
+  "admin.otherSessions": "Autres appareils connectés : {count}",
+  "admin.closeSessions": "Déconnecter les autres appareils",
+  "admin.confirmCloseSessions": "Les autres téléphones, tablettes et ordinateurs devront redonner le mot de passe. Cet appareil reste connecté.",
+  "admin.sessionsClosed": "Appareils déconnectés : {count}",
+  "admin.keyMoved": "Nouvelle adresse : coller à nouveau la clé"
 }

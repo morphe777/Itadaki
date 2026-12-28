@@ -2,7 +2,8 @@
 
 - ui: only a logged-in browser session.
 - read: a session, a read token or a write token.
-- write: a session or a write token.
+- write: a session or a write token. It covers the content of the app (menus, recipes, products, shopping list), never
+  the settings: a token that could change the address of an AI provider would receive its key (R-SEC-01).
 A route missing from this list is refused (tested).
 """
 
@@ -21,12 +22,16 @@ Access = Literal["public", "ui", "read", "write"]
 ACCESS: dict[tuple[str, str], Access] = {
     # meta and authentication
     ("GET", "/api/health"): "public",
+    ("GET", "/api/openapi.json"): "read",
     ("GET", "/api/meta"): "public",
     ("GET", "/api/extension.zip"): "read",
     ("GET", "/api/auth/state"): "public",
     ("POST", "/api/auth/setup"): "public",
     ("POST", "/api/auth/login"): "public",
     ("POST", "/api/auth/logout"): "ui",
+    ("PUT", "/api/auth/password"): "ui",
+    ("GET", "/api/auth/sessions"): "ui",
+    ("DELETE", "/api/auth/sessions"): "ui",
     ("GET", "/api/secrets"): "ui",
     ("PUT", "/api/secrets"): "ui",
     ("POST", "/api/ai/models"): "ui",
@@ -35,7 +40,7 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("DELETE", "/api/tokens/{token_id}"): "ui",
     # configuration (Administration)
     ("GET", "/api/config"): "read",
-    ("PUT", "/api/config"): "write",
+    ("PUT", "/api/config"): "ui",
     ("GET", "/api/prompts/defaults"): "read",
     ("GET", "/api/search"): "read",
     # recipes, components, ideas
