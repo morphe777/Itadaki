@@ -22,6 +22,7 @@ ACCESS: dict[tuple[str, str], Access] = {
     # meta and authentication
     ("GET", "/api/health"): "public",
     ("GET", "/api/meta"): "public",
+    ("GET", "/api/extension.zip"): "read",
     ("GET", "/api/auth/state"): "public",
     ("POST", "/api/auth/setup"): "public",
     ("POST", "/api/auth/login"): "public",
@@ -142,6 +143,8 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("GET", "/api/weeks/{week_id}/shopping"): "read",
     ("POST", "/api/weeks/{week_id}/shopping"): "write",
     ("POST", "/api/weeks/{week_id}/shopping/items"): "write",
+    ("POST", "/api/weeks/{week_id}/shopping/match"): "read",  # saves nothing
+    ("POST", "/api/weeks/{week_id}/shopping/choice"): "write",
     ("PATCH", "/api/weeks/{week_id}/shopping/items/{item_id}"): "write",
     ("DELETE", "/api/weeks/{week_id}/shopping/items/{item_id}"): "write",
 }

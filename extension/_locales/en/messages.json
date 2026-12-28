@@ -1,0 +1,200 @@
+{
+  "name": {
+    "message": "Itadaki cart"
+  },
+  "description": {
+    "message": "Fills the cart of the store with the shopping list of Itadaki."
+  },
+  "settings": {
+    "message": "Settings"
+  },
+  "server": {
+    "message": "Address of Itadaki"
+  },
+  "token": {
+    "message": "Access token"
+  },
+  "tokenHint": {
+    "message": "Created in Itadaki › Administration, with read and write access: the products chosen here are then kept for the next weeks. With a read-only token, everything works but that. On saving, Chrome asks for access to this address and speaks of “changing” data: this is its standard text."
+  },
+  "save": {
+    "message": "Save"
+  },
+  "weekBefore": {
+    "message": "Previous week"
+  },
+  "weekAfter": {
+    "message": "Next week"
+  },
+  "week": {
+    "message": "Week of $1"
+  },
+  "loading": {
+    "message": "Reading the list…"
+  },
+  "noWeek": {
+    "message": "This week is not open in Itadaki yet."
+  },
+  "noList": {
+    "message": "No shopping list for this week."
+  },
+  "badToken": {
+    "message": "Token refused by Itadaki. Check it in Settings."
+  },
+  "noServer": {
+    "message": "Itadaki does not answer. Check the address in Settings."
+  },
+  "readyHint": {
+    "message": "Before filling: sign in to $1 and choose the store. Keep this panel open."
+  },
+  "firstThree": {
+    "message": "First 3"
+  },
+  "all": {
+    "message": "All"
+  },
+  "none": {
+    "message": "None"
+  },
+  "unsure": {
+    "message": "quantity to check"
+  },
+  "missing": {
+    "message": "No product chosen: $1"
+  },
+  "fill": {
+    "message": "Fill the cart ($1)"
+  },
+  "stop": {
+    "message": "Stop"
+  },
+  "seeCart": {
+    "message": "See the cart"
+  },
+  "goOn": {
+    "message": "Continue"
+  },
+  "challenge": {
+    "message": "$1 asks for a robot check. Answer it in the page, then continue."
+  },
+  "dialog": {
+    "message": "$1 asks a question (store, time slot…). Answer it in the page, then continue."
+  },
+  "working": {
+    "message": "Working…"
+  },
+  "progress": {
+    "message": "Product $1 of $2"
+  },
+  "ok": {
+    "message": "Added: $1 in the cart"
+  },
+  "already": {
+    "message": "Already in the cart: $1"
+  },
+  "partial": {
+    "message": "Incomplete: $1 of $2"
+  },
+  "unconfirmed": {
+    "message": "Not confirmed, check the cart"
+  },
+  "unavailable": {
+    "message": "Unavailable"
+  },
+  "noButton": {
+    "message": "Found, but the « Acheter » button was not recognised. Store chosen?"
+  },
+  "notFound": {
+    "message": "Not found at this store"
+  },
+  "error": {
+    "message": "Error"
+  },
+  "done": {
+    "message": "Done: $1 of $2 in the cart."
+  },
+  "stopped": {
+    "message": "Stopped. What is in the cart stays there."
+  },
+  "broken": {
+    "message": "Stopped on an error. Is the tab of the store still open?"
+  },
+  "report": {
+    "message": "Diagnosis"
+  },
+  "reportHint": {
+    "message": "The structure of the products that failed, to repair the extension. Nothing of the $1 account."
+  },
+  "copy": {
+    "message": "Copy"
+  },
+  "copied": {
+    "message": "Copied"
+  },
+  "locale": {
+    "message": "en"
+  },
+  "reload": {
+    "message": "Read the list again"
+  },
+  "ready": {
+    "message": "Products to add: $1"
+  },
+  "failed": {
+    "message": "To complete: $1"
+  },
+  "linkHint": {
+    "message": "A click on a name looks for it at the store."
+  },
+  "store": {
+    "message": "Store"
+  },
+  "linksOnly": {
+    "message": "Filling does not exist yet for $1. A click on a name looks for it at this store."
+  },
+  "noStore": {
+    "message": "No store enabled in Itadaki › Administration."
+  },
+  "choose": {
+    "message": "Not sold as such. Instead:"
+  },
+  "bought": {
+    "message": "bought before"
+  },
+  "instead": {
+    "message": "instead: $1"
+  },
+  "queued": {
+    "message": "Waiting…"
+  },
+  "notKept": {
+    "message": "Choice not kept in Itadaki: read-only token."
+  },
+  "keepFailed": {
+    "message": "Choice not kept in Itadaki: it did not accept it."
+  },
+  "oldServer": {
+    "message": "Itadaki must be updated to suggest other products."
+  },
+  "newVersion": {
+    "message": "Version $1 of the extension available."
+  },
+  "update": {
+    "message": "Update"
+  },
+  "updateHint": {
+    "message": "The first time, Chrome asks to show the folder of the extension, then to accept the change."
+  },
+  "byHand": {
+    "message": "By hand"
+  },
+  "updated": {
+    "message": "Updated. The extension restarts: open this panel again."
+  },
+  "wrongFolder": {
+    "message": "This is not the folder of the extension. Nothing was changed."
+  },
+  "updateFailed": {
+    "message": "The update failed. To be done by hand, from Itadaki."
+  }
+}

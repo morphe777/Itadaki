@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
@@ -31,8 +32,28 @@ const pwaFiles = (): Plugin => ({
   },
 });
 
+// R-EXT-01: the Chrome extension travels with the app: its files as they are, and their list for its own update.
+const EXTENSION = fileURLToPath(new URL('../extension/', import.meta.url));
+const extensionFiles = (): Plugin => ({
+  name: 'itadaki-extension-files',
+  apply: 'build',
+  generateBundle() {
+    const paths = readdirSync(EXTENSION, { recursive: true, withFileTypes: true })
+      .filter((f) => f.isFile())
+      .map((f) => relative(EXTENSION, join(f.parentPath, f.name)))
+      .sort();
+    for (const path of paths)
+      this.emitFile({
+        type: 'asset',
+        fileName: `extension/${path}`,
+        source: readFileSync(EXTENSION + path),
+      });
+    this.emitFile({ type: 'asset', fileName: 'extension/files.json', source: JSON.stringify(paths) });
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), pwaFiles()],
+  plugins: [react(), tailwindcss(), pwaFiles(), extensionFiles()],
   define: { __APP_VERSION__: JSON.stringify(version) },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: {

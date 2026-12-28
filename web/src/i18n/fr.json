@@ -1091,5 +1091,13 @@
   "prod.run.reviewDone": "Dernière relecture : {found} fiches à voir sur {total}.",
   "prompt.product_review": "Relecture des fiches produits",
   "error.this aisle is not in the list of Administration": "Ce rayon n'est pas dans la liste d'Administration.",
-  "error.every product to be judged has been read already": "Tous les produits « À juger » ont déjà été relus."
+  "error.every product to be judged has been read already": "Tous les produits « À juger » ont déjà été relus.",
+  "admin.extension": "Extension Chrome",
+  "admin.extensionHelp": "Remplit le panier du Drive avec la liste de courses, dans le navigateur. À installer sur un ordinateur, avec Chrome.",
+  "admin.extensionDownload": "Télécharger l'extension ({version})",
+  "admin.extensionUnzip": "Décompresser le fichier et garder le dossier « itadaki-extension » : Chrome s'en sert à chaque démarrage.",
+  "admin.extensionOpen": "Coller cette adresse dans Chrome, puis activer « Mode développeur » en haut à droite, et le laisser activé :",
+  "admin.extensionLoad": "Cliquer sur « Charger l'extension non empaquetée » et choisir ce dossier.",
+  "admin.extensionSettings": "Ouvrir l'extension par son icône, puis donner l'adresse d'Itadaki et un jeton « Lecture et écriture », à créer ci-dessus.",
+  "admin.extensionUpdate": "Mises à jour : l'extension prévient quand Itadaki en contient une plus récente, et l'installe en un clic."
 }

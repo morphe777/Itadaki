@@ -48,6 +48,13 @@ def rank(letter: str) -> int:
 # ---------------------------------------------------------------- packs to buy (R-PACK-01)
 
 SPOONS = {"c. à s.": 15.0, "c. à c.": 5.0}  # ml
+_STOCK = re.compile(r"^(bouillon|fumet|fond (de|d) (veau|volaille|boeuf|legume|poisson))\b")
+STOCK = 20.0  # grams of cubes or powder for one litre: a cube of 10 g makes 50 cl
+
+
+def weights_of(name_key: str, known: Mapping[str, float]) -> dict[str, float]:
+    """R-PACK-01: grams of one unit of an ingredient. « l » is there for what is bought dry and used diluted."""
+    return {**({"l": STOCK} if _STOCK.match(name_key) else {}), **known}
 
 
 @dataclass(frozen=True)
@@ -73,7 +80,8 @@ def packs(
     missing: int,
 ) -> Packs:
     """R-PACK-01: how many packs cover a need. weights: grams of one unit of this ingredient (« pièce » → 120).
-    missing: % of a pack that may be missing before one more is bought. One gram and one millilitre count the same."""
+    missing: % of a pack that may be missing before one more is bought. One gram and one millilitre count the same,
+    unless the weights hold « l »: grams of a dry product that make one litre (stock)."""
     parts = _parts(quantity, unit)
     if not parts or not amount:
         return Packs(1, False)
@@ -83,6 +91,8 @@ def packs(
     for qty, u in parts:
         base, base_unit = shopping.to_base(qty, units.same(u))
         assert base is not None
+        if base_unit == "ml" and size_unit != "ml" and "l" in weights:
+            base, base_unit = base / 1000 * weights["l"], "g"
         piece = weights.get(units.PIECE)
         if size_unit == units.PIECE:
             if base_unit == units.PIECE:
@@ -173,6 +183,76 @@ def check(wanted: Item, found: Item) -> Check:
     if share < 0.6:
         reasons.append("name")
     return Check("unsure" if {"name", "amount"} & set(reasons) else "equivalent", reasons)
+
+
+# ---------------------------------------------------------------- what a store shows instead (R-CHECK-02, R-CART-05)
+
+_SIZE = re.compile(r"(\d+\s*[x×]\s*)?\d+([.,]\d+)?\s*(kg|g|ml|cl|l)\b")
+_SMALL = {"de", "du", "des", "le", "la", "les", "l", "d", "a", "au", "aux", "en", "et", "bio", "biologique"}
+
+
+@dataclass(frozen=True)
+class Shown:
+    """A product among the results of a store."""
+
+    item: Item
+    bought: bool = False  # the store says that the user already bought it
+
+
+def _all_words(text: str) -> set[str]:
+    """Every word that makes a product another one: « sans », « entier », « 5 »… Not its size."""
+    found = re.findall(r"[a-z]+|\d+", _SIZE.sub(" ", ingredients.fold(text)))
+    return {w[:-1] if len(w) > 3 and w[-1] in "sx" else w for w in found if w not in _SMALL}
+
+
+def _ratio(wanted: Item, found: Item) -> float | None:
+    """How many times the pack wanted; None when both are not known."""
+    size, unit = shopping.to_base(wanted.amount, wanted.unit)
+    other, other_unit = shopping.to_base(found.amount, found.unit)
+    return other / size if size and other and unit == other_unit else None
+
+
+def _is_bio(x: Item) -> bool:
+    return x.bio if x.bio is not None else is_bio(x.name, x.brand)
+
+
+def _same_but_size(wanted: Item, found: Item) -> bool:
+    """R-CHECK-02: same brand, same name, both « bio » or not; a pack from half to twice the one wanted."""
+    brand = _all_words(wanted.brand)
+    if not brand or brand != _all_words(found.brand) or _is_bio(wanted) != _is_bio(found):
+        return False
+    if _all_words(wanted.name) - brand != _all_words(found.name) - brand:
+        return False
+    if not wanted.amount:
+        return True
+    ratio = _ratio(wanted, found)
+    return ratio is not None and 0.5 <= ratio <= 2
+
+
+def choose(wanted: Item, names: Sequence[str], shown: Sequence[Shown]) -> tuple[int | None, list[int]]:
+    """Among the results of a store: the one to take without asking (R-CHECK-02), and three to choose from (R-CART-05).
+    names: how the shopping list calls the product."""
+    same = [i for i, s in enumerate(shown) if _same_but_size(wanted, s.item)]
+    if wanted.amount:
+        same.sort(key=lambda i: abs(math.log(_ratio(wanted, shown[i].item) or 1)))
+    elif len({(shown[i].item.amount, shown[i].item.unit) for i in same}) > 1:
+        same = []  # which size? The user knows
+
+    asked = [_words(wanted.name) - _words(wanted.brand) - {"bio"}, *(_words(n) - {"bio"} for n in names)]
+
+    def order(i: int) -> tuple[bool, bool, float, bool]:
+        found = shown[i].item
+        words = _words(f"{found.name} {found.brand}")
+        share = max((len(a & words) / len(a) for a in asked if a), default=0.0)
+        if share < 0.34:
+            return (True, True, 0.0, True)
+        ratio = _ratio(wanted, found)
+        far = ratio is not None and not 0.5 <= ratio <= 2
+        return (_is_bio(wanted) and not _is_bio(found), not shown[i].bought, -share, far)
+
+    orders = {i: order(i) for i in range(len(shown))}
+    close = [i for i in sorted(orders, key=lambda i: orders[i]) if orders[i][2]]
+    return (same[0] if same else None), close[:3]
 
 
 # ---------------------------------------------------------------- one order or two (R-ORDER-01)

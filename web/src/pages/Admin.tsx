@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from '@tanstack/react-router';
-import { Check, ChevronRight, Copy, Loader2, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { Check, ChevronRight, Copy, Download, Loader2, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { EquipmentListEditor } from '@/components/Equipment';
 import { countryName, countryOptions, Flag } from '@/components/Flag';
@@ -34,6 +34,7 @@ import {
 import { useConfig, useSaveConfig } from '@/lib/hooks';
 import { useRowKeys } from '@/lib/rowKeys';
 import { bullets, cn, formatDate } from '@/lib/utils';
+import extension from '../../../extension/manifest.json';
 import { AiSection, SearchSection } from './admin/Providers';
 import { Section } from './admin/Section';
 
@@ -62,7 +63,7 @@ const TABS = {
     'shopping',
     'stores',
   ],
-  technical: ['ai', 'search', 'prompts', 'notifications', 'tokens'],
+  technical: ['ai', 'search', 'prompts', 'notifications', 'tokens', 'extension'],
 } as const;
 type AdminTab = keyof typeof TABS;
 
@@ -176,6 +177,7 @@ export function AdminPage() {
               <Prompts draft={draft} set={set} />
               <Notifications draft={draft} set={set} />
               <Tokens />
+              <ExtensionSection />
             </>
           )}
           <div
@@ -1179,6 +1181,36 @@ function PresenceGrid({
         );
       })}
     </div>
+  );
+}
+
+/** R-EXT-01: installed once from here; it then updates itself. */
+function ExtensionSection() {
+  const t = useT();
+  const steps = ['Unzip', 'Open', 'Load', 'Settings'] as const;
+  return (
+    <Section id="extension" title={t('admin.extension')} help={t('admin.extensionHelp')}>
+      <div>
+        <Button onClick={() => location.assign('/api/extension.zip')}>
+          <Download />
+          {t('admin.extensionDownload', { version: extension.version })}
+        </Button>
+      </div>
+      <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm">
+        {steps.map((s) => (
+          <li key={s}>
+            {t(`admin.extension${s}`)}
+            {s === 'Open' && (
+              <span className="ml-2 inline-flex items-center gap-1 align-middle">
+                <code className="font-mono">chrome://extensions</code>
+                <CopyButton text="chrome://extensions" />
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+      <p className="text-sm text-muted">{t('admin.extensionUpdate')}</p>
+    </Section>
   );
 }
 

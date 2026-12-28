@@ -1091,5 +1091,13 @@
   "prod.run.reviewDone": "Last review: {found} cards to look at out of {total}.",
   "prompt.product_review": "Review of the product cards",
   "error.this aisle is not in the list of Administration": "This aisle is not in the list of Administration.",
-  "error.every product to be judged has been read already": "Every product « To be judged » has been read already."
+  "error.every product to be judged has been read already": "Every product « To be judged » has been read already.",
+  "admin.extension": "Chrome extension",
+  "admin.extensionHelp": "Fills the cart of the Drive with the shopping list, in the browser. To install on a computer, with Chrome.",
+  "admin.extensionDownload": "Download the extension ({version})",
+  "admin.extensionUnzip": "Unzip the file and keep the folder « itadaki-extension »: Chrome uses it at each start.",
+  "admin.extensionOpen": "Paste this address in Chrome, then turn on « Developer mode » at the top right, and leave it on:",
+  "admin.extensionLoad": "Click « Load unpacked » and choose this folder.",
+  "admin.extensionSettings": "Open the extension with its icon, then give the address of Itadaki and a « Read and write » token, created above.",
+  "admin.extensionUpdate": "Updates: the extension says when Itadaki holds a newer one, and installs it in one click."
 }

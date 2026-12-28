@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import io
 import logging
+import zipfile
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
@@ -87,6 +90,22 @@ def meta(request: Request, db: Session = DB) -> dict[str, Any]:
             "state": services.footer_state(db, settings.fake_llm),
         }
     return out
+
+
+@router.get("/extension.zip")
+def download_extension(request: Request, _db: Session = DB) -> Response:
+    """R-EXT-01: the Chrome extension of this version, in one folder to unzip and load. The base checks the access."""
+    web_dir = settings_of(request).web_dir
+    folder = web_dir / "extension" if web_dir else None
+    if folder is None or not (folder / "manifest.json").is_file():
+        raise services.not_found("extension")
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(folder.rglob("*")):
+            if path.is_file() and path.name != "files.json":
+                z.write(path, Path("itadaki-extension") / path.relative_to(folder))
+    headers = {"Content-Disposition": 'attachment; filename="itadaki-extension.zip"', "Cache-Control": "no-store"}
+    return Response(out.getvalue(), media_type="application/zip", headers=headers)
 
 
 @router.get("/auth/state")
@@ -1310,6 +1329,51 @@ def delete_shopping_item(week_id: int, item_id: int, db: Session = DB) -> dict[s
     return _shopping(db, week)
 
 
+class ShownIn(BaseModel):
+    """A product as a store shows it."""
+
+    ean: str = Field(pattern=r"^\d{8,14}$")
+    name: str = Field(min_length=1, max_length=200)
+    brand: str = Field(default="", max_length=120)
+    size: str = Field(default="", max_length=60)  # as written: « 4 x 125 g »
+    price: float | None = Field(default=None, gt=0, le=10_000)
+    url: str = Field(default="", max_length=1000, pattern=r"^(https?://.*)?$")
+    bought: bool = False
+
+
+class _LinesIn(BaseModel):
+    product_id: int  # the one wanted
+    item_ids: list[int] = Field(min_length=1, max_length=50)  # the lines of the list it is bought for
+    store_id: str = Field(max_length=40)
+
+
+class MatchIn(_LinesIn):
+    found: list[ShownIn] = Field(max_length=100)
+
+
+class ChoiceIn(_LinesIn):
+    found: ShownIn
+
+
+@router.post("/weeks/{week_id}/shopping/match")
+def match_shopping(week_id: int, body: MatchIn, db: Session = DB) -> dict[str, Any]:
+    """R-CART-05: which result of a store to take for a product it does not show, and in how many packs."""
+    cfg = services.get_config(db)
+    products.store_or_404(cfg, body.store_id)
+    found = [f.model_dump() for f in body.found]
+    return products.match(db, services.load_week(db, week_id), cfg, body.product_id, body.item_ids, found)
+
+
+@router.post("/weeks/{week_id}/shopping/choice")
+def choose_shopping(week_id: int, body: ChoiceIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-CART-06: the product put in the cart instead is kept for the next weeks."""
+    store = products.store_or_404(services.get_config(db), body.store_id)
+    week, day = services.load_week(db, week_id), products.today(request.app.state.clock())
+    p = products.keep_choice(db, week, store, body.product_id, body.item_ids, body.found.model_dump(), day)
+    db.flush()
+    return products.one_dict(db, p)
+
+
 # ---------------------------------------------------------------- products (R-PROD-01, R-PROD-02)
 
 
@@ -1677,16 +1741,22 @@ def find_offer(product_id: int, store_id: str, request: Request, db: Session = D
     }
 
 
-@router.post("/invoices")
-async def import_invoice(
-    request: Request, store: Annotated[str, Query(max_length=40)], db: Session = DB
-) -> dict[str, Any]:
-    """R-INV-01: the PDF is the body of the request. It is read and forgotten."""
+async def _invoice_pdf(request: Request) -> bytes:
     data = b""
     async for chunk in request.stream():
         data += chunk
         if len(data) > products.MAX_INVOICE:
             raise HTTPException(413, "file too large (5 MB at most)")
+    return data
+
+
+# Not async, and `db` before `data`. Async, it would write from the event loop: while it waits for the base, the whole
+# app stops, even the write it waits for. And the access is checked (get_db) before the file is received.
+@router.post("/invoices")
+def import_invoice(
+    store: Annotated[str, Query(max_length=40)], db: Session = DB, data: bytes = Depends(_invoice_pdf)
+) -> dict[str, Any]:
+    """R-INV-01: the PDF is the body of the request. It is read and forgotten."""
     shop = products.store_or_404(services.get_config(db), store)
     return products.import_invoice(db, shop, products.read_invoice(data))
 

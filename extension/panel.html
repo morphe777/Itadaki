@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <link rel="stylesheet" href="panel.css" />
+    <script type="module" src="panel.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1><span data-t="name"></span> <small id="version"></small></h1>
+      <button type="button" id="open-settings" class="quiet" data-t="settings"></button>
+    </header>
+    <main>
+      <aside id="update" hidden>
+        <p></p>
+        <p class="hint" data-t="updateHint"></p>
+        <div class="row">
+          <button type="button" class="primary" data-t="update"></button>
+          <a target="_blank" data-t="byHand"></a>
+        </div>
+      </aside>
+      <form id="settings" hidden>
+        <label><span data-t="server"></span><input id="server" type="url" required placeholder="https://itadaki.example.test" /></label>
+        <label><span data-t="token"></span><input id="token" type="password" required autocomplete="off" /></label>
+        <p class="hint" data-t="tokenHint"></p>
+        <button type="submit" class="primary" data-t="save"></button>
+      </form>
+      <section id="cart" hidden>
+        <nav>
+          <button type="button" id="before" class="quiet" data-label="weekBefore">‹</button>
+          <strong id="week"></strong>
+          <button type="button" id="after" class="quiet" data-label="weekAfter">›</button>
+          <button type="button" id="reload" class="quiet" data-label="reload">↻</button>
+        </nav>
+        <select id="store" data-label="store" hidden></select>
+        <p id="message" role="status"></p>
+        <details id="ready" open>
+          <summary></summary>
+          <p class="hint" id="ready-hint"></p>
+          <div class="row" id="picks">
+            <button type="button" id="first" data-t="firstThree"></button>
+            <button type="button" id="all" data-t="all"></button>
+            <button type="button" id="none" data-t="none"></button>
+          </div>
+          <ul id="lines"></ul>
+        </details>
+        <details id="failed" hidden><summary></summary><p class="hint" data-t="linkHint"></p><ul></ul></details>
+        <details id="missing" hidden><summary></summary><p class="hint" data-t="linkHint"></p><ul></ul></details>
+        <div id="pause" role="alert" hidden><p></p><button type="button" class="primary" data-t="goOn"></button></div>
+        <div class="row" id="actions">
+          <button type="button" id="fill" class="primary"></button>
+          <button type="button" id="stop" data-t="stop" hidden></button>
+          <button type="button" id="see" data-t="seeCart"></button>
+        </div>
+        <details id="report" hidden>
+          <summary data-t="report"></summary>
+          <p class="hint" id="report-hint"></p>
+          <textarea readonly rows="8" data-label="report"></textarea>
+          <button type="button" id="copy" data-t="copy"></button>
+        </details>
+      </section>
+    </main>
+  </body>
+</html>

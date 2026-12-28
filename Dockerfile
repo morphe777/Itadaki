@@ -13,8 +13,9 @@ RUN pnpm install --frozen-lockfile
 # The front reads the version from pyproject.toml, the changelog and the icons from the repository root.
 COPY pyproject.toml CHANGELOG.md /build/
 COPY images /build/images
+COPY extension /build/extension
 COPY web/ ./
-RUN pnpm build && test -f dist/index.html
+RUN pnpm build && test -f dist/index.html && test -f dist/extension/manifest.json
 
 FROM ${PYTHON_IMAGE} AS build
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 \

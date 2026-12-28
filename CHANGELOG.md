@@ -2,6 +2,19 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the complete menu generation.
 
+## [0.9.3] - 2026-12-28
+### Added
+- Extension for Chrome, version 0.2.2: it fills the cart of Carrefour Drive with the shopping list of a week, in your own browser and session. You check the cart and pay. No password kept, no AI.
+  - The exact product first, by its barcode, in the number of packs of the list. Never more when it is run twice.
+  - A product not sold as such: another size of the same product is taken, with the packs counted again. Otherwise you choose among three, those already bought first.
+  - With a « write » token, what was taken instead is kept for the next weeks. A « read » token is enough for the rest.
+  - What is left to do has a link to the search of the store. The other stores of Administration have these links too; only the cart of Carrefour can be filled for now.
+  - Downloaded from Administration, « Chrome extension », and loaded once in Chrome. It then says when Itadaki holds a newer version, and installs it in one click.
+
+### Fixed
+- Shopping list: stock (« 37.5 cl of vegetable stock ») was counted as its weight in cubes, 4 boxes instead of 1. One litre now counts for 20 g of cubes or powder.
+- Invoices: importing one while something else was being saved froze the app for 5 seconds, then failed.
+
 ## [0.9.2] - 2026-12-23
 ### Added
 - Products, new tab « Review »: the AI reads the products still to be judged and proposes corrections of the name, the brand, the aisle and the pack, before and after, with the reason. You accept them one by one or all at once, or refuse. Nothing changes without you, and an approved product is never read.

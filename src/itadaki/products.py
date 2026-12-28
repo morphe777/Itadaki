@@ -12,7 +12,7 @@ from pypdf import PdfReader
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from itadaki import photos
+from itadaki import openfoodfacts, photos, shops
 from itadaki.domain import ingredients, invoice, shopping
 from itadaki.domain import products as rules
 from itadaki.domain.config import AppConfig, Store
@@ -28,6 +28,7 @@ from itadaki.models import (
     ProductPrice,
     Recipe,
     RecipeIngredient,
+    ShoppingItem,
     StoreInvoice,
     Week,
 )
@@ -446,7 +447,8 @@ def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
             p = products.get(link.product_id)
             if p is None:
                 continue
-            n = rules.packs(i.quantity, i.unit, p.amount, p.amount_unit, info.weights if info else {}, cfg.pack_missing)
+            weights = rules.weights_of(keys[i.id], info.weights if info else {})
+            n = rules.packs(i.quantity, i.unit, p.amount, p.amount_unit, weights, cfg.pack_missing)
             prices: dict[str, Any] = {}
             for o in p.offers:
                 if (last := last_price(o)) is not None:
@@ -491,6 +493,77 @@ def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
         if plan
         else None,
     }
+
+
+# ---------------------------------------------------------------- not sold under its barcode (R-CART-05, R-CART-06)
+
+
+def _lines(week: Week, item_ids: list[int]) -> list[ShoppingItem]:
+    lines = [i for i in week.shopping_items if i.id in item_ids]
+    if len(lines) != len(set(item_ids)):
+        raise not_found("shopping item")
+    return lines
+
+
+def match(
+    db: Session, week: Week, cfg: AppConfig, product_id: int, item_ids: list[int], found: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """R-CART-05: what to put in the cart when the store does not show the product wanted. Saves nothing."""
+    lines, wanted = _lines(week, item_ids), load(db, product_id)
+    refused = set(db.scalars(select(Product.ean).where(Product.status == rules.REJECTED)))
+    found = [f for f in found if f["ean"] not in refused]
+    sizes = [openfoodfacts.amount_in(f["size"]) for f in found]
+    shown = [
+        rules.Shown(rules.Item(f["name"], f["brand"], f["ean"], *size), f["bought"])
+        for f, size in zip(found, sizes, strict=True)
+    ]
+    auto, close = rules.choose(item_of(wanted), [i.name for i in lines], shown)
+
+    def dose(n: int) -> dict[str, Any]:
+        amount, unit = sizes[n]
+        count, sure = 0, True
+        for i in lines:
+            name_key = ingredients.key(i.name)
+            info = db.get(IngredientInfo, name_key)
+            weights = rules.weights_of(name_key, info.weights if info else {})
+            p = rules.packs(i.quantity, i.unit, amount, unit, weights, cfg.pack_missing)
+            count, sure = count + p.count, sure and p.sure
+        return {"ean": found[n]["ean"], "amount": amount, "amount_unit": unit, "packs": count, "sure": sure}
+
+    return {"auto": None if auto is None else dose(auto), "choices": [dose(n) for n in close]}
+
+
+def keep_choice(
+    db: Session, week: Week, store: Store, product_id: int, item_ids: list[int], found: dict[str, Any], day: date
+) -> Product:
+    """R-CART-06: the product put in the cart comes first for these ingredients; the former one stays behind."""
+    lines, old = _lines(week, item_ids), load(db, product_id)
+    if found["url"] and not shops.at_store(found["url"], store):
+        raise HTTPException(422, "this address does not belong to this store")
+    p = db.scalar(select(Product).where(Product.ean == found["ean"]))
+    if p is None:
+        name, brand = " ".join(found["name"].split()), found["brand"].strip()
+        if brand and len(name) > len(brand) and name.lower().endswith(" " + brand.lower()):
+            name = name[: -len(brand)].strip()  # « Riz rond DODO »
+        amount, unit = openfoodfacts.amount_in(found["size"])
+        p = Product(source="user", facts={}, offers=[], status="", reject_reason="", remarks="")
+        card = {"name": name, "brand": brand, "section": old.section, "amount": amount, "amount_unit": unit}
+        if not rules.aisle(old.section, get_config(db).shopping_categories):
+            card["section"] = ""
+        apply(db, p, {"ean": found["ean"], **card})
+        db.add(p)
+        db.flush()
+    elif p.status == rules.REJECTED:
+        p.status, p.reject_reason = "", ""  # the user has just chosen it
+    o = offer_of(p, store.id)
+    o.url = found["url"] or o.url
+    if found["price"]:
+        add_price(o, day, found["price"], "page")
+    links = links_by_key(db)
+    for name_key in {ingredients.key(i.name) for i in lines}:
+        ids = [x.product_id for x in links.get(name_key, [])]
+        set_links(db, name_key, [p.id, *(i for i in ids if i != p.id)], "user")
+    return p
 
 
 # ---------------------------------------------------------------- audits (R-AUDIT-01)

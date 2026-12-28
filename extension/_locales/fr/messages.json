@@ -1,0 +1,200 @@
+{
+  "name": {
+    "message": "Panier Itadaki"
+  },
+  "description": {
+    "message": "Remplit le panier du magasin avec la liste de courses d'Itadaki."
+  },
+  "settings": {
+    "message": "Réglages"
+  },
+  "server": {
+    "message": "Adresse d'Itadaki"
+  },
+  "token": {
+    "message": "Jeton d'accès"
+  },
+  "tokenHint": {
+    "message": "À créer dans Itadaki › Administration, en lecture et écriture : les produits choisis ici sont alors retenus pour les semaines suivantes. En lecture seule, tout marche sauf cela. À l'enregistrement, Chrome demande l'accès à cette adresse et parle de « modifier » les données : c'est son texte standard."
+  },
+  "save": {
+    "message": "Enregistrer"
+  },
+  "weekBefore": {
+    "message": "Semaine précédente"
+  },
+  "weekAfter": {
+    "message": "Semaine suivante"
+  },
+  "week": {
+    "message": "Semaine du $1"
+  },
+  "loading": {
+    "message": "Lecture de la liste…"
+  },
+  "noWeek": {
+    "message": "Cette semaine n'est pas encore ouverte dans Itadaki."
+  },
+  "noList": {
+    "message": "Pas de liste de courses pour cette semaine."
+  },
+  "badToken": {
+    "message": "Jeton refusé par Itadaki. À vérifier dans Réglages."
+  },
+  "noServer": {
+    "message": "Itadaki ne répond pas. Adresse à vérifier dans Réglages."
+  },
+  "readyHint": {
+    "message": "Avant de remplir : se connecter à $1 et choisir le Drive. Garder ce panneau ouvert."
+  },
+  "firstThree": {
+    "message": "3 premiers"
+  },
+  "all": {
+    "message": "Tout"
+  },
+  "none": {
+    "message": "Rien"
+  },
+  "unsure": {
+    "message": "quantité à vérifier"
+  },
+  "missing": {
+    "message": "Sans produit choisi : $1"
+  },
+  "fill": {
+    "message": "Remplir le panier ($1)"
+  },
+  "stop": {
+    "message": "Arrêter"
+  },
+  "seeCart": {
+    "message": "Voir le panier"
+  },
+  "goOn": {
+    "message": "Continuer"
+  },
+  "challenge": {
+    "message": "$1 demande une vérification anti-robot. Répondre dans la page, puis continuer."
+  },
+  "dialog": {
+    "message": "$1 pose une question (magasin, créneau…). Répondre dans la page, puis continuer."
+  },
+  "working": {
+    "message": "En cours…"
+  },
+  "progress": {
+    "message": "Produit $1 sur $2"
+  },
+  "ok": {
+    "message": "Ajouté : $1 dans le panier"
+  },
+  "already": {
+    "message": "Déjà dans le panier : $1"
+  },
+  "partial": {
+    "message": "Incomplet : $1 sur $2"
+  },
+  "unconfirmed": {
+    "message": "Ajout non confirmé, à vérifier dans le panier"
+  },
+  "unavailable": {
+    "message": "Indisponible"
+  },
+  "noButton": {
+    "message": "Trouvé, mais bouton « Acheter » non reconnu. Drive choisi ?"
+  },
+  "notFound": {
+    "message": "Introuvable dans ce magasin"
+  },
+  "error": {
+    "message": "Erreur"
+  },
+  "done": {
+    "message": "Terminé : $1 sur $2 dans le panier."
+  },
+  "stopped": {
+    "message": "Arrêté. Ce qui est dans le panier y reste."
+  },
+  "broken": {
+    "message": "Arrêt sur une erreur. L'onglet du magasin est-il encore ouvert ?"
+  },
+  "report": {
+    "message": "Diagnostic"
+  },
+  "reportHint": {
+    "message": "La structure des produits en échec, pour réparer l'extension. Rien du compte $1."
+  },
+  "copy": {
+    "message": "Copier"
+  },
+  "copied": {
+    "message": "Copié"
+  },
+  "locale": {
+    "message": "fr"
+  },
+  "reload": {
+    "message": "Relire la liste"
+  },
+  "ready": {
+    "message": "Produits à ajouter : $1"
+  },
+  "failed": {
+    "message": "À compléter : $1"
+  },
+  "linkHint": {
+    "message": "Un clic sur un nom le cherche dans le magasin."
+  },
+  "store": {
+    "message": "Magasin"
+  },
+  "linksOnly": {
+    "message": "Le remplissage n'existe pas encore pour $1. Un clic sur un nom le cherche dans ce magasin."
+  },
+  "noStore": {
+    "message": "Aucun magasin activé dans Itadaki › Administration."
+  },
+  "choose": {
+    "message": "Pas vendu tel quel. À la place :"
+  },
+  "bought": {
+    "message": "déjà acheté"
+  },
+  "instead": {
+    "message": "à la place : $1"
+  },
+  "queued": {
+    "message": "En attente…"
+  },
+  "notKept": {
+    "message": "Choix non retenu dans Itadaki : jeton en lecture seule."
+  },
+  "keepFailed": {
+    "message": "Choix non retenu dans Itadaki : il n'a pas accepté l'enregistrement."
+  },
+  "oldServer": {
+    "message": "Itadaki doit être mis à jour pour proposer d'autres produits."
+  },
+  "newVersion": {
+    "message": "Version $1 de l'extension disponible."
+  },
+  "update": {
+    "message": "Mettre à jour"
+  },
+  "updateHint": {
+    "message": "La première fois, Chrome demande de montrer le dossier de l'extension, puis d'accepter la modification."
+  },
+  "byHand": {
+    "message": "À la main"
+  },
+  "updated": {
+    "message": "Mise à jour faite. L'extension redémarre : rouvrir ce panneau."
+  },
+  "wrongFolder": {
+    "message": "Ce dossier n'est pas celui de l'extension. Rien n'a été modifié."
+  },
+  "updateFailed": {
+    "message": "Mise à jour impossible. À faire à la main, depuis Itadaki."
+  }
+}

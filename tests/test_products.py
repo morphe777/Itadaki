@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+import threading
 import time
 from datetime import timedelta
 from importlib import import_module
@@ -26,6 +28,26 @@ BISCUITS, OATS, RICE, ONION, MILK = (f"20000000000{n}" for n in ("15", "22", "39
 def send(client, data=None, store="carrefour"):
     pdf = data if data is not None else invoice_pdf.pdf(invoice_pdf.pages())
     return client.post(f"/api/invoices?store={store}", content=pdf, headers={"content-type": "application/pdf"})
+
+
+def test_r_inv_01_an_import_waits_for_another_write_without_freezing_the_app(client, app):
+    """Bug: the import wrote from the event loop. While it waited for the base, nothing else was answered, not even the
+    write it waited for: 5 seconds later, « database is locked »."""
+    other = sqlite3.connect(app.state.settings.db_path, isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")
+    got = []
+    importing = threading.Thread(target=lambda: got.append(send(client)))
+    try:
+        importing.start()
+        time.sleep(0.5)  # it now waits for the base
+        assert client.get("/api/health").status_code == 200
+        assert importing.is_alive()  # answered meanwhile, not after
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
+        importing.join(10)
+    assert got[0].status_code == 200, got[0].text
+    assert len(by_ean(client)) > 0
 
 
 def by_ean(client):
@@ -337,6 +359,9 @@ def test_R_FOOD_01_hygiene_and_household_products_are_asked_too(monkeypatch):
         ((None, "2 pièce + 600 g"), (500, "g"), {"pièce": 100.0}, (2, True)),
         ((None, ""), (500, "g"), {}, (1, False)),
         ((200, "g"), (None, ""), {}, (1, False)),
+        ((37.5, "cl"), (100, "g"), {"l": 20.0}, (1, True)),  # stock from cubes: 7.5 g of them
+        ((12, "l"), (100, "g"), {"l": 20.0}, (3, True)),
+        ((150, "cl"), (1, "l"), {"l": 20.0}, (2, True)),  # stock sold liquid
     ],
 )
 def test_R_PACK_01_packs_to_buy(need, pack, weights, expected):
@@ -361,6 +386,24 @@ def test_R_PACK_01_the_list_follows_the_administration(client):
     assert packs() == 1
     configure(client, pack_missing=5)
     assert packs() == 2
+
+
+@pytest.mark.parametrize(
+    ("name", "need", "pack", "expected"),
+    [
+        ("Bouillon de légumes", (37.5, "cl"), (100, "g"), 1),  # once 4 boxes of cubes
+        ("Fond de veau", (50, "cl"), (100, "g"), 1),
+        ("Bouillon de légumes", (150, "cl"), (1, "l"), 2),
+        ("Bouillon de légumes", (4, "cube"), (100, "g"), 1),
+        ("Crème", (40, "cl"), (100, "g"), 4),  # anything else: one millilitre counts as one gram
+    ],
+)
+def test_R_PACK_01_stock_is_made_from_a_little_powder(client, name, need, pack, expected):
+    p = client.post("/api/products", json={"name": name, "amount": pack[0], "amount_unit": pack[1]}).json()
+    client.put("/api/ingredients", json={"name": name, "product_ids": [p["id"]]})
+    wid, out = notepad(client, (name, *need))
+    lines = client.get(f"/api/weeks/{wid}/shopping").json()["products"]["lines"]
+    assert lines[str(out["items"][0]["id"])]["choices"][0]["packs"] == expected
 
 
 # ---------------------------------------------------------------- R-LINK-01
@@ -505,6 +548,125 @@ def test_R_CHECK_01_the_pack_is_read_at_the_end_of_the_title():
 
     out = shops.find(AppConfig().store("carrefour"), WANTED, search, lambda url: None)
     assert [(f.ean, v.verdict) for f, v in out["close"]] == [(RICE, "equivalent")]
+
+
+# ---------------------------------------------------------------- R-CHECK-02, R-CART-05
+
+
+@pytest.mark.parametrize(
+    ("wanted", "found", "same"),
+    [
+        (Item("Cordon Bleu", "Dodo", "", 200, "g"), Item("Cordon bleu DODO", "DODO", "", 400, "g"), True),
+        (Item("Bio thym", "Maison Bio"), Item("Thym Bio MAISON BIO", "MAISON BIO", "", 15, "g"), True),
+        (Item("Haché 5% MG", "Dodo", "", 500, "g"), Item("Haché 5% MG", "DODO", "", 0.8, "kg"), True),
+        (Item("Haché 5% MG", "Dodo", "", 500, "g"), Item("Haché 15% MG", "DODO", "", 500, "g"), False),
+        (Item("Romarin bio", "Dodo", "", 80, "g"), Item("Infusion Romarin Bio", "DODO", "", 80, "g"), False),
+        (Item("Beurre sans sel", "Dodo", "", 250, "g"), Item("Beurre avec sel", "DODO", "", 250, "g"), False),
+        (Item("Lait, entier", "Dodo", "", 1, "l"), Item("Lait, écrémé", "DODO", "", 1, "l"), False),
+        (Item("Lait bio", "Dodo", "", 1, "l"), Item("Lait", "DODO", "", 1, "l"), False),
+        (Item("Riz", "Dodo", "", 1, "kg"), Item("Riz", "Autre", "", 1, "kg"), False),
+        (Item("Riz", "", "", 1, "kg"), Item("Riz", "", "", 1, "kg"), False),  # brand not known
+        (Item("Sel fin", "Dodo", "", 125, "g"), Item("Sel fin", "DODO", "", 500, "g"), False),  # over twice
+        (Item("Sel fin", "Dodo", "", 125, "g"), Item("Sel fin", "DODO"), False),  # pack not known
+    ],
+)
+def test_R_CHECK_02_only_the_size_of_the_pack_may_change(wanted, found, same):
+    auto, _ = products.choose(wanted, [], [products.Shown(found)])
+    assert (auto is not None) == same
+
+
+def test_R_CHECK_02_the_closest_pack_is_taken_and_a_doubt_is_left_to_the_user():
+    def packs(*sizes):
+        return [products.Shown(Item("Riz rond", "DODO", "", n, "g")) for n in sizes]
+
+    assert products.choose(Item("Riz rond", "Dodo", "", 500, "g"), [], packs(900, 450, 800))[0] == 1
+    assert products.choose(Item("Riz rond", "Dodo"), [], packs(500))[0] == 0
+    assert products.choose(Item("Riz rond", "Dodo"), [], packs(500, 1000))[0] is None
+
+
+def test_R_CART_05_three_choices_the_ones_already_bought_first():
+    shown = [
+        products.Shown(Item("Boisson soja", "A")),
+        products.Shown(Item("Boisson riz coco", "A")),
+        products.Shown(Item("Lait de coco", "B")),
+        products.Shown(Item("Crème de coco", "C"), bought=True),
+        products.Shown(Item("Lait de coco léger", "D")),
+    ]
+    assert products.choose(Item("Lait de Coco", "Dodo"), [], shown) == (None, [3, 2, 4])
+    # The name written on the list counts too.
+    assert products.choose(Item("Colin MSC", "Dodo"), ["Poisson pané"], [products.Shown(Item("Poissons panés"))])[
+        1
+    ] == [0]
+
+
+OTHER_PACK = {"ean": MILK, "name": "Riz rond DODO", "brand": "DODO", "size": "400g", "price": 2.5}
+
+
+def rice_to_buy(client):
+    old = client.post(
+        "/api/products", json={"name": "Riz rond", "brand": "Dodo", "amount": 200, "amount_unit": "g"}
+    ).json()
+    client.put("/api/ingredients", json={"name": "Riz", "product_ids": [old["id"]]})
+    wid, out = notepad(client, ("Riz", 400, "g"))
+    body = {"store_id": "carrefour", "product_id": old["id"], "item_ids": [out["items"][0]["id"]]}
+    return old, f"/api/weeks/{wid}/shopping", body
+
+
+def test_R_CART_05_the_packs_follow_the_size_found(client):
+    _, path, body = rice_to_buy(client)
+    line = str(body["item_ids"][0])
+    assert client.get(path).json()["products"]["lines"][line]["choices"][0]["packs"] == 2
+    out = client.post(f"{path}/match", json={**body, "found": [{**OTHER_PACK, "ean": ONION, "size": ""}, OTHER_PACK]})
+    assert out.status_code == 200, out.text
+    assert out.json()["auto"] == {"ean": MILK, "amount": 400, "amount_unit": "g", "packs": 1, "sure": True}
+    assert [c["ean"] for c in out.json()["choices"]] == [ONION, MILK]
+    assert MILK not in by_ean(client)  # nothing is saved
+
+
+def test_R_CART_05_a_product_refused_in_itadaki_is_not_proposed(client):
+    _, path, body = rice_to_buy(client)
+    client.post("/api/products", json={"name": "Riz", "ean": MILK, "status": "rejected"})
+    out = client.post(f"{path}/match", json={**body, "found": [OTHER_PACK]}).json()
+    assert out == {"auto": None, "choices": []}
+
+
+def test_R_CART_06_the_choice_is_kept_for_the_next_weeks(client):
+    old, path, body = rice_to_buy(client)
+    url = f"https://www.carrefour.fr/p/riz-{MILK}"
+    out = client.post(f"{path}/choice", json={**body, "found": {**OTHER_PACK, "url": url}})
+    assert out.status_code == 200, out.text
+    p = by_ean(client)[MILK]
+    assert (p["name"], p["brand"], p["amount"], p["amount_unit"]) == ("Riz rond", "DODO", 400, "g")
+    assert (p["offers"][0]["store_id"], p["offers"][0]["url"], p["offers"][0]["price"]) == ("carrefour", url, 2.5)
+    choices = client.get(path).json()["products"]["lines"][str(body["item_ids"][0])]["choices"]
+    assert [(c["product_id"], c["packs"]) for c in choices] == [(p["id"], 1), (old["id"], 2)]
+    # Again: the same product, not a second one.
+    assert client.post(f"{path}/choice", json={**body, "found": {**OTHER_PACK, "url": url}}).status_code == 200
+    assert len(client.get("/api/products").json()) == 2
+
+
+@pytest.mark.parametrize(
+    ("change", "status"),
+    [
+        ({"found": {**OTHER_PACK, "ean": "2000000000054"}}, 422),
+        ({"found": {**OTHER_PACK, "url": "https://ailleurs.test/p/1"}}, 422),
+        ({"found": OTHER_PACK, "item_ids": [999]}, 404),
+        ({"found": OTHER_PACK, "store_id": "inconnu"}, 404),
+    ],
+)
+def test_R_CART_06_a_wrong_choice_changes_nothing(client, change, status):
+    _, path, body = rice_to_buy(client)
+    assert client.post(f"{path}/choice", json={**body, **change}).status_code == status
+    assert len(client.get("/api/products").json()) == 1
+
+
+def test_R_CART_05_a_read_token_compares_but_keeps_nothing(client, app):
+    _, path, body = rice_to_buy(client)
+    token = client.post("/api/tokens", json={"name": "lecture", "scope": "read"}).json()["token"]
+    client.cookies.clear()
+    auth = {"authorization": f"Bearer {token}"}
+    assert client.post(f"{path}/match", json={**body, "found": [OTHER_PACK]}, headers=auth).status_code == 200
+    assert client.post(f"{path}/choice", json={**body, "found": OTHER_PACK}, headers=auth).status_code == 403
 
 
 def test_R_PROD_02_the_address_says_which_store_it_is(client, box):

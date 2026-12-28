@@ -11,6 +11,7 @@ Plans the family's weekly menu with an AI menu engine, then builds the shopping 
 - Composed plates: one protein, one starch, one to four vegetables and a sauce, with starter components. A plate rated « Make again » is kept, with its photo, and proposed first.
 - Shopping list computed from the placed meals, scaled to the number of guests: one line per ingredient (quantities summed, unit spellings merged), grouped by store category.
 - Products: invoices of Carrefour Drive (PDF) imported, scores and composition from Open Food Facts, dated prices in several stores, ingredients linked to products by the AI or by hand, packs and cost of the list in one or two orders, audit of the products by the AI.
+- Extension for Chrome that fills the cart of Carrefour Drive with the shopping list, in the browser and the session of the user, who pays: exact product by its barcode, otherwise another size or a choice among three.
 - Recipes (country, equipment, preparation and cooking times, photo, versions), imported from a web page, dish ideas and plate components.
 - Kitchen mode: quantities for the guests, one step at a time, timers, screen kept on.
 - Meals rated in two taps (Failed, To improve, Make again); the ratings reach the recipes and the menu engine. Morning reminder by Web Push (app added to the iPhone Home Screen).
@@ -23,6 +24,17 @@ Plans the family's weekly menu with an AI menu engine, then builds the shopping 
 | Back | Python 3.12, FastAPI, SQLAlchemy + Alembic (SQLite), LangGraph, Anthropic SDK, httpx (OpenAI-compatible APIs), MCP SDK, pywebpush |
 | Front | React, Vite, TypeScript, TanStack Router and Query, Tailwind CSS, shadcn/ui (Radix), dnd-kit, flag-icons, Bricolage Grotesque |
 | Checks | Ruff, mypy, pytest, Biome, Playwright |
+
+## Chrome extension
+Downloaded from Itadaki, Administration, « Chrome extension » (`/api/extension.zip`). Unzip it, then in Chrome:
+`chrome://extensions`, « Developer mode » (to be left on), « Load unpacked », and choose the folder. A click on its icon
+opens a side panel, which asks for the address of Itadaki and a token created in Administration: « write » to keep the
+products chosen in the store, « read » otherwise.
+
+Its files are in `extension/`: plain JavaScript, no build, copied as they are into the image. The panel compares its version
+with the one of Itadaki, and replaces its own files when the user accepts. Raise `version` in its manifest at each change.
+
+A store whose cart can be filled is described in `extension/stores.js`. The others only get links to their search.
 
 ## Development
 ```sh
