@@ -1,6 +1,9 @@
 # Changelog
 
-Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9; 1.0 comes with the menus and the cart.
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9.
+
+## [1.0.0] - 2026-12-28
+First complete version: the menu of the week composed by the AI, its shopping list, and the cart of Carrefour Drive filled from it. Same behaviour as 0.9.4, no change of the base.
 
 ## [0.9.4] - 2026-12-28
 Security and maintenance, after a review of the whole code. No change of the base.
