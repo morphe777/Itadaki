@@ -310,7 +310,7 @@ test('R-CART-07: what is left has a link to the search of the store, and the lis
 });
 
 test('R-STORE-02: a store that cannot be filled yet still gives its links', async () => {
-  await panel.getByLabel('Magasin').selectOption({ label: 'La Fourche' });
+  await panel.getByLabel('Magasin', { exact: true }).selectOption({ label: 'La Fourche' });
   await expect(panel.getByRole('status')).toContainText("n'existe pas encore pour La Fourche");
   await expect(panel.getByRole('button', { name: /Remplir/ })).toBeHidden();
   await panel.locator('#failed').evaluate((d: HTMLDetailsElement) => {
@@ -320,7 +320,7 @@ test('R-STORE-02: a store that cannot be filled yet still gives its links', asyn
     'href',
     'https://lafourche.fr/search?q=Riz%20panier',
   );
-  await panel.getByLabel('Magasin').selectOption({ label: 'Carrefour' });
+  await panel.getByLabel('Magasin', { exact: true }).selectOption({ label: 'Carrefour' });
   await expect(panel.getByRole('button', { name: /Remplir/ })).toBeVisible();
   await expect(line('Riz test')).toBeAttached();
 });
@@ -389,6 +389,38 @@ test('R-EXT-01: Itadaki gives the extension to download, with what to do', async
   ]);
   expect(file.suggestedFilename()).toBe('itadaki-extension.zip');
   await expect(page.locator('#extension')).toContainText('Mode développeur');
+});
+
+test('R-EXT-03: a browser that cannot show the folder gets what to do by hand', async ({ baseURL }) => {
+  const { context: own, dir } = await launch(baseURL, '0.0.9');
+  try {
+    const worker = own.serviceWorkers()[0] ?? (await own.waitForEvent('serviceworker'));
+    const address = `chrome-extension://${new URL(worker.url()).host}/panel.html`;
+    await own.addInitScript(() => Object.assign(window, { showDirectoryPicker: undefined })); // as Brave does
+    const old = await own.newPage();
+    await old.goto(address);
+    await old.getByLabel("Adresse d'Itadaki").fill(baseURL ?? '');
+    await old.getByLabel("Jeton d'accès").fill('inconnu');
+    await old.getByRole('button', { name: 'Enregistrer' }).click();
+    const update = old.locator('#update');
+    await expect(update).toContainText("de l'extension disponible.");
+    await expect(update.getByRole('button', { name: 'Mettre à jour' })).toBeHidden();
+    await expect(update.getByRole('listitem')).toHaveCount(3);
+    await expect(update.getByRole('link', { name: 'Ouvrir Itadaki' })).toHaveAttribute(
+      'href',
+      `${baseURL}/administration#extension`,
+    );
+    // The files replaced by the user, then the last button: the extension starts again.
+    const closed = old.waitForEvent('close');
+    writeFileSync(join(dir, 'fill.js'), readFileSync(join(SOURCE, 'fill.js')));
+    const restart = update.getByRole('button', { name: "Redémarrer l'extension" });
+    await restart.click().catch((e: Error) => {
+      if (!/has been closed/.test(e.message)) throw e; // the restart may close the panel before the click is over
+    });
+    await closed;
+  } finally {
+    await own.close();
+  }
 });
 
 test('R-EXT-02: an older extension brings itself up to date from Itadaki', async ({ baseURL }) => {

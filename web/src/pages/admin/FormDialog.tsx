@@ -9,6 +9,7 @@ export function FormDialog({
   title,
   changed,
   saving,
+  save,
   onSave,
   onClose,
   children,
@@ -16,6 +17,8 @@ export function FormDialog({
   title: string;
   changed: boolean;
   saving: boolean;
+  /** Label of the button, « Save » by default. */
+  save?: string;
   onSave: () => void;
   onClose: () => void;
   children: React.ReactNode;
@@ -39,7 +42,7 @@ export function FormDialog({
             {t('common.cancel')}
           </Button>
           <Button type="submit" form={id} variant="primary" disabled={saving}>
-            {t('common.save')}
+            {save ?? t('common.save')}
           </Button>
         </>
       }

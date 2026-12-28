@@ -53,7 +53,7 @@ test('R-AUTH-01: after too many wrong passwords, the page says to wait', async (
   );
   await page.getByLabel('Mot de passe', { exact: true }).fill('nope');
   await page.getByRole('button', { name: 'Se connecter' }).click();
-  await expect(page.getByRole('alert')).toHaveText("Trop d'essais. Attends une minute, puis réessaie.");
+  await expect(page.getByRole('alert')).toHaveText("Trop d'essais. Attendre une minute, puis réessayer.");
 });
 
 test('R-SEC-01: a provider sent to another address asks for its key again', async ({ page }) => {
@@ -102,4 +102,29 @@ test('R-HTTP-01: no page asks for anything the browser is told to refuse', async
     await page.waitForLoadState('networkidle');
   }
   expect(refused).toEqual([]);
+});
+
+test('administration: a token is created in a window, like a provider, and shown once', async ({ page }) => {
+  await login(page);
+  await page.goto('/administration#tokens');
+  const section = page.locator('#tokens');
+  await expect(section.getByRole('textbox')).toHaveCount(0); // nothing to fill in the page itself
+  await section.getByRole('button', { name: 'Créer un jeton' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Créer un jeton' });
+  await dialog.getByLabel('Nom', { exact: true }).fill('jeton e2e');
+  await dialog.getByLabel('Droits', { exact: true }).selectOption({ label: 'Lecture et écriture' });
+  await dialog.getByRole('button', { name: 'Créer', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(section.getByRole('row', { name: /jeton e2e/ })).toContainText('Lecture et écriture');
+  const token = (await section.locator('code').textContent()) ?? '';
+  expect(token).toMatch(/^itk_/);
+  const answer = await page.request.get('/api/recipes', { headers: { authorization: `Bearer ${token}` } });
+  expect(answer.status()).toBe(200);
+  await section
+    .getByRole('row', { name: /jeton e2e/ })
+    .getByRole('button', { name: 'Supprimer' })
+    .click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click();
+  await expect(section.getByRole('row', { name: /jeton e2e/ })).toHaveCount(0);
+  await expect(section.locator('code')).toHaveCount(0); // a token that is gone is no longer offered
 });

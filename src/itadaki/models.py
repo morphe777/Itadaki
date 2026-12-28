@@ -235,7 +235,7 @@ class Slot(Base):
     leftovers: Mapped[int] = mapped_column(Integer, default=0)  # R-LEFT-01: people more to cook for
     # R-WEEK-06: covered, fixed meal, profile or leftovers changed by hand; until then it follows the typical week.
     by_hand: Mapped[bool] = mapped_column(default=False)
-    # R-RATE-01: rating of the meal ("" | failed | improve | again), optional comment.
+    # R-RATE-01: rating of the meal ("" | failed | improve | again), optional comment. R-RATE-03: skipped = not made.
     rating: Mapped[str] = mapped_column(String(8), default="")
     rating_comment: Mapped[str] = mapped_column(Text, default="")
     rated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

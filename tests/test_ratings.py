@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from itadaki.domain.checker import CheckContext, Dish, check
+from itadaki.models import Week
+from itadaki.services import served_before, unrated_labels_of_day
 from tests.conftest import seed
 
 
@@ -83,3 +87,35 @@ def test_R_RATE_01_what_to_change_goes_to_the_recipe_until_it_is_rated_otherwise
     assert client.get(recipe).json()["to_change"] == "Moins de lait"
     client.put(url, json={"rating": "again", "comment": "Parfait"})
     assert client.get(recipe).json()["to_change"] == ""
+
+
+def test_R_RATE_03_a_meal_not_made_is_no_longer_asked_and_changes_nothing(client, app):
+    ids = seed(client)
+    recipe = f"/api/recipes/{ids['Hachis test']}"
+    client.put(recipe, json={**client.get(recipe).json(), "status": "improve", "to_change": "Moins de lait"})
+    wid, sid = past_week_with(client, ids["Hachis test"])
+    url = f"/api/weeks/{wid}/slots/{sid}/rating"
+    r = client.put(url, json={"rating": "skipped", "comment": "not kept"})
+    assert r.json() == {"slot_id": sid, "rating": "skipped", "comment": ""}
+    assert client.get("/api/ratings/pending").json() == []
+    after = client.get(recipe).json()
+    assert (after["status"], after["to_change"]) == ("improve", "Moins de lait")
+    with app.state.db.sessions() as s:
+        assert unrated_labels_of_day(s, date(2026, 12, 19)) == []  # R-PUSH-01: nor in the morning reminder
+    # A slip of the finger: asked again.
+    client.put(url, json={"rating": ""})
+    assert [p["slot_id"] for p in client.get("/api/ratings/pending").json()] == [sid]
+
+
+def test_R_RATE_03_a_dish_not_made_was_not_served_recently(client, app):
+    ids = seed(client)
+    wid, sid = past_week_with(client, ids["Hachis test"])
+    following = client.post("/api/weeks/by-date/2026-12-22").json()["id"]
+
+    def served():
+        with app.state.db.sessions() as s:
+            return served_before(s, s.get(Week, following))[0]
+
+    assert served() == {ids["Hachis test"]: date(2026, 12, 19)}
+    client.put(f"/api/weeks/{wid}/slots/{sid}/rating", json={"rating": "skipped"})
+    assert served() == {}

@@ -43,6 +43,9 @@ const kept = async (mode, act) => {
   });
 };
 
+/** Can this browser show a folder to write in? Brave has turned that off. */
+export const canUpdate = () => typeof window.showDirectoryPicker === 'function';
+
 export class WrongFolder extends Error {}
 
 /** Is it really the folder this extension runs from? Nothing is ever written anywhere else. */

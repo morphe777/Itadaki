@@ -285,8 +285,8 @@ export interface Slot {
   country: string;
   /** R-DESC-01 */
   description: string;
-  /** R-RATE-01 */
-  rating: Rating;
+  /** R-RATE-01; skipped = not made (R-RATE-03). */
+  rating: Rating | 'skipped';
 }
 
 export interface Proposal {

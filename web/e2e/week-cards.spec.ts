@@ -210,7 +210,7 @@ test('the « i » of the week page explains how a week works and what « Rejeter
   const help = page.getByRole('dialog', { name: 'Comment marche la semaine' });
   await expect(help.getByText(/Une découverte n'est plus jamais proposée/)).toBeVisible();
   await expect(help.getByText(/la proposition revient en attente/)).toBeVisible();
-  await expect(help.getByText(/si une te plaît, sélectionne-la avant/)).toBeVisible(); // R-MENU-01
+  await expect(help.getByText(/pour en garder une, la sélectionner avant/)).toBeVisible(); // R-MENU-01
   await page.keyboard.press('Escape');
   await expect(help).toBeHidden();
 });

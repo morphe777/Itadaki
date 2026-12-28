@@ -45,10 +45,10 @@ test('R-INV-01, R-PROD-02: an invoice fills the products; a price at another sto
   await expect(dialog.getByLabel('Contenance')).toHaveValue('1'); // read too: « Save » must not erase it
   await expect(dialog.getByRole('img', { name: 'Photo de Riz test' })).toBeVisible();
   const other = dialog.getByTestId('store-intermarche');
-  const link = dialog.getByLabel('Colle le lien du produit');
+  const link = dialog.getByLabel('Coller le lien du produit');
   await link.fill('https://shop.example.test/riz');
   await dialog.getByRole('button', { name: 'Ajouter', exact: true }).click();
-  await expect(dialog.getByText(/aucune de tes enseignes/)).toBeVisible();
+  await expect(dialog.getByText(/aucune des enseignes/)).toBeVisible();
   await link.fill('https://www.intermarche.com/produit/riz/1'); // the address says which store it is
   await dialog.getByRole('button', { name: 'Ajouter', exact: true }).click();
   await expect(other.getByRole('link', { name: 'Voir le produit' })).toBeVisible();

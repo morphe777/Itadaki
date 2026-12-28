@@ -119,6 +119,13 @@ nav {
   color: var(--muted);
   font-size: 12px;
 }
+#by-hand ol {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+#by-hand .row {
+  align-items: center;
+}
 ul {
   margin: 0;
   padding: 0;

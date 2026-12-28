@@ -3,7 +3,7 @@ import { fillInstead, fillOne } from './fill.js';
 import { client } from './itadaki.js';
 import { inPage } from './page.js';
 import { searchUrl, shopOf } from './stores.js';
-import { newVersion, update, WrongFolder } from './update.js';
+import { canUpdate, newVersion, update, WrongFolder } from './update.js';
 
 const TRIAL = 3; // products ticked at first
 const CHECK = 5000; // ms between two looks at the list of Itadaki
@@ -406,16 +406,26 @@ async function run(more) {
   }
 }
 
-// ---------------------------------------------------------------- a new version (R-EXT-02)
+// ---------------------------------------------------------------- a new version (R-EXT-02, R-EXT-03)
+
+/** R-EXT-03: some browsers (Brave) let no page write in a folder: what to do is then said step by step. */
+const byHand = (yes) => {
+  $('by-itself').hidden = yes;
+  $('by-hand').hidden = !yes;
+};
 
 async function checkVersion() {
   const version = settings.server ? await newVersion(settings.server) : '';
   $('update').hidden = !version;
   $('update').querySelector('p').textContent = t('newVersion', version);
   $('update').querySelector('a').href = `${settings.server}/administration#extension`;
+  byHand(!canUpdate());
 }
 
-$('update').querySelector('button').onclick = async (e) => {
+$('show-by-hand').onclick = () => byHand(true);
+$('restart').onclick = () => !running && chrome.runtime.reload();
+
+$('do-update').onclick = async (e) => {
   if (running) return;
   const said = $('update').querySelector('p');
   e.target.disabled = true;
@@ -427,7 +437,9 @@ $('update').querySelector('button').onclick = async (e) => {
   } catch (error) {
     if (error.name === 'AbortError') return; // no folder chosen
     console.warn('no update', error);
-    said.textContent = t(error instanceof WrongFolder ? 'wrongFolder' : 'updateFailed');
+    const wrong = error instanceof WrongFolder;
+    said.textContent = t(wrong ? 'wrongFolder' : 'updateFailed');
+    byHand(!wrong);
   } finally {
     e.target.disabled = false;
   }

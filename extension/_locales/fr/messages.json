@@ -195,6 +195,21 @@
     "message": "Ce dossier n'est pas celui de l'extension. Rien n'a été modifié."
   },
   "updateFailed": {
-    "message": "Mise à jour impossible. À faire à la main, depuis Itadaki."
+    "message": "Mise à jour impossible par ce bouton. À faire à la main :"
+  },
+  "handDownload": {
+    "message": "Ouvrir Itadaki et télécharger l'extension."
+  },
+  "handUnzip": {
+    "message": "Décompresser le fichier, et mettre son contenu dans le dossier « itadaki-extension » gardé à l'installation, en remplaçant les fichiers."
+  },
+  "handRestart": {
+    "message": "Redémarrer l'extension avec ce bouton, puis rouvrir ce panneau."
+  },
+  "restart": {
+    "message": "Redémarrer l'extension"
+  },
+  "openItadaki": {
+    "message": "Ouvrir Itadaki"
   }
 }

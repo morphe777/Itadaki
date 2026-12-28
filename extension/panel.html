@@ -14,10 +14,23 @@
     <main>
       <aside id="update" hidden>
         <p></p>
-        <p class="hint" data-t="updateHint"></p>
-        <div class="row">
-          <button type="button" class="primary" data-t="update"></button>
-          <a target="_blank" data-t="byHand"></a>
+        <div id="by-itself">
+          <p class="hint" data-t="updateHint"></p>
+          <div class="row">
+            <button type="button" id="do-update" class="primary" data-t="update"></button>
+            <button type="button" id="show-by-hand" class="quiet" data-t="byHand"></button>
+          </div>
+        </div>
+        <div id="by-hand" hidden>
+          <ol>
+            <li data-t="handDownload"></li>
+            <li data-t="handUnzip"></li>
+            <li data-t="handRestart"></li>
+          </ol>
+          <div class="row">
+            <a target="_blank" data-t="openItadaki"></a>
+            <button type="button" id="restart" class="primary" data-t="restart"></button>
+          </div>
         </div>
       </aside>
       <form id="settings" hidden>

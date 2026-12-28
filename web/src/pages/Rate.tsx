@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Frown, Heart, Wrench } from 'lucide-react';
+import { CalendarX, Check, Frown, Heart, Wrench } from 'lucide-react';
 import { useState } from 'react';
 import { Thumb } from '@/components/RecipePhoto';
 import { Button } from '@/components/ui/button';
@@ -30,11 +30,13 @@ const CHOICES = [
 export const usePendingRatings = () =>
   useQuery({ queryKey: ['ratings-pending'], queryFn: () => api.get<PendingMeal[]>('/ratings/pending') });
 
+type MealRating = Rating | 'skipped';
+
 /** R-RATE-01: tap 1 opens this page (from the morning notification), tap 2 rates the meal. */
 export function RatePage() {
   const t = useT();
   const pending = usePendingRatings();
-  const [rated, setRated] = useState<(PendingMeal & { rating: Rating })[]>([]);
+  const [rated, setRated] = useState<(PendingMeal & { rating: MealRating })[]>([]);
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
       <PageTitle>{t('rate.title')}</PageTitle>
@@ -44,20 +46,28 @@ export function RatePage() {
       {(pending.data ?? []).map((m) => (
         <RateCard key={m.slot_id} meal={m} onRated={(rating) => setRated((r) => [{ ...m, rating }, ...r])} />
       ))}
-      {rated.map((m) => (
-        <CommentCard key={m.slot_id} meal={m} />
-      ))}
+      {rated.map(({ rating, ...m }) =>
+        rating === 'skipped' ? (
+          <SkippedCard
+            key={m.slot_id}
+            meal={m}
+            onUndone={() => setRated((r) => r.filter((x) => x.slot_id !== m.slot_id))}
+          />
+        ) : (
+          <CommentCard key={m.slot_id} meal={{ ...m, rating }} />
+        ),
+      )}
     </div>
   );
 }
 
-function RateCard({ meal, onRated }: { meal: PendingMeal; onRated: (r: Rating) => void }) {
+function RateCard({ meal, onRated }: { meal: PendingMeal; onRated: (r: MealRating) => void }) {
   const t = useT();
   const lang = useLang();
   const qc = useQueryClient();
   const toast = useToast();
   const rate = useMutation({
-    mutationFn: (rating: Rating) =>
+    mutationFn: (rating: MealRating) =>
       api
         .put(`/weeks/${meal.week_id}/slots/${meal.slot_id}/rating`, { rating, comment: '' })
         .then(() => rating),
@@ -95,6 +105,39 @@ function RateCard({ meal, onRated }: { meal: PendingMeal; onRated: (r: Rating) =
           </Button>
         ))}
       </div>
+      <Button
+        variant="ghost"
+        className="self-center"
+        disabled={rate.isPending}
+        onClick={() => rate.mutate('skipped')}
+      >
+        <CalendarX />
+        {t('rate.skip')}
+      </Button>
+    </section>
+  );
+}
+
+/** R-RATE-03: a meal that was not made. Nothing to say about it, but a slip of the finger is taken back. */
+function SkippedCard({ meal, onUndone }: { meal: PendingMeal; onUndone: () => void }) {
+  const t = useT();
+  const lang = useLang();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const undo = useMutation({
+    mutationFn: () => api.put(`/weeks/${meal.week_id}/slots/${meal.slot_id}/rating`, { rating: '' }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['ratings-pending'] });
+      onUndone();
+    },
+    onError: (e: Error) => toast(errorText(lang, e), { tone: 'error' }),
+  });
+  return (
+    <section className="flex items-center justify-between gap-2 rounded-[20px] border border-border bg-surface-sunken/40 p-4">
+      <p className="text-sm">{t('rate.skipped', { dish: meal.label })}</p>
+      <Button disabled={undo.isPending} onClick={() => undo.mutate()}>
+        {t('common.undo')}
+      </Button>
     </section>
   );
 }

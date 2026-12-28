@@ -2,6 +2,16 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9.
 
+## [1.0.1] - 2026-12-28
+### Added
+- Rate the meals: « Not made », under the three ratings. The meal is no longer asked, nor in the morning reminder. Its recipe keeps its status and does not count as served recently. « Undo » takes it back.
+- Extension for Chrome, version 0.2.4: a browser that cannot update it in one click (Brave) gets the three steps to do by hand, with a button to restart it. The same steps show when the update fails.
+
+### Changed
+- Administration, « Tokens »: a token is created in a window, with a button under the table, like the AI providers.
+- French interface: the familiar form (« tu ») is gone from the last texts that had it.
+- README: every feature, listed by category.
+
 ## [1.0.0] - 2026-12-28
 First complete version: the menu of the week composed by the AI, its shopping list, and the cart of Carrefour Drive filled from it. Same behaviour as 0.9.4, no change of the base.
 

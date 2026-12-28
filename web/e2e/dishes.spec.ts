@@ -120,6 +120,7 @@ test('R-PLATE-04: a plate rated « à refaire » is in the tab « Assiettes », 
   await page.getByRole('button', { name: 'Zébu e2e + Riz e2e' }).click();
   const dialog = page.getByRole('dialog', { name: "Modifier l'assiette" });
   // The components of a list are in alphabetical order, É with E.
+  await expect(dialog.getByLabel('Protéine')).toContainText('Zébu e2e'); // the list is loaded
   const names = (await dialog.getByLabel('Protéine').locator('option').allTextContents()).slice(1);
   expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'fr')));
   expect(names.indexOf('Épaule e2e')).toBeLessThan(names.indexOf('Zébu e2e'));

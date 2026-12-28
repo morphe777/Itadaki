@@ -483,6 +483,12 @@ test('rate a meal in two taps on an iPhone, then add a comment', async ({ page }
 
   await page.goto('/noter'); // tap 1: the notification opens this page
   const card = page.getByRole('region', { name: 'Gratin test' });
+  // R-RATE-03: not made after all, then a slip of the finger taken back.
+  await card.getByRole('button', { name: 'Pas fait' }).click();
+  await expect(page.getByText('« Gratin test » : pas fait.')).toBeVisible();
+  await expect(page.getByLabel('Un commentaire ? (facultatif)')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Annuler' }).click();
+  await expect(page.getByText('« Gratin test » : pas fait.')).toBeHidden();
   await card.getByRole('button', { name: 'À refaire' }).click(); // tap 2
   await expect(card).toBeHidden();
   await expect(page.getByText('« Gratin test » : À refaire.')).toBeVisible();

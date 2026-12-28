@@ -772,7 +772,7 @@ def _served_before(db: Session, week: Week) -> Iterator[tuple[date, Proposal]]:
     for w in db.scalars(select(Week).where(Week.start_date < week.start_date)):
         by_id = {x.id: x for x in w.proposals}
         for s in w.slots:
-            if s.proposal_id in by_id:
+            if s.proposal_id in by_id and s.rating != rating.SKIPPED:  # R-RATE-03
                 yield s.day, by_id[s.proposal_id]
 
 
@@ -1117,11 +1117,12 @@ def rate_slot(db: Session, week: Week, slot: Slot, value: str, comment: str, now
     recipe, comps = dish_of_slot(db, week, slot)
     if recipe is None and not comps:
         raise HTTPException(409, "no dish on this meal")
-    if value not in ("", *rating.RATINGS):
+    if value not in ("", rating.SKIPPED, *rating.RATINGS):
         raise HTTPException(422, "unknown rating")
-    slot.rating, slot.rating_comment = value, comment.strip()
+    eaten = value in rating.RATINGS
+    slot.rating, slot.rating_comment = value, comment.strip() if eaten else ""
     slot.rated_at = now if value else None
-    if not value:
+    if not eaten:  # R-RATE-03: nothing to say of the dish
         return
     if recipe is not None:
         recipe.status = value

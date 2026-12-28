@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from '@tanstack/react-router';
-import { Check, ChevronRight, Copy, Download, Loader2, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { Check, ChevronRight, Download, Loader2, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { EquipmentListEditor } from '@/components/Equipment';
 import { countryName, countryOptions, Flag } from '@/components/Flag';
@@ -19,7 +19,6 @@ import { Tip } from '@/components/ui/tooltip';
 import { WordListEditor } from '@/components/WordListEditor';
 import { errorText, useLang, useT } from '@/i18n';
 import {
-  type ApiToken,
   type AppConfig,
   api,
   DAY_KEYS,
@@ -33,11 +32,13 @@ import {
 } from '@/lib/api';
 import { useConfig, useSaveConfig } from '@/lib/hooks';
 import { useRowKeys } from '@/lib/rowKeys';
-import { bullets, cn, formatDate } from '@/lib/utils';
+import { bullets, cn } from '@/lib/utils';
 import extension from '../../../extension/manifest.json';
+import { CopyButton } from './admin/CopyButton';
 import { AiSection, SearchSection } from './admin/Providers';
 import { Section } from './admin/Section';
 import { SecuritySection } from './admin/Security';
+import { TokensSection } from './admin/Tokens';
 
 const csv = (xs: string[]) => xs.join(', ');
 const fromCsv = (s: string) =>
@@ -178,7 +179,7 @@ export function AdminPage() {
               <Prompts draft={draft} set={set} />
               <Notifications draft={draft} set={set} />
               <SecuritySection />
-              <Tokens />
+              <TokensSection />
               <ExtensionSection />
             </>
           )}
@@ -1213,111 +1214,5 @@ function ExtensionSection() {
       </ol>
       <p className="text-sm text-muted">{t('admin.extensionUpdate')}</p>
     </Section>
-  );
-}
-
-function Tokens() {
-  const t = useT();
-  const confirm = useConfirm();
-  const lang = useLang();
-  const qc = useQueryClient();
-  const tokens = useQuery({ queryKey: ['tokens'], queryFn: () => api.get<ApiToken[]>('/tokens') });
-  const [name, setName] = useState('');
-  const [scope, setScope] = useState<'read' | 'write'>('read');
-  const [created, setCreated] = useState<string | null>(null);
-  const create = useMutation({
-    mutationFn: () => api.post<ApiToken>('/tokens', { name, scope }),
-    onSuccess: (tok) => {
-      setCreated(tok.token ?? null);
-      setName('');
-      qc.invalidateQueries({ queryKey: ['tokens'] });
-    },
-  });
-  const remove = useMutation({
-    mutationFn: (id: number) => api.del(`/tokens/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['tokens'] }),
-  });
-  return (
-    <Section id="tokens" title={t('admin.tokens')} help={t('admin.tokensHelp')} note={t('admin.savedAtOnce')}>
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label={t('admin.tokenName')} hint={t('hint.tokenName')} className="w-56">
-          <Input value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Field label={t('admin.tokenScope')} hint={t('hint.tokenScope')} className="w-44">
-          <Select value={scope} onChange={(e) => setScope(e.target.value as 'read' | 'write')}>
-            <option value="read">{t('scope.read')}</option>
-            <option value="write">{t('scope.write')}</option>
-          </Select>
-        </Field>
-        <Button disabled={!name.trim()} onClick={() => create.mutate()}>
-          {t('admin.createToken')}
-        </Button>
-      </div>
-      {created && (
-        <div className="flex items-start gap-2 rounded-lg border border-success-border bg-success-soft p-3 text-sm text-success">
-          <p className="flex-1">
-            {t('admin.tokenOnce')} <code className="font-mono break-all">{created}</code>
-          </p>
-          <CopyButton text={created} />
-        </div>
-      )}
-      <SortableTable<ApiToken>
-        rows={tokens.data ?? []}
-        rowKey={(r) => r.id}
-        columns={[
-          { key: 'name', label: t('admin.tokenName'), value: (r) => r.name },
-          {
-            key: 'scope',
-            label: t('admin.tokenScope'),
-            value: (r) => r.scope,
-            render: (r) => t(`scope.${r.scope}`),
-          },
-          {
-            key: 'created',
-            label: t('admin.tokenCreated'),
-            value: (r) => r.created_at,
-            render: (r) => formatDate(r.created_at, lang),
-          },
-          {
-            key: 'actions',
-            label: '',
-            value: () => null,
-            className: 'w-14 text-right',
-            render: (r) => (
-              <Button
-                size="icon-sm"
-                variant="danger-ghost"
-                aria-label={t('common.delete')}
-                onClick={async () => {
-                  if (await confirm(deleteAsk(t, t('admin.confirmDeleteToken', { name: r.name }))))
-                    remove.mutate(r.id);
-                }}
-              >
-                <Trash2 />
-              </Button>
-            ),
-          },
-        ]}
-      />
-    </Section>
-  );
-}
-
-function CopyButton({ text }: { text: string }) {
-  const t = useT();
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      size="sm"
-      variant="success-outline"
-      onClick={async () => {
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      }}
-    >
-      {copied ? <Check /> : <Copy />}
-      {copied ? t('common.copied') : t('common.copy')}
-    </Button>
   );
 }

@@ -1,22 +1,100 @@
 # Itadaki
 
-Plans the family's weekly menu with an AI menu engine, then builds the shopping list.
+Itadaki plans the meals of a family: an AI composes the menu of the week from your own recipes and tastes, the shopping
+list follows, and a browser extension fills the cart of the store. Self-hosted, for one household, in French or English.
+
+**Contents**: [Features](#features) · [Stack](#stack) · [Chrome extension](#chrome-extension) · [Development](#development) ·
+[Configuration](#configuration) · [Access](#access) · [Deployment](#deployment)
 
 ## Features
-- Week of 14 meal slots, prefilled from a typical week; one engine proposal per free meal, selected in its row or dragged from a carousel of photo cards (mouse, finger or keyboard); « Semaine prête à » card, world tour of the countries and discoveries of the week.
-- Menu engine (LangGraph): the AI composes the week from a prepared list (recipes, composed plates, discoveries in stock), code checks the rules (allergies, equipment, times, duplicates, plus adjustable wishes on starches, proteins, season and repetition), an AI nutritionist and an AI red team review it, and only the criticised meals change, a bounded number of times. Profile of a meal (set in Administration, with its instruction for the AI), fixed meals by season, one meal proposed again with an instruction.
-- Time, effort and leftovers of each meal in the typical week: an ordinary evening gets a quick dish, a quiet one an elaborate dish or a discovery. The AI estimates the missing times and efforts once.
-- « The engine notes »: the rules are checked again after every change, without AI; the AI reads the menu again on request. One button puts the dishes of the week on the days that suit them best, without AI.
-- Discovery engine: complete recipes (quantities, steps, photo) found on the internet, best rated page first, stocked every night or on request, never a dish already known or rejected.
-- Composed plates: one protein, one starch, one to four vegetables and a sauce, with starter components. A plate rated « Make again » is kept, with its photo, and proposed first.
-- Shopping list computed from the placed meals, scaled to the number of guests: one line per ingredient (quantities summed, unit spellings merged), grouped by store category.
-- Products: invoices of Carrefour Drive (PDF) imported, scores and composition from Open Food Facts, dated prices in several stores, ingredients linked to products by the AI or by hand, packs and cost of the list in one or two orders, audit of the products by the AI.
-- Extension for Chrome that fills the cart of Carrefour Drive with the shopping list, in the browser and the session of the user, who pays: exact product by its barcode, otherwise another size or a choice among three.
-- Recipes (country, equipment, preparation and cooking times, photo, versions), imported from a web page, dish ideas and plate components.
-- Kitchen mode: quantities for the guests, one step at a time, timers, screen kept on.
-- Meals rated in two taps (Failed, To improve, Make again); the ratings reach the recipes and the menu engine. Morning reminder by Web Push (app added to the iPhone Home Screen).
-- Search everywhere (Cmd+K), printed menu in A5 on half an A4 sheet, day and night themes, French or English interface.
-- REST API (`/api`) and an MCP server (`/mcp`, Bearer token created in Administration): read everything, add and update recipes, plate components and dish ideas with a « write » token; nothing is deleted through it.
+
+### Menu of the week
+- **Week** of up to 14 meals, starting on the day of your choice, prefilled from a **typical week**: meals covered,
+  guests, most time and effort, leftovers, profile, fixed meals (all year or for some seasons).
+- **One proposal per free meal**: select it, reject it, or take another dish, at once without AI or with a wish
+  (« lighter »).
+- Dishes moved by **drag and drop** (mouse, finger, keyboard), put back in « To place », or swapped.
+- **Best days**: one button puts the dishes on the days that suit them best, without AI, and can be undone.
+- Number of guests per meal or for the whole week, **leftovers** to cook on purpose, meals outside tracking, events.
+- A fixed meal freed for one week, « Clear the menu », « Load the typical week ».
+- Side cards: progress of the week, **world tour** of the countries, discoveries, remarks on the menu.
+- **Printed menu**, A5 on half an A4 sheet.
+
+### Menu engine (AI)
+- The AI chooses in a list prepared by the app: known recipes, composed plates, discoveries in stock.
+- **Rules checked by code**, never broken: allergies and dislikes, missing appliances, time and effort of the meal,
+  duplicates, failed dishes.
+- **Adjustable wishes**: same starch or protein at most N times a week, no starch twice in a row, food in season,
+  weeks before a dish comes back, share of composed plates, number of discoveries, budget, calories.
+- An AI nutritionist and an AI red team review the menu; only the criticised meals change, a limited number of times.
+- **Profiles** of a meal (sport, treat, light, or your own), each with its instruction for the AI.
+- « **The engine notes** »: remarks computed again after every change, without AI; the AI reads the menu again on
+  request.
+- Progress shown step by step, cancelled at any time.
+
+### Recipes
+- Ingredients, steps, times, effort, country, equipment, tags, photo, notes, description.
+- **Import from a web page**; recipe written by the AI from a **dish idea**.
+- **Versions** of a recipe: dated, rated, compared with the main one, promoted when better.
+- AI help: suggest the steps, **review a recipe** against similar ones, estimate the missing times and efforts.
+- Thumbnails or table, filters that add up, « Add to my week ».
+- Tags that look alike found and merged.
+
+### Composed plates
+- One protein, one starch, one to four vegetables and a sauce, from **components** with quantities per person; about
+  40 starter components.
+- A plate rated « Make again » is kept with its photo and proposed first; a failed one never comes back.
+
+### Discoveries
+- **New recipes found on the internet**, complete (quantities, steps, photo), every night until the stock is full, or
+  on request.
+- Best rated page first, with a lowest rating and number of reviews.
+- Favoured countries and keywords, words never to propose, for all searches or for one.
+- Never a dish already known, rejected or failed; the appliances that were missing are counted.
+
+### Kitchen and ratings
+- **Kitchen mode**: quantities for the guests and the leftovers, one step at a time, timers, screen kept on.
+- **Meals rated in two taps**: Failed, To improve (and what to change), Make again. « Not made » when the meal was
+  skipped.
+- The ratings reach the recipes, the plates and the menu engine.
+- **Morning reminder** by notification, on the iPhone too (app added to the Home Screen).
+
+### Shopping list
+- Computed from the menu, scaled to the guests and the leftovers: **one line per ingredient**, units merged, grouped
+  by aisle.
+- Habits, consumables and a free notepad.
+- **In products**: packs to buy, cost, one or two orders when the second one is worth it.
+
+### Products and stores
+- **Invoices** of Carrefour Drive (PDF) imported: products and dated prices.
+- Health and environment scores, composition and photo from **Open Food Facts** and its sister bases.
+- Several **stores** per product, each with its link and the history of its prices.
+- Ingredients linked to products by the AI or by hand; a choice made by hand always wins.
+- **Audit** by the AI: what the composition shows, and better products in your stores.
+- **Review** by the AI of the name, brand, aisle and pack of the products, accepted one by one.
+
+### Cart of the store
+- **Chrome extension** that fills the cart of Carrefour Drive with the list, in your own browser and session. You
+  check and pay.
+- Exact product by its barcode, otherwise another size of it, or a choice among three, kept for the next weeks.
+- Never more than the list, even when it is run twice. No password kept, no AI.
+- Links to the search of the store for the rest, and for the other stores.
+
+### Whole app
+- **Search everywhere** (Cmd+K): recipes, components, ideas, weeks, shopping lists.
+- Day, night and automatic themes; computer, tablet and phone.
+- « What's new » by version, and a notice when the server has a newer one.
+
+### AI and search providers
+- **Any AI provider**: Anthropic, OpenAI, OpenRouter, or any OpenAI-compatible API, local servers included. Each keeps
+  its model and its key.
+- **Internet search**: Tavily, Brave Search, SearXNG, or Claude's own; all at once, in turn, or one with spares.
+- Prompts of the AI can be changed in Administration.
+
+### API and MCP server
+- REST API (`/api`) and **MCP server** (`/mcp`), with a token created in Administration.
+- An AI assistant reads the recipes, components, ideas, menus and shopping lists. With a « write » token, it adds and
+  updates recipes, components and ideas; it never deletes anything.
 
 ## Stack
 | Part | Tools |
@@ -32,7 +110,8 @@ opens a side panel, which asks for the address of Itadaki and a token created in
 products chosen in the store, « read » otherwise.
 
 Its files are in `extension/`: plain JavaScript, no build, copied as they are into the image. The panel compares its version
-with the one of Itadaki, and replaces its own files when the user accepts. Raise `version` in its manifest at each change.
+with the one of Itadaki, and replaces its own files when the user accepts. Brave does not allow it: the panel then says what
+to do by hand. Raise `version` in its manifest at each change.
 
 A store whose cart can be filled is described in `extension/stores.js`. The others only get links to their search.
 

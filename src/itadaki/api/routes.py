@@ -1082,7 +1082,7 @@ def slot_kitchen(
 
 
 class RatingIn(BaseModel):
-    rating: Literal["", "failed", "improve", "again"]  # R-RATE-01; "" clears it
+    rating: Literal["", "failed", "improve", "again", "skipped"]  # R-RATE-01, R-RATE-03 (not made); "" clears it
     comment: str = Field(default="", max_length=2000)
 
 

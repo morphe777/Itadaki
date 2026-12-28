@@ -195,6 +195,21 @@
     "message": "This is not the folder of the extension. Nothing was changed."
   },
   "updateFailed": {
-    "message": "The update failed. To be done by hand, from Itadaki."
+    "message": "This button could not update it. To be done by hand:"
+  },
+  "handDownload": {
+    "message": "Open Itadaki and download the extension."
+  },
+  "handUnzip": {
+    "message": "Unzip the file, and put what it holds in the folder « itadaki-extension » kept when installing, replacing the files."
+  },
+  "handRestart": {
+    "message": "Restart the extension with this button, then open this panel again."
+  },
+  "restart": {
+    "message": "Restart the extension"
+  },
+  "openItadaki": {
+    "message": "Open Itadaki"
   }
 }
