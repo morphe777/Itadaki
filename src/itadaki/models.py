@@ -342,6 +342,16 @@ class DiscoveryRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
+class ProductGroup(Base):
+    """R-LAST-07: products that meet the same need, whatever the brand: toilet paper, toothpaste."""
+
+    __tablename__ = "product_groups"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    name_key: Mapped[str] = mapped_column(String(80), unique=True)  # ingredients.key()
+    every: Mapped[int | None] = mapped_column(Integer, nullable=True)  # days, written by hand; None = the invoices
+
+
 class Product(Base):
     """R-PROD-01: a real article of a shop, known by its barcode when it has one."""
 
@@ -363,7 +373,13 @@ class Product(Base):
     # R-CLEAN-01: what the AI proposes: changes (field -> new value) and reason; {} = nothing.
     review: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # None = to be read (again)
+    checks: Mapped[int] = mapped_column(Integer, default=0)  # R-CLEAN-02: reviews passed since the card last changed
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("product_groups.id", ondelete="SET NULL"), nullable=True)
+    grouped: Mapped[bool] = mapped_column(default=False)  # asked to the AI, or said by the user: not asked again
+    alone: Mapped[bool] = mapped_column(default=False)  # R-LAST-07: out of its group, never replaced without asking
+    every: Mapped[int | None] = mapped_column(Integer, nullable=True)  # like the one of the group, when it counts alone
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    group: Mapped[ProductGroup | None] = relationship()
     offers: Mapped[list[ProductOffer]] = relationship(
         back_populates="product", cascade="all, delete-orphan", order_by="ProductOffer.id"
     )
@@ -460,10 +476,25 @@ class ProductAudit(Base):
     product: Mapped[Product] = relationship()
 
 
+class ProductCheck(Base):
+    """R-CLEAN-02: a review of the card of a product, and what it was based on."""
+
+    __tablename__ = "product_checks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    result: Mapped[str] = mapped_column(String(8))  # ok | changes | doubt
+    reason: Mapped[str] = mapped_column(Text, default="")
+    changes: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    sources: Mapped[list[str]] = mapped_column(JSON, default=list)  # addresses of the pages that prove it
+    decision: Mapped[str] = mapped_column(String(8), default="")  # "" | accepted | refused
+
+
 class ProductRun(Base):
     __tablename__ = "product_runs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     kind: Mapped[str] = mapped_column(String(8))  # link | audit | review
+    auto: Mapped[bool] = mapped_column(default=False)  # started by the night, not by the user
     status: Mapped[str] = mapped_column(String(10), default="running")  # running | done | failed | cancelled
     total: Mapped[int] = mapped_column(Integer, default=0)
     done: Mapped[int] = mapped_column(Integer, default=0)

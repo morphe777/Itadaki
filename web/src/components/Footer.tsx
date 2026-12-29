@@ -76,6 +76,13 @@ function stateParts(state: Meta['state'], lang: Lang, t: ReturnType<typeof useT>
         {t('footer.discoveryFailed')}
       </Link>,
     ]);
+  if (state.review?.error)
+    parts.push([
+      'review',
+      <Link key="review" to="/produits" search={{ tab: 'review' }} className={alert}>
+        {t('footer.reviewFailed')}
+      </Link>,
+    ]);
   return parts;
 }
 

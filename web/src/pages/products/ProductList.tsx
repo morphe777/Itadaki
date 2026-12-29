@@ -74,7 +74,7 @@ export function ProductList() {
             : filter === 'todo'
               ? !p.status
               : p.status === filter) &&
-          found(q, `${p.name} ${p.brand} ${p.section || t('prod.toClassify')} ${p.ean ?? ''}`),
+          found(q, `${p.name} ${p.brand} ${p.section || t('prod.toClassify')} ${p.group} ${p.ean ?? ''}`),
       ),
     [all, q, filter, t],
   );

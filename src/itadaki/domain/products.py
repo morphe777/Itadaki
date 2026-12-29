@@ -7,6 +7,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import combinations
+from statistics import median
 from typing import Any, Literal
 
 from itadaki.domain import ingredients, shopping, units
@@ -116,6 +117,15 @@ def packs(
     """R-PACK-01: how many packs cover a need. missing: % of a pack that may be missing before one more is bought."""
     n = share(quantity, unit, amount, amount_unit, weights)
     return Packs(1, False) if n is None else Packs(max(1, math.ceil(round(n - missing / 100, 6))), True)
+
+
+DEAR = 4  # times
+
+
+def doubtful(price: float, others: Sequence[float]) -> bool:
+    """R-PACK-02: so much dearer by the kilo than the other products of the ingredient that the size of its pack must
+    be wrong: « 100 g » for a bag of 700 g."""
+    return bool(others) and price > DEAR * median(others)
 
 
 def per_unit(price: float | None, amount: float | None, amount_unit: str) -> tuple[float, str] | None:
@@ -237,9 +247,11 @@ def _same_but_size(wanted: Item, found: Item) -> bool:
     return ratio is not None and 0.5 <= ratio <= 2
 
 
-def choose(wanted: Item, names: Sequence[str], shown: Sequence[Shown]) -> tuple[int | None, list[int]]:
+def choose(
+    wanted: Item, names: Sequence[str], shown: Sequence[Shown], ask: bool = False
+) -> tuple[int | None, list[int]]:
     """Among the results of a store: the one to take without asking (R-CHECK-02), and three to choose from (R-CART-05).
-    names: how the shopping list calls the product."""
+    names: how the shopping list calls the product. ask: nothing is taken without asking (R-LAST-07)."""
     same = [i for i, s in enumerate(shown) if _same_but_size(wanted, s.item)]
     if wanted.amount:
         same.sort(key=lambda i: abs(math.log(_ratio(wanted, shown[i].item) or 1)))
@@ -260,6 +272,8 @@ def choose(wanted: Item, names: Sequence[str], shown: Sequence[Shown]) -> tuple[
 
     orders = {i: order(i) for i in range(len(shown))}
     close = [i for i in sorted(orders, key=lambda i: orders[i]) if orders[i][2]]
+    if ask:
+        return None, list(dict.fromkeys([*same, *close]))[:3]
     return (same[0] if same else None), close[:3]
 
 

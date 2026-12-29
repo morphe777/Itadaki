@@ -1078,6 +1078,14 @@ function Stores({ draft, set }: SectionProps) {
           value={draft.audit_products}
           onChange={(audit_products) => set({ audit_products })}
         />
+        <NumberField
+          label={t('admin.reviewProducts')}
+          hint={t('hint.reviewProducts')}
+          min={0}
+          max={100}
+          value={draft.review_products}
+          onChange={(review_products) => set({ review_products })}
+        />
       </div>
     </Section>
   );

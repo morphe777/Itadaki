@@ -130,3 +130,20 @@ export function useSayHome(onDone?: (said: { names: string[]; home: Home }) => v
     onError: (e: Error) => toast(errorText(lang, e), { tone: 'error' }),
   });
 }
+
+/** R-CLEAN-02: the pages that prove it, by the name of their site. */
+export function Sources({ urls }: { urls: string[] }) {
+  return urls
+    .filter((u) => /^https?:/.test(u))
+    .map((u) => (
+      <a
+        key={u}
+        href={u}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-xs text-primary underline"
+      >
+        {new URL(u).hostname.replace(/^www\./, '')}
+      </a>
+    ));
+}

@@ -3,11 +3,13 @@ import {
   carouselPage,
   countries,
   discoveries,
+  moveOf,
   readiness,
   remarkOf,
   rowProposal,
   type SlotLike,
   tone,
+  toSort,
   weekGuests,
 } from '../../src/pages/week/stats';
 
@@ -126,4 +128,18 @@ test('engine remarks: a plain sentence from an older server stays readable', () 
   });
   const r = { position: 2, short: 'Riz', text: 'Trop de riz.' };
   expect(remarkOf(r)).toBe(r);
+});
+
+test('R-PROP-06: a swipe is far enough and mostly one way; the proposals follow the meals', () => {
+  expect([moveOf(120, 40), moveOf(-120, 40), moveOf(30, -130)]).toEqual(['select', 'reject', 'other']);
+  expect([moveOf(60, 0), moveOf(0, 200), moveOf(0, -40)]).toEqual([null, null, null]);
+  const p = (id: number, planned_position: number | null, status: 'proposed' | 'kept' = 'proposed') => ({
+    id,
+    status,
+    planned_position,
+    recipe_status: null,
+    source: 'known',
+  });
+  const order = toSort([p(1, null), p(2, 5), p(3, 1, 'kept'), p(4, 3)]);
+  expect(order.map((x) => x.id)).toEqual([4, 2, 1]);
 });

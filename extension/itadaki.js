@@ -23,8 +23,23 @@ export function client({ server, token }) {
     if (!r.ok) throw new ApiError(r.status);
     return r.json();
   };
+  /** R-INV-02: `pdf` is a Blob. */
+  const send = async (path, pdf) => {
+    const r = await fetch(`${server}/api${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/pdf' },
+      body: pdf,
+      credentials: 'omit',
+    });
+    if (!r.ok) throw new ApiError(r.status);
+    return r.json();
+  };
   const get = (path) => call(path);
-  const lines = (cart, item) => ({ store_id: cart.store.id, product_id: item.productId, item_ids: item.ids });
+  const lines = (cart, item) => ({
+    store_id: cart.store.id,
+    product_id: item.productId ?? null,
+    item_ids: item.ids,
+  });
   return {
     currentWeek: async () => (await get('/weeks/current')).start_date,
     /** null: this week was never opened in Itadaki. */
@@ -52,6 +67,8 @@ export function client({ server, token }) {
     /** R-CART-06: taken again the next weeks. */
     keep: (cart, item, found) =>
       call(`/weeks/${cart.weekId}/shopping/choice`, { ...lines(cart, item), found }),
+    /** @returns {{known: boolean}} known: it was there already. */
+    invoice: (cart, pdf) => send(`/invoices?store=${encodeURIComponent(cart.store.id)}`, pdf),
     /** R-CART-04: what the list looks like now, to compare with `seen` of the cart shown. */
     async look(start) {
       const week = await get(`/weeks/by-date/${start}`);

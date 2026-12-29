@@ -8,7 +8,9 @@ import { errorText, useLang, useT } from '@/i18n';
 import { api, type Product, type ProductReview } from '@/lib/api';
 import { ProductEditor } from './ProductEditor';
 import { useStartRun } from './RunBar';
-import { PRODUCTS, pack, useProductRun, useProducts } from './shared';
+import { PRODUCTS, pack, Sources, useProductRun, useProducts } from './shared';
+
+const BY_HAND = 50; // cards of one run, like the server
 
 type Reviewed = Product & { review: ProductReview };
 
@@ -58,7 +60,7 @@ export function ReviewList() {
           onClick={() => start.mutate({ kind: 'review' })}
         >
           <Sparkles />
-          {t('prod.review.start', { n: unread })}
+          {t('prod.review.start', { n: Math.min(unread, BY_HAND) })}
         </Button>
       </div>
       {shown.length === 0 && (
@@ -146,6 +148,11 @@ function ReviewCard({
         </dl>
       )}
       {reason && <p className="text-sm text-muted">{reason}</p>}
+      {p.checks[0]?.sources.length > 0 && (
+        <p className="flex flex-wrap gap-x-3">
+          <Sources urls={p.checks[0].sources} />
+        </p>
+      )}
     </Card>
   );
 }

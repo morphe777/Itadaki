@@ -112,6 +112,20 @@ class ProductCardOut(BaseModel):
     amount: float | None = Field(description="what one pack holds; null when not known")
     amount_unit: str = Field(description="empty without amount", json_schema_extra={"enum": ["", *PACK_UNITS]})
     reason: str = Field(description="what is wrong and why, in one short sentence; empty when ok")
+    proofs: list[int] = Field(
+        default_factory=list, description="n of the pages of web that prove the pack or the correction, 3 at most"
+    )
+
+
+class GroupOut(BaseModel):
+    id: str = Field(description="products[].id")
+    group: str = Field(description="what it is bought for, in a few words; empty when it is not clear")
+
+
+class GroupsOut(BaseModel):
+    """R-LAST-07"""
+
+    products: list[GroupOut]
 
 
 class ProductCardsOut(BaseModel):

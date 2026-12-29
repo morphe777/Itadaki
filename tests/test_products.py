@@ -5,19 +5,20 @@ from __future__ import annotations
 import sqlite3
 import threading
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from importlib import import_module
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from itadaki import openfoodfacts, shops
 from itadaki.domain import invoice, products
 from itadaki.domain.config import AppConfig
 from itadaki.domain.products import Item, StoreRule
 from itadaki.engine import service
-from itadaki.engine.schemas import ProductCardOut, ProductCardsOut
+from itadaki.engine.schemas import GroupsOut, ProductCardOut, ProductCardsOut
 from itadaki.engine.websearch import ImageResult, WebResult
+from itadaki.models import ProductRun
 from tests import invoice_pdf
 from tests.conftest import NOW
 from tests.test_api import configure, open_week
@@ -803,8 +804,8 @@ def test_R_INV_01_a_better_invoice_gives_the_aisle_that_was_missing(client):
 def test_R_CLEAN_01_corrections_are_proposed_then_accepted_or_refused(client, box):
     send(client)
     p = by_ean(client)
-    client.put(f"/api/products/{p[MILK]['id']}", json={"name": "Lait test vrac", "ean": MILK, "status": "approved"})
-    assert sum(x["to_review"] for x in client.get("/api/products").json()) == 3  # never an approved one
+    client.put(f"/api/products/{p[MILK]['id']}", json={"name": "Lait test vrac", "ean": MILK, "status": "rejected"})
+    assert sum(x["to_review"] for x in client.get("/api/products").json()) == 3  # never a rejected one
     out = run(client, "review")
     assert (out["status"], out["total"], out["done"], out["found"]) == ("done", 3, 3, 1)
     p = by_ean(client)
@@ -843,7 +844,8 @@ def test_R_CLEAN_01_an_answer_never_empties_a_card_nor_leaves_the_lists(client, 
     p = client.post("/api/products", json={"name": "Jus", "brand": "Marque A", "section": "Boissons"}).json()
     card = {"id": f"p{p['id']}", "ok": False, "name": "JUS", "brand": " ", "aisle": "Bar", "amount": 3}
     answer = ProductCardsOut(products=[ProductCardOut(**card, amount_unit="seau", reason="Code-barres douteux.")])
-    monkeypatch.setattr(box.llm, "structured", lambda **_: answer)
+    groups = GroupsOut(products=[])
+    monkeypatch.setattr(box.llm, "structured", lambda task, **_: groups if task == "product_groups" else answer)
     run(client, "review")
     review = client.get(f"/api/products/{p['id']}").json()["review"]
     assert (review["changed"], review["reason"]) == (False, "Code-barres douteux.")  # to be looked at by hand
@@ -894,3 +896,181 @@ def test_R_PROD_04_several_products_are_judged_at_once(client):
     reason = {p["id"]: p["reject_reason"] for p in client.get("/api/products").json()}
     assert (seen(), reason[ids[1]]) == ([""] * 3, "")
     assert judge(ids, "maybe").status_code == 422 and judge([], "").status_code == 422
+
+
+# ---------------------------------------------------------------- R-CLEAN-02: cards checked on the internet, and kept
+
+
+def clock(app, when):
+    app.state.clock = lambda: when
+
+
+def test_R_CLEAN_02_a_card_is_reviewed_twice_then_left_alone_until_it_changes(client, app, box):
+    body = {"name": "Riz test", "brand": "Marque A", "section": "Épicerie", "amount": 500, "amount_unit": "g"}
+    p = client.post("/api/products", json={**body, "status": "approved"}).json()
+    client.put(f"/api/products/{p['id']}/offers/carrefour", json={"price": 2})
+    url = f"/api/products/{p['id']}"
+
+    def due():
+        return client.get(url).json()["to_review"]
+
+    assert due()  # an approved product too: its pack may be wrong all the same
+    run(client, "review")
+    sent = next(x for t, x in box.llm.calls if t == "product_review")["products"][0]
+    assert sent["web"][0]["title"] == "Marque A Riz test" and sent["per_unit"] == {"price": 4, "unit": "kg"}
+    first = client.get(url).json()["checks"]
+    assert [(c["result"], len(c["sources"])) for c in first] == [("ok", 1)]
+    clock(app, NOW + timedelta(days=27))
+    assert not due()
+    clock(app, NOW + timedelta(days=28))
+    assert due()
+    run(client, "review")
+    clock(app, NOW + timedelta(days=400))
+    assert not due() and len(client.get(url).json()["checks"]) == 2
+    client.put(url, json={**body, "status": "approved", "remarks": "Bon"})
+    assert not due()  # the remarks are not the card
+    client.put(url, json={**body, "status": "approved", "amount": 1000})
+    assert due() and len(client.get(url).json()["checks"]) == 2  # what was done is still there
+
+
+def test_R_CLEAN_02_what_the_user_says_of_a_proposal_is_kept(client, app):
+    ids = [client.post("/api/products", json={"name": f"{n} vrac", "section": "Fruits"}).json()["id"] for n in "AB"]
+    run(client, "review")
+    for i, accept in zip(ids, (True, False), strict=True):
+        client.post("/api/products/review/decision", json={"product_ids": [i], "accept": accept})
+    a, b = (client.get(f"/api/products/{i}").json() for i in ids)
+    assert (a["name"], a["checks"][0]["decision"], a["checks"][0]["changes"]) == ("A", "accepted", {"name": "A"})
+    assert (b["name"], b["checks"][0]["decision"]) == ("B vrac", "refused")
+    clock(app, NOW + timedelta(days=28))
+    assert [client.get(f"/api/products/{i}").json()["to_review"] for i in ids] == [True, False]
+
+
+def test_R_CLEAN_02_no_card_passes_when_the_internet_does_not_answer(client, box):
+    p = client.post("/api/products", json={"name": "Riz", "section": "Épicerie"}).json()
+
+    def down(query):
+        raise RuntimeError("down")
+
+    box.web.search = down
+    assert run(client, "review")["status"] == "failed"
+    got = client.get(f"/api/products/{p['id']}").json()
+    assert (got["to_review"], got["checks"]) == (True, [])
+
+
+def test_R_CLEAN_02_some_cards_each_night_once(client, app):
+    ids = [client.post("/api/products", json={"name": f"P{n}", "section": "Fruits"}).json()["id"] for n in range(3)]
+    assert client.get("/api/config").json()["review_products"] == 0  # it costs calls to the AI: the user starts it
+    configure(client, review_products=2)
+    client.put("/api/secrets", json={"ai:anthropic": "sk-ant-invented-key-1234"})
+
+    def night(day, hour):
+        clock(app, datetime(2026, 12, day, hour - 1, 0, tzinfo=UTC))  # Paris is one hour ahead
+        app.state.review_tick()
+        for _ in range(300):
+            if (client.get("/api/products/run").json()["run"] or {}).get("status") != "running":
+                break
+            time.sleep(0.02)
+        return sum(bool(client.get(f"/api/products/{i}").json()["checks"]) for i in ids)
+
+    assert night(22, 3) == 0  # too early
+    assert night(22, 4) == 2
+    with app.state.db.sessions() as db, db.begin():  # started on the clock of the test
+        db.scalar(select(ProductRun)).started_at = datetime(2026, 12, 22, 3, 0, tzinfo=UTC)
+    assert night(22, 5) == 2  # once a night
+    assert night(22, 12) == 2
+    assert night(23, 4) == 3
+    configure(client, review_products=0)
+    client.post("/api/products", json={"name": "P4", "section": "Fruits"})
+    assert night(24, 4) == 3 and len(client.get("/api/products").json()) == 4
+    assert sum(p["to_review"] for p in client.get("/api/products").json()) == 1
+
+
+def test_R_LAST_07_the_ai_puts_products_of_the_same_need_together_once(client, box):
+    ids = [client.post("/api/products", json={"name": n}).json()["id"] for n in ("Savon doux", "Savon noir", "Riz")]
+    client.put(f"/api/products/{ids[1]}", json={"name": "Savon noir", "alone": True})
+    run(client, "review")
+    assert [client.get(f"/api/products/{i}").json()["group"] for i in ids] == ["Savon", "", "Riz"]
+    client.put(f"/api/products/{ids[2]}", json={"name": "Riz", "group": "Riz long"})
+    client.post("/api/products", json={"name": "Riz rond"})
+    run(client, "review")
+    asked = [x for t, x in box.llm.calls if t == "product_groups"][-1]
+    assert [p["name"] for p in asked["products"]] == ["Riz rond"] and asked["groups"] == ["Riz long", "Savon"]
+    assert client.get(f"/api/products/{ids[2]}").json()["group"] == "Riz long"
+    # Taken out of its group by the user, or a need the AI cannot tell: not asked again and again.
+    client.put(f"/api/products/{ids[2]}", json={"name": "Riz", "group": ""})
+    client.post("/api/products", json={"name": "Truc"})
+    box.llm.no_group = True
+    run(client, "review")
+    count = len([t for t, _ in box.llm.calls if t == "product_groups"])
+    client.put(f"/api/products/{ids[0]}", json={"name": "Savon très doux"})  # a card to review again
+    run(client, "review")
+    assert len([t for t, _ in box.llm.calls if t == "product_groups"]) == count
+    assert client.get(f"/api/products/{ids[2]}").json()["group"] == ""
+
+
+# ---------------------------------------------------------------- R-PACK-02: a pack that cannot be what its card says
+
+
+def test_R_PACK_02_so_much_dearer_by_the_kilo_the_pack_is_wrong():
+    assert products.doubtful(26.5, [2.06, 4.82])
+    assert not products.doubtful(16.95, [6.6, 7.0])
+    assert not products.doubtful(26.5, [])  # nothing to compare with
+
+
+def test_R_PACK_02_one_pack_of_a_doubtful_size_until_its_card_is_checked(client):
+    ids = []
+    for name, amount, price in (("Frites A", 100, 2.65), ("Frites B", 1500, 3.09), ("Frites C", 600, 2.89)):
+        body = {"name": name, "amount": amount, "amount_unit": "g", "section": "Épicerie"}
+        ids.append(client.post("/api/products", json=body).json()["id"])
+        client.put(f"/api/products/{ids[-1]}/offers/carrefour", json={"price": price})
+    client.put("/api/ingredients", json={"name": "Frites", "product_ids": ids})
+    wid = client.post("/api/weeks/by-date/2026-12-29").json()["id"]
+    body = {"name": "Frites", "quantity": 720, "unit": "g"}
+    out = client.post(f"/api/weeks/{wid}/shopping/items", json=body).json()
+
+    def seen(out):
+        [line] = out["products"]["lines"].values()
+        return [(c["packs"], c["sure"], c["doubtful"]) for c in line["choices"]]
+
+    assert seen(out) == [(1, False, True), (1, True, False), (2, True, False)]
+    run(client, "review")  # really that dear: the internet says so
+    assert seen(client.get(f"/api/weeks/{wid}/shopping").json())[0] == (8, True, False)
+
+
+# ---------------------------------------------------------------- R-SHOP-07, R-CART-10
+
+
+def test_R_SHOP_07_a_product_is_added_by_packs(client):
+    body = {"name": "Œufs test", "amount": 6, "amount_unit": "pièce", "section": "Crèmerie"}
+    p = client.post("/api/products", json=body).json()["id"]
+    wid = client.post("/api/weeks/by-date/2026-12-29").json()["id"]
+
+    def packs(n):
+        out = client.put(f"/api/weeks/{wid}/shopping/products/{p}", json={"packs": n})
+        assert out.status_code == 200, out.text
+        lines = out.json()["products"]["lines"]
+        return [(i["name"], i["quantity"], lines[str(i["id"])]["choices"][0]["packs"]) for i in out.json()["items"]]
+
+    assert packs(1) == [("Œufs test", 1, 1)]
+    assert packs(3) == [("Œufs test", 3, 3)]  # packs, not eggs
+    assert packs(0) == [] and packs(0) == []
+    assert client.put(f"/api/weeks/{wid}/shopping/products/{p}", json={"packs": 100}).status_code == 422
+    assert client.put(f"/api/weeks/{wid}/shopping/products/999", json={"packs": 1}).status_code == 404
+
+
+def test_R_CART_10_a_line_without_a_product_takes_the_one_put_in_the_cart(client):
+    wid = client.post("/api/weeks/by-date/2026-12-29").json()["id"]
+    item = client.post(f"/api/weeks/{wid}/shopping/items", json={"name": "éponges"}).json()["items"][0]["id"]
+    found = {"ean": "2000000000602", "name": "Éponge verte", "size": "3 pièces", "price": 1.5}
+    body = {"item_ids": [item], "store_id": "carrefour", "found": found}
+    out = client.post(f"/api/weeks/{wid}/shopping/choice", json=body)
+    assert out.status_code == 200, out.text
+    line = client.get(f"/api/weeks/{wid}/shopping").json()["products"]["lines"][str(item)]
+    assert [c["name"] for c in line["choices"]] == ["Éponge verte"]
+
+
+def test_R_LAST_07_a_product_that_counts_alone_is_asked_not_replaced():
+    wanted = products.Item("Dentifrice doux", "Marque A", "1", 75, "ml")
+    shown = [products.Shown(products.Item("Dentifrice doux", "Marque A", "2", 100, "ml"), False)]
+    assert products.choose(wanted, ["dentifrice"], shown) == (0, [0])
+    assert products.choose(wanted, ["dentifrice"], shown, ask=True) == (None, [0])

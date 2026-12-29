@@ -148,7 +148,7 @@ test('R-LINK-01: the AI links the ingredients, the user has the last word', asyn
 test('R-ORDER-01: the shopping list shows the products, the packs and the order', async ({ page }) => {
   await login(page);
   await page.goto('/courses');
-  await page.getByTestId('notepad').fill('Riz test');
+  await page.getByTestId('add-product').fill('Riz test');
   await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
   const row = page.getByRole('row').filter({ has: page.locator('input[value="Riz test"]') });
   await row.getByRole('button', { name: 'Produit à choisir' }).click();
@@ -404,21 +404,35 @@ test('R-SHOP-05..07: the aisle of the product, a ticked consumable at once, a pr
   };
   await make('Savon choisi', 'approved');
   await make('Savon à juger', '');
+  await make('Savon rejeté', 'rejected');
   await page.request.post('/api/weeks/by-date/2028-06-06', { data: {} });
   await page.goto('/courses?start=2028-06-06');
-  await page.getByRole('button', { name: 'Ajouter un produit' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Ajouter un produit' });
-  const rows = dialog.getByTestId('pick-list').getByRole('listitem');
-  await dialog.getByRole('searchbox').fill('savon marque');
-  await expect(rows).toHaveCount(2);
-  await dialog.getByRole('combobox', { name: 'Afficher' }).selectOption({ label: 'Validés seulement' });
-  await expect(rows).toHaveCount(1);
-  await dialog.getByRole('button', { name: 'Ajouter à la liste : Savon choisi' }).click();
-  await expect(rows.getByText('Sur la liste')).toBeVisible(); // the window stays, for the next one
+  const field = page.getByRole('combobox', { name: 'Ajouter un produit' });
+  const rows = page.getByTestId('pick-list').getByRole('listitem');
+  await field.fill('savon marque');
+  await expect(rows).toHaveCount(2); // never a rejected one
+  await rows.getByRole('button', { name: 'Ajouter à la liste : Savon choisi' }).click();
+  const more = rows.getByRole('button', { name: 'Un paquet de plus : Savon choisi' });
+  await more.click(); // the window stays; several taps in a row count
+  await more.click();
+  await expect(rows.getByTestId('packs')).toHaveText('3');
   await shot(page, 'pick');
   await page.keyboard.press('Escape');
+  await expect(rows).toHaveCount(0);
   const row = page.getByRole('row').filter({ has: page.locator('input[value="Savon choisi"]') });
   await expect(row.getByRole('combobox', { name: 'Catégorie' })).toHaveValue('Hygiène');
+  await expect(row.getByRole('textbox', { name: 'Quantité' })).toHaveValue('3');
+  await expect(row.getByText('3 × Savon choisi')).toBeVisible();
+  // The keyboard: down to a product, or straight to « Enter » for the text as it is.
+  await field.fill('savon');
+  await field.press('ArrowDown');
+  await field.press('Enter');
+  await expect(rows.getByTestId('packs').first()).toBeVisible();
+  await field.fill('savon du voyage');
+  await expect(page.getByRole('button', { name: 'Ajouter « savon du voyage » tel quel' })).toBeVisible();
+  await field.press('Enter');
+  await expect(page.locator('input[value="savon du voyage"]')).toBeVisible();
+  await expect(field).toHaveValue('');
 
   const box = page.getByRole('checkbox', { name: 'Lessive' });
   const soap = page.locator('input[value="Lessive"]');
@@ -436,4 +450,50 @@ test('R-SHOP-05..07: the aisle of the product, a ticked consumable at once, a pr
   await box.click();
   await expect(soap).toHaveCount(0);
   await expect(box).not.toBeChecked();
+});
+
+test('R-LAST-07, R-CLEAN-02: the need a product meets, how often it is bought, and its checks', async ({
+  page,
+}) => {
+  await login(page);
+  const make = async (name: string, more = {}) => {
+    const data = { name, section: 'Hygiène', ...more };
+    const p = await (await page.request.post('/api/products', { data })).json();
+    const r = await page.request.put(`/api/products/${p.id}`, { data });
+    expect(r.ok()).toBe(true);
+  };
+  await make('Dentifrice bleu', { group: 'Dentifrice e2e' });
+  await make('Dentifrice vert');
+  const open = async (name: string) => {
+    await page.goto('/produits');
+    await page.getByRole('searchbox').first().fill(name);
+    await page.getByRole('button', { name }).click();
+    return page.getByRole('dialog', { name });
+  };
+  let card = await open('Dentifrice vert');
+  await expect(card.getByText('Pas encore vérifiée.')).toBeVisible();
+  await card.getByLabel('Produits équivalents').fill('dentif');
+  await card.getByRole('option', { name: 'Dentifrice e2e' }).click();
+  await expect(card.getByText('Compté avec 1 produit(s) : Dentifrice bleu')).toBeVisible();
+  await card.getByLabel('Racheté tous les … jours').fill('30');
+  await shot(page, 'often');
+  await card.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(card).toHaveCount(0);
+
+  card = await open('Dentifrice bleu'); // written once, for both
+  const days = card.getByLabel('Racheté tous les … jours');
+  await expect(days).toHaveValue('30');
+  await card.getByRole('button', { name: "Revenir à l'automatique" }).click();
+  await expect(days).toHaveValue('');
+  await card.getByLabel(/^Ce produit précisément/).check();
+  await card.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(card).toHaveCount(0);
+
+  await page.goto('/produits?tab=review');
+  await page.getByRole('button', { name: /^Relire les fiches/ }).click();
+  await expect(page.getByTestId('product-run')).toContainText('Dernière relecture');
+  card = await open('Dentifrice bleu');
+  await expect(card.getByTestId('checks')).toContainText('Conforme');
+  await expect(card.getByTestId('checks').getByRole('link')).toHaveText('recettes.example.test');
+  await shot(page, 'checks');
 });

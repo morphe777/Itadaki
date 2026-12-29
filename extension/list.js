@@ -23,7 +23,8 @@ export function cartOf(shopping, products, storeId) {
     if (line?.ignored) continue;
     const choices = (line?.choices ?? []).filter((c) => known.get(c.product_id)?.ean);
     const sold = (c) => known.get(c.product_id).offers.some((o) => o.store_id === storeId);
-    const choice = choices.find(sold) ?? choices[0];
+    // R-LAST-07: a product that counts alone is never replaced without asking.
+    const choice = choices[0]?.alone ? choices[0] : (choices.find(sold) ?? choices[0]);
     if (!choice) {
       missing.push({ ids: [item.id], lines: [item.name] });
       continue;

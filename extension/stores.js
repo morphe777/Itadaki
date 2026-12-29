@@ -5,6 +5,7 @@ export const SHOPS = {
   'carrefour.fr': {
     origin: 'https://www.carrefour.fr',
     cart: '/cart/driveclcv',
+    orders: '/mon-compte/mes-commandes',
     search: '/s?q={q}', // when Itadaki has no search address for it
     // For page.js, inside the page: text only. `ean`: the barcode in the address of a product. The others: what a
     // product shows in a list of results.

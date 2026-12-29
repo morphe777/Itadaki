@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Check,
   Clock,
+  GalleryHorizontalEnd,
   GripVertical,
   RefreshCw,
   Soup,
@@ -52,6 +53,7 @@ export function ProposalsSection({
   onClear,
   onPlace,
   placing,
+  onSort,
 }: {
   week: Week;
   placedIds: Set<number>;
@@ -63,6 +65,8 @@ export function ProposalsSection({
   onClear: () => void;
   onPlace: () => void;
   placing: boolean;
+  /** R-PROP-06: one after the other, on a phone. */
+  onSort: () => void;
 }) {
   const t = useT();
   const [tab, setTab] = useState<Tab>('all');
@@ -88,6 +92,12 @@ export function ProposalsSection({
             )}
           </TabsList>
         </Tabs>
+        {pending && (
+          <Button variant="primary" className="lg:hidden" disabled={running} onClick={onSort}>
+            <GalleryHorizontalEnd />
+            {t('sort.open')}
+          </Button>
+        )}
         <div className="flex items-center gap-1">
           {current === 'toPlace' && (
             <Tip title={t('wk.placeAll')} label={t('wk.placeHint')}>

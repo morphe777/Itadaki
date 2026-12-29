@@ -30,7 +30,9 @@ export function choiceOf(
   const choices = view.lines[itemId]?.choices ?? [];
   const order = view.plan?.[plan] ?? view.plan?.best;
   const store = order?.lines[itemId];
-  const sold = store ? choices.find((c) => c.stores[store]) : undefined;
+  // R-LAST-07: a product that counts alone is never replaced without asking.
+  const offered = choices[0]?.alone ? choices.slice(0, 1) : choices;
+  const sold = store ? offered.find((c) => c.stores[store]) : undefined;
   return sold ? { choice: sold, store } : choices[0] ? { choice: choices[0] } : null;
 }
 
@@ -172,6 +174,7 @@ export function LineProduct({
         ? [
             `${c.sure ? '' : '≈ '}${c.packs} × ${c.name}`,
             pack(c),
+            c.doubtful && t('prod.doubtful'),
             at &&
               found?.store &&
               `${stores.find((s) => s.id === found.store)?.name ?? found.store} ${money(at.cost)}`,
@@ -181,7 +184,16 @@ export function LineProduct({
         : t(state?.ignored ? 'home.never' : 'prod.toChoose')}
     </button>
   );
-  return c ? <Tip title={[c.name, c.brand].filter(Boolean).join(' · ')}>{line}</Tip> : line;
+  return c ? (
+    <Tip
+      title={[c.name, c.brand].filter(Boolean).join(' · ')}
+      label={c.doubtful ? t('prod.doubtfulWhy') : undefined}
+    >
+      {line}
+    </Tip>
+  ) : (
+    line
+  );
 }
 
 /** R-LAST-03: « Is there any left? », or what the invoices say of it. */

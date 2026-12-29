@@ -42,6 +42,7 @@ import { HowItWorks } from './week/HowItWorks';
 import { WeekOptions } from './week/Options';
 import { PlateDialog } from './week/Plate';
 import { Discoveries, EngineCard, EngineSays, FailedCard, ReadyCard, WorldTour } from './week/Side';
+import { SortProposals } from './week/Sort';
 import { dateLocale, dayMeal, mealLabel, shortDate, useWeekActions } from './week/shared';
 import { rowProposal } from './week/stats';
 
@@ -114,6 +115,7 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
     setPlate(null);
   };
   const [help, setHelp] = useState(false);
+  const [sorting, setSorting] = useState(false); // R-PROP-06
   const [redo, setRedo] = useState<Slot | null>(null);
   const [remarksOpen, setRemarksOpen] = useState(false);
   const [pointed, setPointed] = useState<number[]>([]); // meals of the remark under the pointer
@@ -387,8 +389,25 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
           onClear={() => a.clear.mutate(undefined)}
           onPlace={() => a.place.mutate(undefined)}
           placing={a.place.isPending}
+          onSort={() => setSorting(true)}
         />
       </div>
+      {sorting && (
+        <SortProposals
+          week={w}
+          onMove={(p, move) =>
+            move === 'select'
+              ? a.select.mutateAsync(p)
+              : move === 'other'
+                ? a.other.mutateAsync(p)
+                : a.setStatus.mutateAsync({ id: p.id, status: 'rejected' })
+          }
+          onUndo={(p) => a.setStatus.mutateAsync({ id: p.id, status: 'proposed' })}
+          onList={() => selectAll.mutate()}
+          listing={selectAll.isPending}
+          onClose={() => setSorting(false)}
+        />
+      )}
       <DragOverlay dropAnimation={null}>{dragged ? <DragPreview proposal={dragged} /> : null}</DragOverlay>
       <PrintMenu week={w} byId={byId} />
       {help && <HowItWorks onClose={() => setHelp(false)} />}

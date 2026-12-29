@@ -317,6 +317,7 @@ test('week: same width at noon and in the evening, every cell drawn, menu by a r
   await page.getByTestId('slot-2').click({ button: 'right', position: { x: 20, y: 10 }, force: true });
   await expect(item).toHaveCount(1);
   await item.click();
+  await expect(page.getByLabel(/^Repas hors suivi/)).toBeFocused(); // opened: a click outside is heard
   await page.getByLabel(/^Repas hors suivi/).fill('Restes e2e');
   await page.mouse.click(10, 450);
   await expect(page.getByTestId('slot-2').getByText('Restes e2e')).toBeVisible();

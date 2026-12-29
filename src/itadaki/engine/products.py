@@ -11,7 +11,9 @@ import logging
 import re
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from datetime import time as clock_time
 from functools import partial
 from typing import Any
 
@@ -22,10 +24,12 @@ from sqlalchemy.orm import Session
 from itadaki import products as store
 from itadaki.domain import products as rules
 from itadaki.domain.config import AppConfig
+from itadaki.domain.week import PARIS
+from itadaki.engine.discovery import Web
 from itadaki.engine.llm import LLM
 from itadaki.engine.prompts import prompt
-from itadaki.engine.schemas import AuditOut, LinksOut, ProductCardOut, ProductCardsOut
-from itadaki.models import Product, ProductAudit, ProductRun, Week
+from itadaki.engine.schemas import AuditOut, GroupsOut, LinksOut, ProductCardOut, ProductCardsOut
+from itadaki.models import Product, ProductAudit, ProductCheck, ProductGroup, ProductRun, Week
 from itadaki.openfoodfacts import Busy, OpenFoodFacts
 from itadaki.services import get_config
 
@@ -33,7 +37,12 @@ log = logging.getLogger("itadaki.products")
 
 Sessions = Callable[[], Any]
 BATCH = 30  # ingredients in one question to the AI
-CARDS = 20  # products in one question of a review
+CARDS = 10  # products in one question of a review
+BY_HAND = 50  # R-CLEAN-02: cards of a review started by the user
+PROOFS = 5  # pages found on the internet shown to the AI for one product
+GROUPS = 100  # products in one question about what they are bought for
+NIGHT = (4, 7)  # R-CLEAN-02: from 4 to 7 in the morning, Paris time
+RETRY = timedelta(hours=1)
 FOUND_BATCH = 10  # ingredients whose products come from the shops
 HITS = 6  # products of a shop search shown to the AI
 CANDIDATES = 6  # products compared to the audited one
@@ -48,15 +57,44 @@ class Cancelled(Exception):
 # ---------------------------------------------------------------- runs
 
 
-def start_run(sessions: Sessions, kind: str) -> int:
+def start_run(sessions: Sessions, kind: str, auto: bool = False) -> int:
     with sessions() as db, db.begin():
         if db.scalar(select(ProductRun).where(ProductRun.status == "running")) is not None:
             raise HTTPException(409, "a product run is already going on")
-        run = ProductRun(kind=kind)
+        run = ProductRun(kind=kind, auto=auto)
         db.add(run)
         db.flush()
         run_id: int = run.id
     return run_id
+
+
+def review_due(db: Session, now: datetime) -> bool:
+    """R-CLEAN-02: is it time for the review of the night? Once a night; tried again an hour after a failure."""
+    here = now.astimezone(PARIS)
+    if not NIGHT[0] <= here.hour < NIGHT[1] or not get_config(db).review_products:
+        return False
+    if db.scalar(select(ProductRun).where(ProductRun.status == "running")) is not None:
+        return False
+    midnight = datetime.combine(here.date(), clock_time(), PARIS).astimezone(UTC)
+    last = db.scalar(
+        select(ProductRun)
+        .where(ProductRun.auto, ProductRun.started_at >= midnight)
+        .order_by(ProductRun.id.desc())
+        .limit(1)
+    )
+    if last is not None and (last.status != "failed" or last.started_at > now - RETRY):
+        return False
+    return bool(store.to_review(db, now)) or bool(_ungrouped(db))
+
+
+def _ungrouped(db: Session) -> list[Product]:
+    return list(
+        db.scalars(
+            select(Product)
+            .where(Product.grouped.is_(False), Product.alone.is_(False), Product.status != rules.REJECTED)
+            .order_by(Product.id)
+        )
+    )
 
 
 def cancel_run(db: Session) -> None:
@@ -193,24 +231,57 @@ class _Run:
             self._save(x["key"], bought_ids, a, x["units"])
             self.step(done=1, found=int(bool(bought_ids)))
 
-    # ------------------------------------------------ R-CLEAN-01
+    # ------------------------------------------------ R-LAST-07
 
-    def review(self) -> None:
+    def group(self) -> None:
+        """Products that meet the same need are put together, once; the user has the last word."""
         with self.sessions() as db:
             cfg = get_config(db)
-            ids = [p.id for p in store.to_review(db)]
+            todo = [(p.id, {"id": f"p{p.id}", "name": p.name, "brand": p.brand}) for p in _ungrouped(db)]
+        for start in range(0, len(todo), GROUPS):
+            batch = todo[start : start + GROUPS]
+            self.step(current=batch[0][1]["name"])
+            with self.sessions() as db:
+                known = list(db.scalars(select(ProductGroup.name).order_by(ProductGroup.name)))
+            out = self.llm.structured(
+                task="product_groups",
+                system=prompt(cfg.prompts, "product_groups"),
+                payload={"groups": known, "products": [card for _, card in batch]},
+                schema=GroupsOut,
+            )
+            answers = {x.id: x.group for x in out.products}
+            with self.sessions() as db, db.begin():
+                for i, card in batch:
+                    p = db.get(Product, i)
+                    if p is not None and not p.grouped and not p.alone:  # not changed meanwhile
+                        p.grouped = True
+                        p.group = store.group_named(db, answers.get(card["id"], ""))
+
+    # ------------------------------------------------ R-CLEAN-01, R-CLEAN-02
+
+    def review(self, web: Web | None, limit: int) -> None:
+        with self.sessions() as db:
+            cfg = get_config(db)
+            ids = [p.id for p in store.to_review(db, self.now)][:limit]
         self.step(total=len(ids))
+        self.group()
         aisles = cfg.shopping_categories
         for start in range(0, len(ids), CARDS):
             batch = ids[start : start + CARDS]
             with self.sessions() as db:
-                # Deleted, approved or rejected since the start: no longer to be read.
-                rows = [p for i in batch if (p := db.get(Product, i)) is not None and not p.status]
+                # Deleted or rejected since the start: no longer to be read.
+                rows = [p for i in batch if (p := db.get(Product, i)) is not None and p.status != rules.REJECTED]
                 asked = {p.id: _state(p) for p in rows}
                 cards = [_review_card(db, p, aisles) for p in rows]
+                # With its barcode, the page of this very pack is found (measured on 3 products).
+                words = [" ".join(x for x in (p.brand, p.name, p.ean) if x) for p in rows]
             found = 0
             if cards:
                 self.step(current=cards[0]["name"])
+                proofs = self._proofs(web, words)
+                for card, pages in zip(cards, proofs, strict=True):
+                    card["web"] = [{"n": n, "url": u, "title": h, "text": x} for n, (u, h, x) in enumerate(pages)]
+                self.step()  # a « Cancel » is heard before the AI is asked
                 out = self.llm.structured(
                     task="product_review",
                     system=prompt(cfg.prompts, "product_review"),
@@ -218,20 +289,57 @@ class _Run:
                     schema=ProductCardsOut,
                 )
                 answers = {x.id: x for x in out.products}
-                found = self._save_reviews(asked, answers, aisles)
+                urls = {i: [p[0] for p in pages] for i, pages in zip(asked, proofs, strict=True)}
+                found = self._save_reviews(asked, answers, aisles, urls)
             self.step(done=len(batch), found=found)
 
-    def _save_reviews(self, asked: dict[int, Any], answers: dict[str, ProductCardOut], aisles: list[str]) -> int:
+    def _proofs(self, web: Web | None, words: list[str]) -> list[list[tuple[str, str, str]]]:
+        """What the internet says of each product: address, title, text. A search that fails leaves the card with Open
+        Food Facts; when they all fail the run does, or cards would pass without having been checked."""
+        if web is None:
+            return [[] for _ in words]
+
+        def one(query: str) -> list[tuple[str, str, str]] | None:
+            try:
+                return [
+                    (r.url, r.title[:200], (r.snippet or _text(web, r.url))[:400]) for r in web.search(query)[:PROOFS]
+                ]
+            except Exception as exc:
+                log.warning("product_search_failed", extra={"query": query, "error": str(exc)})
+                return None
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            out = list(pool.map(one, words))
+        if words and all(x is None for x in out):
+            raise RuntimeError("every search provider failed")
+        return [x or [] for x in out]
+
+    def _save_reviews(
+        self, asked: dict[int, Any], answers: dict[str, ProductCardOut], aisles: list[str], urls: dict[int, list[str]]
+    ) -> int:
         found = 0
         with self.sessions() as db, db.begin():
             for i, state in asked.items():
                 p, a = db.get(Product, i), answers.get(f"p{i}")
-                if a is None or p is None or p.status or _state(p) != state:  # changed meanwhile: for the next review
+                # Changed meanwhile: for the next review.
+                if a is None or p is None or p.status == rules.REJECTED or _state(p) != state:
                     continue
                 changes = {} if a.ok else _changes(p, a, aisles)
                 reason = " ".join(a.reason.split())
                 p.reviewed_at = self.now
                 p.review = {"changes": changes, "reason": reason} if not a.ok and (changes or reason) else {}
+                if not p.review:
+                    p.checks += 1
+                db.add(
+                    ProductCheck(
+                        product_id=i,
+                        created_at=self.now,
+                        result="ok" if not p.review else "changes" if changes else "doubt",
+                        reason=reason,
+                        changes=changes,
+                        sources=[urls[i][n] for n in dict.fromkeys(a.proofs) if 0 <= n < len(urls[i])][:3],
+                    )
+                )
                 found += bool(p.review)
         return found
 
@@ -321,6 +429,15 @@ class _Run:
         return None
 
 
+def _text(web: Web, url: str) -> str:
+    """The start of a page whose search result says nothing (Claude's own web search)."""
+    try:
+        return " ".join(web.page(url).text.split())
+    except Exception as exc:
+        log.info("product_page_refused", extra={"url": url, "error": str(exc)})
+        return ""
+
+
 def _grades(f: dict[str, Any]) -> tuple[int, int, int]:
     return rules.rank(rules.health(f.get("nutriscore", ""), f.get("nova"))), f.get("nova") or 5, rules.rank(f["green"])
 
@@ -386,10 +503,16 @@ def _review_card(db: Session, p: Product, aisles: list[str]) -> dict[str, Any]:
         "id": f"p{p.id}",
         "name": p.name,
         "brand": p.brand,
+        "ean": p.ean or "",
         "aisle": aisle,
         "amount": p.amount,
         "amount_unit": p.amount_unit,
     }
+    price = _own_price(p)
+    if price and (per := store.per_unit_dict(price["price"], p.amount, p.amount_unit)):
+        card["per_unit"] = {"price": round(per["price"], 2), "unit": per["unit"]}
+    if price:
+        card["price"] = price["price"]
     if p.section and not aisle:
         card["store_aisle"] = p.section
     if not re.search(r"[a-zà-ÿ]", p.name) and (before := store.before_on_invoice(db, p)):
@@ -462,16 +585,18 @@ def execute_run(
     *,
     week_id: int | None = None,
     product_id: int | None = None,
+    web: Web | None = None,
 ) -> None:
     run = _Run(sessions, run_id, llm, food, now)
     status, error = "done", ""
     try:
         with sessions() as db:
-            kind = db.get(ProductRun, run_id).kind
+            row = db.get(ProductRun, run_id)
+            kind, limit = row.kind, get_config(db).review_products if row.auto else BY_HAND
         if kind == "link":
             run.link(week_id)
         elif kind == "review":
-            run.review()
+            run.review(web, limit)
         else:
             run.audit(product_id)
     except Cancelled:

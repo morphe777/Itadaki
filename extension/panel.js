@@ -1,4 +1,5 @@
 // The side panel: settings, the products to buy, the filling and its result.
+import { compare, verdict } from './check.js';
 import { fillInstead, fillOne } from './fill.js';
 import { client } from './itadaki.js';
 import { inPage } from './page.js';
@@ -11,6 +12,8 @@ const $ = (id) => document.getElementById(id);
 const t = (key, ...values) => chrome.i18n.getMessage(key, values.map(String));
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const GOOD = ['ok', 'already'];
+const HAND = 1000; // ms between two looks at what is put in the cart by hand
+const ORDERS = 10; // orders and invoices looked at in one go
 
 let settings = {};
 let start = ''; // first day of the week shown
@@ -23,6 +26,9 @@ let note = ''; // said at the end of a filling
 const tabs = new Map(); // store -> its tab: Chrome only tells the address of the tabs of the stores we fill
 const ticks = new Set(); // lines of the list
 const results = new Map(); // line of the list -> what happened to its product: { kind, text, choices }
+let inCart = null; // R-CART-11: the products read in the cart of the store
+let gaps = null; // what differs between it and the list
+let byHandItem = null; // R-CART-10: the line looked for by hand
 const given = new Map(); // barcode -> first line -> packs: two products may be replaced by the same one
 
 class Stopped extends Error {}
@@ -159,12 +165,29 @@ function link(item, text) {
     onclick(e) {
       if (running || e.ctrlKey || e.metaKey || e.shiftKey) return; // in a new tab: ours is busy
       e.preventDefault();
+      byHandItem = item; // R-CART-10: what is put in the cart now is for this line
       visit(href).catch(console.error);
     },
   });
 }
 
 const euros = (price) => price.toLocaleString(t('locale'), { style: 'currency', currency: 'EUR' });
+
+/** R-CART-05: a choice, and its page at the store to look at it before. */
+const choice = (item, found) =>
+  node(
+    'div',
+    { className: 'pick' },
+    choiceButton(item, found),
+    found.url?.startsWith(`${shop.origin}/`) &&
+      node('a', {
+        href: found.url,
+        target: '_blank',
+        rel: 'noopener',
+        textContent: t('open'),
+        ariaLabel: `${t('open')} : ${found.name}`,
+      }),
+  );
 
 const choiceButton = (item, found) =>
   node(
@@ -223,7 +246,7 @@ const failedLine = (item) => {
     link(item, item.name),
     document.createTextNode(` × ${item.packs}`),
     result && node('small', { textContent: result.text }),
-    ...(result?.choices ?? []).map((found) => choiceButton(item, found)),
+    ...(result?.choices ?? []).map((found) => choice(item, found)),
   );
 };
 
@@ -242,7 +265,12 @@ function draw() {
   const at = document.activeElement?.matches('#lines input') ? document.activeElement.value : null;
   section('ready', fills ? ready : [], 'ready', readyLine);
   section('failed', fills ? ready.filter((x) => resultOf(x)?.kind === 'bad') : ready, 'failed', failedLine);
-  section('missing', cart?.missing ?? [], 'missing', (m) => node('li', {}, link(m, m.lines[0])));
+  section('missing', cart?.missing ?? [], 'missing', (m) => {
+    const result = resultOf(m);
+    const said = result && node('small', { className: result.kind, textContent: result.text });
+    return node('li', {}, link(m, m.lines[0]), said);
+  });
+  drawGaps();
   if (at !== null) document.querySelector(`#lines input[value="${at}"]`)?.focus();
 
   const stores = cart?.stores ?? [];
@@ -256,7 +284,8 @@ function draw() {
   const n = picked().length;
   $('fill').textContent = t('fill', n);
   $('fill').disabled = running || n === 0;
-  $('fill').hidden = $('see').hidden = Boolean(cart) && !fills;
+  for (const id of ['fill', 'see', 'check', 'invoices']) $(id).hidden = Boolean(cart) && !fills;
+  $('check').disabled = $('invoices').disabled = running || !cart;
   $('stop').hidden = !running;
   for (const b of document.querySelectorAll('#picks button, nav button, #open-settings, #see, #store'))
     b.disabled = running;
@@ -270,6 +299,7 @@ async function load(quiet = false) {
     cart = null;
     ticks.clear();
     results.clear();
+    gaps = inCart = byHandItem = null;
     say(t('loading'));
     draw();
   }
@@ -280,6 +310,7 @@ async function load(quiet = false) {
     const read = await api.cart(asked, settings.store);
     if (running || asked !== start) return; // meanwhile, the user moved on
     cart = read;
+    gaps = cart && inCart && compare(cart, inCart);
     given.clear(); // two lines with the same product are now one
     if (!cart) say(t('noWeek'));
     else if (!cart.store) say(t('noStore'));
@@ -330,9 +361,11 @@ let asked = 0;
 async function keep(item, { image, page, amount, amount_unit, packs, sure, ...found }) {
   try {
     await client(settings).keep(cart, item, found);
+    return true;
   } catch (e) {
     console.warn('choice not kept', e);
     note = e.status === 403 ? 'notKept' : 'keepFailed';
+    return false;
   }
 }
 
@@ -363,6 +396,20 @@ async function one({ item, found }, report) {
   return good;
 }
 
+function begin() {
+  stopped = false;
+  running = true;
+  note = '';
+  gaps = inCart = null;
+  $('report').hidden = true;
+}
+
+function diagnose(report) {
+  if (!report.length) return;
+  $('report').hidden = false;
+  $('report').querySelector('textarea').value = JSON.stringify(report, null, 1);
+}
+
 /** Fills the cart; what is asked meanwhile waits for its turn. */
 async function run(more) {
   for (const job of more) {
@@ -372,10 +419,7 @@ async function run(more) {
   jobs.push(...more);
   asked += more.length;
   if (running) return draw();
-  stopped = false;
-  running = true;
-  note = '';
-  $('report').hidden = true;
+  begin();
   const report = [];
   let good = 0;
   let job = null;
@@ -395,16 +439,210 @@ async function run(more) {
   }
   running = false;
   asked = 0;
-  if (report.length) {
-    $('report').hidden = false;
-    $('report').querySelector('textarea').value = JSON.stringify(report, null, 1);
-  }
+  diagnose(report);
   draw();
   if (report.length) {
     $('ready').open = false; // what is left to do comes first
     $('failed').open = true;
   }
 }
+
+// ---------------------------------------------------------------- by hand (R-CART-10)
+
+const bare = (ean) => ean.replace(/^0+/, '');
+
+/** This product, that the user put in the cart, is the one of this line. */
+async function attach(item, found) {
+  const { qty, ...product } = found;
+  setResult(item, { kind: 'good', text: t('handDone', qty ?? '?', found.name), ean: found.ean });
+  draw();
+  note = '';
+  if (bare(item.ean ?? '') !== bare(found.ean)) await keep(item, product);
+  if (note) say(t(note), true);
+}
+
+/** While the user looks for a product by hand: what they put in the cart is recognised. */
+async function watch() {
+  const item = byHandItem;
+  if (item && !running && cart && document.visibilityState === 'visible') {
+    try {
+      tabId = tabs.get(cart.store.id);
+      stopped = false;
+      const seen = (await ask('hand')) ?? [];
+      const said = resultOf(item);
+      const former = said?.ean && seen.find((x) => x.ean === said.ean);
+      // The first one put in the cart is the one of the line; another takes its place only once it is taken off.
+      const found = said?.ean && former?.qty !== 0 ? former : seen.find((x) => x.qty !== 0);
+      if (found && item === byHandItem && !running) {
+        const text = t('handDone', found.qty ?? '?', found.name);
+        if (said?.ean !== found.ean) await attach(item, found);
+        else if (said.text !== text) {
+          setResult(item, { ...said, text });
+          draw();
+        }
+      }
+    } catch (e) {
+      console.info('page not read, tried again soon', e);
+    }
+  }
+  setTimeout(watch, HAND);
+}
+
+// ---------------------------------------------------------------- the last check (R-CART-11)
+
+/** Reads a page again and again until it stays the same; a check for robots waits for the user. */
+async function settle(url, action, size) {
+  for (;;) {
+    await shop.go(url);
+    let same = 0;
+    let before = -1;
+    let seen = null;
+    for (let i = 0; i < 40 && same < (before > 0 ? 6 : 16); i++) {
+      seen = await ask(action).catch((e) => {
+        if (e instanceof Stopped) throw e;
+        console.info('page not ready', e);
+        return null;
+      });
+      const now = seen ? size(seen) : -1;
+      same = now === before ? same + 1 : 0;
+      before = now;
+      if (seen?.state === 'challenge' || seen?.challenge) break;
+      await sleep(250);
+    }
+    if (seen?.state !== 'challenge' && !seen?.challenge) return seen;
+    await pause('challenge');
+  }
+}
+
+/** One job at a time in the tab of the store: what it does, then what is said. */
+async function inStore(work) {
+  if (running || !cart?.store) return;
+  begin();
+  draw();
+  const report = [];
+  try {
+    tabId = (await storeTab()).id;
+    await work(report);
+  } catch (e) {
+    if (!(e instanceof Stopped)) console.error(e);
+    say(e instanceof Stopped ? t('stopped') : t('broken'), !(e instanceof Stopped));
+  }
+  running = false;
+  diagnose(report);
+  draw();
+}
+
+const outline = () => ask('outline').catch((e) => String(e));
+
+const checkCart = () =>
+  inStore(async (report) => {
+    say(t('checking'));
+    const all = new Map(); // a long page may forget its first products once scrolled
+    const seen = await settle(shop.origin + shopOf(cart.store).cart, 'cart', (s) => {
+      for (const p of s.items) all.set(p.ean, p);
+      return all.size;
+    });
+    const found = [...all.values()].filter((p) => p.qty !== 0);
+    if (!found.length && seen?.state !== 'nothing') {
+      report.push({ check: 'cart not read', page: await outline() });
+      return say(t('cartUnread'), true);
+    }
+    inCart = found;
+    gaps = compare(cart, found);
+    if (gaps.unread.length) report.push({ check: 'numbers not read', page: await outline() });
+    const said = verdict(gaps);
+    const n = ['absent', 'other', 'unread', 'free', 'extra'].reduce((a, k) => a + gaps[k].length, 0);
+    say(t({ ok: 'checkOk', more: 'checkMore', gaps: 'checkGaps' }[said], said === 'gaps' ? n : gaps.fine));
+    $('ready').open = false; // what differs comes first
+    $('gaps').open = true;
+  });
+
+/** The user says which product of the cart is the one of this line. */
+const attachSelect = (item) =>
+  gaps.extra.length > 0 &&
+  node(
+    'select',
+    {
+      ariaLabel: `${t('attach')} : ${item.lines[0]}`,
+      async onchange(e) {
+        const found = gaps.extra[Number(e.target.value)];
+        gaps.extra = gaps.extra.filter((x) => x !== found);
+        for (const k of ['free', 'absent']) gaps[k] = gaps[k].filter((x) => x !== item);
+        await attach(item, found);
+      },
+    },
+    node('option', { textContent: t('attach'), value: '', disabled: true, selected: true }),
+    ...gaps.extra.map((p, i) => node('option', { value: i, textContent: p.name })),
+  );
+
+function drawGaps() {
+  const rows = !gaps
+    ? []
+    : [
+        ...gaps.absent.map((x) => [x, x.name, t('gapAbsent', x.packs), attachSelect(x)]),
+        ...gaps.other.map(({ item, qty }) => [item, item.name, t('gapOther', qty, item.packs)]),
+        ...gaps.unread.map((x) => [x, x.name, t('gapUnread', x.packs)]),
+        ...gaps.free.map((x) => [x, x.lines[0], t('gapFree'), attachSelect(x)]),
+        ...gaps.extra.map((x) => [null, x.name, t('gapExtra', x.qty ?? '?')]),
+      ];
+  section('gaps', rows, 'gaps', ([item, name, text, more]) =>
+    node(
+      'li',
+      {},
+      item ? link(item, name) : node('strong', { textContent: name }),
+      node('small', { textContent: text }),
+      more,
+    ),
+  );
+}
+
+// ---------------------------------------------------------------- the invoices (R-INV-02)
+
+const readInvoices = () =>
+  inStore(async (report) => {
+    say(t('invoicesReading'));
+    const size = (s) => s.invoices.length + s.orders.length + s.closed;
+    const count = { added: 0, known: 0, refused: 0 };
+    const tried = new Set();
+    let closed = 0; // buttons that speak of an invoice without saying where it is
+    /** Sends the invoices this page links to. */
+    const take = async (seen) => {
+      closed += seen?.closed ?? 0;
+      for (const url of seen?.invoices ?? []) {
+        if (tried.has(url) || tried.size >= 2 * ORDERS) continue;
+        tried.add(url);
+        const text = await ask('pdf', url).catch((e) => {
+          if (e instanceof Stopped) throw e;
+          console.warn('invoice not read', e);
+          return '';
+        });
+        if (!text) continue; // a page of help also speaks of invoices
+        const pdf = new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]);
+        try {
+          const { known } = await client(settings).invoice(cart, pdf);
+          known ? count.known++ : count.added++;
+        } catch (e) {
+          if (e.status === 403) throw e;
+          console.warn('invoice refused', e);
+          count.refused++;
+        }
+      }
+    };
+    try {
+      const first = await settle(shop.origin + shopOf(cart.store).orders, 'invoices', size);
+      await take(first);
+      if (!(count.added + count.known + count.refused))
+        for (const order of (first?.orders ?? []).slice(0, ORDERS))
+          await take(await settle(order, 'invoices', size));
+    } catch (e) {
+      if (e.status === 403) return say(t('invoicesRight'), true);
+      throw e;
+    }
+    const some = count.added + count.known + count.refused > 0;
+    if (!some || count.refused) report.push({ check: 'invoices', count, closed, page: await outline() });
+    if (!some) return say(t('invoicesNone'), true);
+    say(t('invoicesDone', count.added, count.known, count.refused), count.refused > 0);
+  });
 
 // ---------------------------------------------------------------- a new version (R-EXT-02, R-EXT-03)
 
@@ -484,11 +722,14 @@ $('stop').addEventListener('click', () => {
   stopped = true;
 });
 $('see').onclick = () => visit(shop.origin + shopOf(cart.store).cart);
+$('check').onclick = checkCart;
+$('invoices').onclick = readInvoices;
 $('copy').onclick = async () => {
   await navigator.clipboard.writeText($('report').querySelector('textarea').value);
   $('copy').textContent = t('copied');
 };
 
+setTimeout(watch, HAND);
 $('version').textContent = chrome.runtime.getManifest().version;
 document.documentElement.lang = t('locale');
 for (const e of document.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t);

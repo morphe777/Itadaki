@@ -6,13 +6,23 @@ import { Button } from '@/components/ui/button';
 import { Badge, GroupTitle } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Dialog } from '@/components/ui/dialog';
-import { compactField, Field, Input, Select, Textarea } from '@/components/ui/input';
+import { Checkbox, compactField, Field, Input, Select, Textarea } from '@/components/ui/input';
+import { useSuggest } from '@/components/ui/suggest';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Offer, type Product, type Store } from '@/lib/api';
 import { useChanged, useConfig } from '@/lib/hooks';
-import { cn, formatDate } from '@/lib/utils';
+import { cn, formatDate, found } from '@/lib/utils';
 import { useStartRun } from './RunBar';
-import { GradePair, PRODUCTS, useMoney, usePerUnit, useProductRun, useStores } from './shared';
+import {
+  GradePair,
+  PRODUCTS,
+  Sources,
+  useMoney,
+  usePerUnit,
+  useProductRun,
+  useProducts,
+  useStores,
+} from './shared';
 
 const UNITS = ['g', 'kg', 'ml', 'cl', 'l', 'pièce'];
 const number = (text: string): number | null => {
@@ -37,6 +47,9 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
   const [status, setStatus] = useState(p.status);
   const [reason, setReason] = useState(p.reject_reason);
   const [remarks, setRemarks] = useState(p.remarks);
+  const [group, setGroup] = useState(p.group);
+  const [alone, setAlone] = useState(p.alone);
+  const [every, setEvery] = useState(p.every ? String(p.every) : '');
   const [photo, setPhoto] = useState<PhotoChange>(null);
   // Read at Open Food Facts while the window is open: shown, or « Save » would erase it.
   const [size, setSize] = useState(p.amount);
@@ -63,6 +76,10 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
         status,
         reject_reason: reason,
         remarks,
+        // Only what was changed: the days are those of the group, or of the product alone.
+        ...(group.trim() !== p.group && { group }),
+        ...(alone !== p.alone && { alone }),
+        ...(every !== (p.every ? String(p.every) : '') && { every: number(every) }),
       });
       await savePhoto(`/products/${p.id}`, photo);
     },
@@ -82,7 +99,21 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
   const { running } = useProductRun();
   const audit = useStartRun(() => undefined);
   const form = useRef<HTMLFormElement>(null);
-  const changed = useChanged([ean, name, brand, section, amount, unit, status, reason, remarks, photo]);
+  const changed = useChanged([
+    ean,
+    name,
+    brand,
+    section,
+    amount,
+    unit,
+    status,
+    reason,
+    remarks,
+    photo,
+    group,
+    alone,
+    every,
+  ]);
   const failed = save.error ?? remove.error ?? read.error ?? audit.error;
   return (
     <Dialog
@@ -179,6 +210,15 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
               />
             </Field>
           )}
+          <Frequency
+            product={p}
+            group={group}
+            onGroup={setGroup}
+            alone={alone}
+            onAlone={setAlone}
+            every={every}
+            onEvery={setEvery}
+          />
           <Field label={t('prod.remarks')} hint={t('prod.remarksHint')} className="sm:col-span-2">
             <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} maxLength={4000} />
           </Field>
@@ -244,6 +284,7 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
             </p>
           )}
         </section>
+        <Checks product={p} />
         <section className="flex flex-col gap-1" aria-label={t('prod.stores')}>
           <GroupTitle hint={t('prod.storesHint')}>{t('prod.stores')}</GroupTitle>
           <LinkField product={p} onSaved={refresh} />
@@ -261,6 +302,118 @@ export function ProductEditor({ product: p, onClose }: { product: Product; onClo
         </section>
       </div>
     </Dialog>
+  );
+}
+
+/** R-LAST-07: what it is bought for, and how often. */
+function Frequency({
+  product: p,
+  group,
+  onGroup,
+  alone,
+  onAlone,
+  every,
+  onEvery,
+}: {
+  product: Product;
+  group: string;
+  onGroup: (v: string) => void;
+  alone: boolean;
+  onAlone: (v: boolean) => void;
+  every: string;
+  onEvery: (v: string) => void;
+}) {
+  const t = useT();
+  const all = useProducts().data ?? [];
+  const names = [...new Set(all.map((x) => x.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const fitting = names.filter((n) => n !== group && found(group, n));
+  const suggest = useSuggest(fitting, onGroup, false);
+  const others = all.filter((x) => x.id !== p.id && x.group && x.group === group.trim() && !x.alone);
+  const moved = group.trim() !== p.group || alone !== p.alone;
+  return (
+    <fieldset className="grid gap-x-4 gap-y-2 rounded-lg border border-border p-3 sm:col-span-2 sm:grid-cols-2">
+      <legend className="px-1 text-sm font-semibold">{t('often.title')}</legend>
+      <div className="relative min-w-0">
+        <Field label={t('often.group')} hint={t('often.groupHint')}>
+          <Input
+            {...suggest.input}
+            value={group}
+            maxLength={80}
+            placeholder={t('often.groupExample')}
+            onChange={(e) => {
+              onGroup(e.target.value);
+              suggest.typed(e.target.value);
+            }}
+            onKeyDown={suggest.onKeyDown}
+            onBlur={suggest.close}
+          />
+        </Field>
+        {suggest.list}
+      </div>
+      <Field label={t('often.every')} hint={t('often.everyHint')}>
+        <Input
+          type="number"
+          min={1}
+          max={365}
+          inputMode="numeric"
+          value={every}
+          placeholder={moved || !p.rhythm ? t('often.auto') : String(p.rhythm)}
+          onChange={(e) => onEvery(e.target.value)}
+        />
+      </Field>
+      <div className="flex flex-col gap-1 text-xs text-muted sm:col-span-2">
+        <label className="flex min-h-8 items-center gap-2 text-sm text-foreground pointer-coarse:min-h-11">
+          <Checkbox checked={alone} onChange={(e) => onAlone(e.target.checked)} />
+          {t('often.alone')}
+        </label>
+        {!alone && others.length > 0 && (
+          <p>
+            {t('often.with', {
+              list: others
+                .map((x) => x.name)
+                .slice(0, 5)
+                .join(', '),
+              n: others.length,
+            })}
+          </p>
+        )}
+        {!moved && (
+          <p data-testid="rhythm">
+            {t(p.rhythm ? 'often.learned' : 'often.unknown', { n: p.rhythm ?? 0 })}
+            {every && p.rhythm !== number(every) && (
+              <button type="button" className="ml-2 text-primary underline" onClick={() => onEvery('')}>
+                {t('often.back')}
+              </button>
+            )}
+          </p>
+        )}
+      </div>
+    </fieldset>
+  );
+}
+
+/** R-CLEAN-02: when its card was checked, what came out of it, and the pages it is based on. */
+function Checks({ product: p }: { product: Product }) {
+  const t = useT();
+  const lang = useLang();
+  return (
+    <section className="flex flex-col gap-1" aria-label={t('check.title')}>
+      <GroupTitle hint={t('check.hint')}>{t('check.title')}</GroupTitle>
+      {p.checks.length === 0 && <p className="text-sm text-muted">{t('check.none')}</p>}
+      <ul className="flex flex-col divide-y divide-border" data-testid="checks">
+        {p.checks.map((c) => (
+          <li key={c.created_at} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5 text-sm">
+            <span className="tabular text-muted">{formatDate(c.created_at, lang)}</span>
+            <span className={c.result === 'ok' ? 'text-success' : 'font-medium'}>
+              {t(`check.${c.result}`)}
+              {c.decision && ` · ${t(`check.${c.decision}`)}`}
+            </span>
+            <Sources urls={c.sources} />
+            {c.reason && <span className="basis-full text-xs text-muted">{c.reason}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

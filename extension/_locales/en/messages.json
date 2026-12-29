@@ -211,5 +211,68 @@
   },
   "openItadaki": {
     "message": "Open Itadaki"
+  },
+  "open": {
+    "message": "Look"
+  },
+  "handDone": {
+    "message": "Added by hand: $1 × $2"
+  },
+  "check": {
+    "message": "Check the cart"
+  },
+  "checking": {
+    "message": "Reading the cart…"
+  },
+  "cartUnread": {
+    "message": "The cart could not be read: nothing was checked. The diagnosis below helps to repair the extension."
+  },
+  "checkOk": {
+    "message": "All is right: $1 products, the right quantities."
+  },
+  "checkMore": {
+    "message": "The whole list is in the cart ($1 products). There are other products too."
+  },
+  "checkGaps": {
+    "message": "To look at: $1. Details below."
+  },
+  "gaps": {
+    "message": "Cart and list: $1 differences"
+  },
+  "gapsHint": {
+    "message": "A product of another brand put in by hand can be attached to its line: Itadaki will take it again next time."
+  },
+  "gapAbsent": {
+    "message": "Not in the cart (wanted: $1)"
+  },
+  "gapOther": {
+    "message": "$1 in the cart, $2 wanted"
+  },
+  "gapUnread": {
+    "message": "In the cart, number not read (wanted: $1)"
+  },
+  "gapFree": {
+    "message": "No product chosen: to check"
+  },
+  "gapExtra": {
+    "message": "In the cart ($1), not on the list"
+  },
+  "attach": {
+    "message": "It is this one…"
+  },
+  "invoices": {
+    "message": "Get the invoices"
+  },
+  "invoicesReading": {
+    "message": "Reading the orders…"
+  },
+  "invoicesNone": {
+    "message": "No invoice found in the orders. The diagnosis below helps to repair the extension."
+  },
+  "invoicesDone": {
+    "message": "Invoices: $1 added, $2 already known, $3 refused."
+  },
+  "invoicesRight": {
+    "message": "Read-only token: the invoices cannot be sent to Itadaki."
   }
 }

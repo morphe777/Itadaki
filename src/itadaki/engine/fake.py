@@ -22,6 +22,8 @@ from itadaki.engine.schemas import (
     DuplicatesOut,
     EstimateOut,
     EstimatesOut,
+    GroupOut,
+    GroupsOut,
     IngredientOut,
     LinkOut,
     LinksOut,
@@ -51,6 +53,7 @@ class FakeLLM:
         self.rejections = dict(rejections or {})  # critic -> how many times it says no first
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.new_counter = 0
+        self.no_group = False  # product_groups: the need is not clear
         self.chosen: set[str] = set()  # dishes already given by the chef
 
     def structured(
@@ -138,6 +141,13 @@ class FakeLLM:
                 points=[PointOut(good=False, text="Le sucre est le premier ingrédient.")],
                 better=better,
             )
+        if task == "product_groups":  # the first word of the name
+            return GroupsOut(  # type: ignore[return-value]
+                products=[
+                    GroupOut(id=p["id"], group="" if self.no_group else p["name"].split()[0])
+                    for p in payload["products"]
+                ]
+            )
         if task == "product_review":  # wrong: no aisle, or « vrac » in the name
             cards = []
             for p in payload["products"]:
@@ -152,6 +162,7 @@ class FakeLLM:
                         amount=p["amount"],
                         amount_unit=p["amount_unit"],
                         reason="" if fine else "Le rayon et le nom ne vont pas ensemble.",
+                        proofs=[p["web"][0]["n"]] if p["web"] else [],
                     )
                 )
             return ProductCardsOut(products=cards)  # type: ignore[return-value]

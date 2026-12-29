@@ -157,9 +157,11 @@ def create_app(
     api.state.picture = picture or (FakeWeb().picture if settings.fake_llm else photos.download)
     api.state.food = food or (FakeFood() if settings.fake_llm else OpenFoodFacts())
 
-    def run_products_job(run_id: int, llm: LLM, week_id: int | None = None, product_id: int | None = None) -> None:
+    def run_products_job(
+        run_id: int, llm: LLM, week_id: int | None = None, product_id: int | None = None, web: Any = None
+    ) -> None:
         job = partial(products.execute_run, db.sessions, run_id, llm, api.state.food, api.state.clock())
-        options = {"week_id": week_id, "product_id": product_id}
+        options = {"week_id": week_id, "product_id": product_id, "web": web}
         threading.Thread(target=job, kwargs=options, name=f"product-run-{run_id}", daemon=True).start()
 
     api.state.run_products = run_products_job
@@ -200,9 +202,24 @@ def create_app(
 
     api.state.food_tick = food_tick
 
+    def review_tick() -> None:
+        """R-CLEAN-02: some cards of products reviewed each night."""
+        now = api.state.clock()
+        with db.sessions.begin() as s:
+            if not products.review_due(s, now):
+                return
+            cfg, secrets = get_config(s), get_secrets(s)
+            if not (settings.fake_llm or cfg.ai_ready(secrets)):
+                return
+            llm = api.state.llm_factory(cfg, secrets)
+            web = api.state.web_factory(cfg, secrets, llm)
+        api.state.run_products(products.start_run(db.sessions, "review", auto=True), llm, web=web)
+
+    api.state.review_tick = review_tick
+
     async def scheduler() -> None:
         while True:
-            for tick in (reminder_tick, discovery_tick, food_tick):
+            for tick in (reminder_tick, discovery_tick, food_tick, review_tick):
                 try:
                     await asyncio.to_thread(tick)
                 except Exception:  # a failed tick is logged and tried again at the next minute

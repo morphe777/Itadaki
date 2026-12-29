@@ -88,3 +88,18 @@ export function weekGuests(slots: { covered: boolean; guests: number; guests_aut
     auto: slots.every((s) => s.guests_auto),
   };
 }
+
+/** R-PROP-06: what waits for a choice, in the order of the meals; what has no meal comes last. */
+export const toSort = <P extends ProposalLike>(proposals: P[]): P[] =>
+  proposals
+    .filter((p) => p.status === 'proposed')
+    .sort((a, b) => (a.planned_position ?? 99) - (b.planned_position ?? 99) || a.id - b.id);
+
+export type Move = 'select' | 'reject' | 'other';
+const SWIPE = 90; // px
+
+/** Where the finger went: right, left, up; null = not far enough, or down. */
+export function moveOf(x: number, y: number): Move | null {
+  if (Math.abs(x) >= Math.abs(y)) return x >= SWIPE ? 'select' : x <= -SWIPE ? 'reject' : null;
+  return y <= -SWIPE ? 'other' : null;
+}

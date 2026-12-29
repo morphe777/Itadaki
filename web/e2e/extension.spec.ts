@@ -7,6 +7,7 @@ import { login } from './helpers';
 // The extension in a real Chromium, the real server of Itadaki, and a made-up store at the address of Carrefour.
 const SOURCE = new URL('../../extension', import.meta.url).pathname;
 const INVOICE = new URL('./fixtures/invoice.pdf', import.meta.url).pathname;
+const INVOICE_2 = new URL('./fixtures/invoice-2.pdf', import.meta.url).pathname;
 const RICE = { ean: '2000000000039', name: 'Riz test' };
 const BISCUITS = { ean: '2000000000015', name: 'Biscuits test' };
 const ONION = { ean: '2000000000046', name: 'Oignon Jaune vrac' };
@@ -29,6 +30,9 @@ const COUSINS: Sold[] = [
   { ean: '2000000000657', name: 'Coco lait bio', brand: 'E', size: '40cl', price: '2,90€' },
 ];
 
+const SPONGE = { ean: '2000000000701', name: 'Éponge verte' };
+const SOLD: Sold[] = [RICE, BISCUITS, OTHER, BIG_NUGGETS, SPONGE];
+
 interface Sold {
   ean: string;
   name: string;
@@ -47,8 +51,39 @@ interface Shop {
   noEanSearch: boolean;
   dialog: boolean; // the first « Add » asks for a store
   icons: boolean; // the counter has pictures instead of words
+  late: number; // ms before a number raised is sent: lost when the page is left before
   sold: Sold[];
+  unreadable: boolean; // a cart whose page is not understood
+  invoices: 'list' | 'order' | 'none';
 }
+
+/** The page of the cart: what it holds, then a product advised. */
+const cartPage = (shop: Shop) => {
+  if (shop.unreadable) return '<title>Panier</title><main><p>Camille Exemple, 12 rue X</p></main>';
+  const all = [...SOLD, ...COUSINS];
+  const held = Object.entries(shop.cart).filter(([, n]) => n > 0);
+  if (!held.length) return '<title>Panier</title><main>Votre panier est vide</main>';
+  const card = (ean: string, box: string) =>
+    `<li><a href="/p/un-produit-${ean}"><h3>${all.find((p) => p.ean === ean)?.name}</h3></a><div>${box}</div></li>`;
+  return `<!doctype html><title>Panier</title><main><ul>${held
+    .map(([ean, n]) => card(ean, `<button>-</button><span>${n}</span><button>+</button>`))
+    .join('')}</ul><section>${card(OTHER.ean, '<button>Acheter</button>')}</section></main>`;
+};
+
+/** The orders of the customer: a page of help that speaks of invoices, and the invoice itself. */
+const ordersPage = (shop: Shop, path: string) => {
+  const help = '<a href="/aide/ma-facture">Où trouver ma facture ?</a>';
+  const order = '<a href="/mon-compte/mes-commandes/123456">Commande 123456 de Camille</a>';
+  const invoice = '<a href="/documents/123456">Télécharger la facture</a>';
+  const inside = path.endsWith('/123456')
+    ? invoice
+    : shop.invoices === 'list'
+      ? invoice
+      : shop.invoices === 'order'
+        ? order
+        : '';
+  return `<!doctype html><title>Mes commandes</title><main>${help}<p>Camille Exemple</p>${inside}</main>`;
+};
 
 const shopPage = (shop: Shop, words: string) => {
   const byEan = shop.sold.filter((p) => p.ean === words);
@@ -65,7 +100,7 @@ const shopPage = (shop: Shop, words: string) => {
   return `<!doctype html><title>Recherche</title><header><button>Ajouter une adresse</button> Camille Exemple</header>
   <main>${cards.join('')}</main><script>
   const cart = ${JSON.stringify(shop.cart)}; let dialog = ${shop.dialog};
-  const save = (ean, n) => { cart[ean] = n; fetch('/fake-cart', { method: 'POST', body: JSON.stringify({ ean, n }) }); setTimeout(draw, 300); };
+  const save = (ean, n) => { cart[ean] = n; setTimeout(() => fetch('/fake-cart', { method: 'POST', body: JSON.stringify({ ean, n }) }), n > 1 ? ${shop.late} : 0); setTimeout(draw, 300); };
   function draw() {
     for (const a of document.querySelectorAll('article')) {
       const ean = a.dataset.ean, n = cart[ean] ?? 0, box = a.querySelector('.buy');
@@ -132,6 +167,11 @@ test.beforeAll(async ({ baseURL }) => {
       shop.cart[ean] = n;
       return r.fulfill({ json: {} });
     }
+    const html = (body: string) => r.fulfill({ contentType: 'text/html; charset=utf-8', body });
+    if (url.pathname === '/cart/driveclcv') return html(cartPage(shop));
+    if (url.pathname.startsWith('/mon-compte/mes-commandes')) return html(ordersPage(shop, url.pathname));
+    if (url.pathname === '/documents/123456')
+      return r.fulfill({ contentType: 'application/pdf', body: readFileSync(INVOICE_2) });
     if (url.pathname !== '/s')
       return r.fulfill({ contentType: 'text/html', body: '<title>Accueil</title><main></main>' });
     shop.asked.push(url.searchParams.get('q') ?? '');
@@ -200,7 +240,10 @@ test.beforeEach(() => {
     noEanSearch: false,
     dialog: false,
     icons: false,
+    late: 0,
     sold: [RICE, BISCUITS],
+    unreadable: false,
+    invoices: 'list',
   };
 });
 
@@ -228,6 +271,14 @@ test('R-CART-01, R-CART-02: the exact product, the right number of packs, twice 
   await expect(panel.getByRole('status')).toHaveText('Terminé : 2 sur 2 dans le panier.', {
     timeout: 40_000,
   });
+  expect(shop.cart).toEqual({ [RICE.ean]: 2, [BISCUITS.ean]: 1 });
+});
+
+test('R-CART-09: a store slow to keep the second pack still gets it', async () => {
+  shop.late = 1_300;
+  await only('Riz test', 'Biscuits test');
+  await fill();
+  await done(2);
   expect(shop.cart).toEqual({ [RICE.ean]: 2, [BISCUITS.ean]: 1 });
 });
 
@@ -281,6 +332,10 @@ test('R-CART-05: three products to choose from, the ones bought before first; th
   expect(shop.cart).toEqual({}); // nothing without the user
   const choices = failed('Coco lait').getByRole('button');
   await expect(choices).toHaveCount(3);
+  await expect(failed('Coco lait').getByRole('link', { name: 'Voir : Coco lait entier' })).toHaveAttribute(
+    'href',
+    `https://www.carrefour.fr/p/un-produit-${COUSINS[3].ean}`,
+  );
   await expect(choices.first()).toContainText(/Coco lait entier\s*40cl · 2,10\s€ · × 2 · déjà acheté/);
   await expect(choices.filter({ hasText: 'vrac' })).toHaveCount(0); // sold by someone else
   await expect(panel.locator('#ready')).not.toHaveAttribute('open'); // what is left to do comes first
@@ -307,6 +362,86 @@ test('R-CART-07: what is left has a link to the search of the store, and the lis
   await salt.click();
   await expect.poll(() => shop.asked).toEqual(['Sel sans produit']);
   await panel.locator('#missing > summary').click();
+});
+
+/** The tab of the store, where the user works by hand. */
+const storePage = () => {
+  const tab = context.pages().find((p) => p.url().startsWith('https://www.carrefour.fr/'));
+  if (!tab) throw new Error('no tab of the store');
+  return tab;
+};
+
+test('R-CART-10: a product put in the cart by hand is attached to the line it was looked for', async () => {
+  shop.sold = [SPONGE];
+  shop.cart = { [OTHER.ean]: 1 }; // there before: a page that shows it is not a choice
+  await addLine('éponge à la main');
+  const sponge = panel.locator('#missing li').filter({ hasText: 'éponge à la main' });
+  await panel.bringToFront();
+  await expect(sponge).toBeAttached({ timeout: 15_000 });
+  await panel.locator('#missing').evaluate((d: HTMLDetailsElement) => {
+    d.open = true;
+  });
+  await sponge.getByRole('link').click();
+  await expect.poll(() => shop.asked).toEqual(['éponge à la main']);
+  const card = storePage().locator('article').filter({ hasText: SPONGE.name });
+  await expect(card.getByRole('button', { name: 'Acheter' })).toBeVisible();
+  await panel.waitForTimeout(1_500); // the panel looks at the page once
+  await expect(sponge).not.toContainText('Ajouté à la main');
+  await card.getByRole('button', { name: 'Acheter' }).click();
+  await panel.bringToFront();
+  // Itadaki has kept it: the line has a product from now on.
+  await expect(line(SPONGE.name)).toContainText('Ajouté à la main : 1 × Éponge verte', { timeout: 15_000 });
+  await expect(sponge).toHaveCount(0);
+});
+
+test('R-CART-11: the cart is checked against the list, line by line', async () => {
+  const check = () => panel.getByRole('button', { name: 'Vérifier le panier' }).click();
+  const gap = (name: string) =>
+    panel.locator('#gaps li').filter({ has: panel.locator('strong, a', { hasText: name }) });
+  shop.cart = { [RICE.ean]: 1, [BISCUITS.ean]: 1, [COUSINS[4].ean]: 3 };
+  await check();
+  await expect(panel.getByRole('status')).toContainText('À regarder', { timeout: 20_000 });
+  await expect(gap('Riz test')).toContainText('1 dans le panier, 2 voulus');
+  await expect(gap('Oignon Jaune vrac')).toContainText('Absent du panier');
+  await expect(gap('Coco lait bio')).toContainText('Dans le panier (3), pas sur la liste');
+  await expect(gap('Biscuits test')).toHaveCount(0);
+  await expect(gap(OTHER.name)).toHaveCount(0); // only advised by the store
+  if (process.env.SHOTS) {
+    await panel.setViewportSize({ width: 360, height: 1200 });
+    await panel.screenshot({ path: `${process.env.SHOTS}/gaps.png` });
+  }
+  // The user says which one it is: said to Itadaki, for the next times too.
+  await gap('Sel sans produit').getByRole('combobox').selectOption({ label: 'Coco lait bio' });
+  await expect(gap('Sel sans produit')).toHaveCount(0);
+  await panel.bringToFront();
+  await expect(line('Coco lait bio')).toBeAttached({ timeout: 15_000 });
+
+  shop.unreadable = true;
+  await check();
+  await expect(panel.getByRole('status')).toContainText('Panier illisible', { timeout: 20_000 });
+  await expect(panel.locator('#gaps')).toBeHidden(); // never « OK » nor « missing » by mistake
+  await panel.locator('#report').evaluate((d: HTMLDetailsElement) => {
+    d.open = true;
+  });
+  await expect(panel.getByRole('textbox', { name: 'Diagnostic' })).not.toHaveValue(/Camille|12/);
+});
+
+test('R-INV-02: the invoices of the store are sent to Itadaki once', async () => {
+  const get = () => panel.getByRole('button', { name: 'Récupérer les factures' }).click();
+  const status = panel.getByRole('status');
+  shop.invoices = 'order'; // one page further
+  await get();
+  await expect(status).toHaveText('Factures : 1 ajoutées, 0 déjà connues, 0 refusées.', { timeout: 30_000 });
+  shop.invoices = 'list';
+  await get();
+  await expect(status).toHaveText('Factures : 0 ajoutées, 1 déjà connues, 0 refusées.', { timeout: 30_000 });
+  shop.invoices = 'none';
+  await get();
+  await expect(status).toContainText('Aucune facture trouvée', { timeout: 30_000 });
+  await panel.locator('#report').evaluate((d: HTMLDetailsElement) => {
+    d.open = true;
+  });
+  await expect(panel.getByRole('textbox', { name: 'Diagnostic' })).not.toHaveValue(/Camille|Exemple/);
 });
 
 test('R-STORE-02: a store that cannot be filled yet still gives its links', async () => {
@@ -370,14 +505,15 @@ test('R-CART-02: a counter made of pictures only is read too', async () => {
 test('R-CART-04: a list changed in Itadaki shows by itself, the ticks are kept', async () => {
   await panel.bringToFront();
   await only('Biscuits test');
-  await expect(panel.locator('#missing li')).toHaveCount(1);
+  const missing = panel.locator('#missing li');
+  const before = await missing.count(); // the tests before may have given a product to a line
   await addLine('Poivre sans produit');
-  await expect(panel.locator('#missing li')).toHaveCount(2, { timeout: 15_000 });
+  await expect(missing).toHaveCount(before + 1, { timeout: 15_000 });
   await expect(line('Biscuits test').getByRole('checkbox')).toBeChecked();
   await expect(line('Riz test').getByRole('checkbox')).not.toBeChecked();
   await addLine('Cumin sans produit');
   await panel.getByRole('button', { name: 'Relire la liste' }).click();
-  await expect(panel.locator('#missing li')).toHaveCount(3, { timeout: 3_000 });
+  await expect(missing).toHaveCount(before + 2, { timeout: 3_000 });
 });
 
 test('R-EXT-01: Itadaki gives the extension to download, with what to do', async ({ page }) => {

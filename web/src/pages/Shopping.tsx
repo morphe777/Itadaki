@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearch } from '@tanstack/react-router';
-import { ListChecks, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ListChecks, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState, GroupTitle } from '@/components/ui/card';
@@ -20,8 +20,8 @@ import {
   type Week,
 } from '@/lib/api';
 import { bullets, cn, formatQty, found } from '@/lib/utils';
+import { AddProduct } from './products/AddProduct';
 import { IngredientDialog } from './products/IngredientDialog';
-import { PickProduct } from './products/PickProduct';
 import { Restock } from './products/Restock';
 import {
   LINE_FILTERS,
@@ -104,11 +104,6 @@ export function ShoppingPage() {
     },
     onError,
   });
-  const add = useMutation({
-    mutationFn: (name: string) => api.post<ShoppingList>(`/weeks/${wid}/shopping/items`, { name }),
-    onSuccess: setList,
-    onError,
-  });
   const checkHabits = useMutation({
     mutationFn: (checked: string[]) => api.patch<Week>(`/weeks/${wid}`, { checked_habits: checked }),
     // Ticked at once: a second box ticked meanwhile does not undo the first one.
@@ -133,8 +128,6 @@ export function ShoppingPage() {
   });
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<LineFilter>('all');
-  const [picking, setPicking] = useState(false);
-  const [notepad, setNotepad] = useState('');
   const [plan, setPlan] = useState<PlanChoice>('best');
   const [choosing, setChoosing] = useState<ShoppingItem | null>(null);
 
@@ -203,39 +196,33 @@ export function ShoppingPage() {
               setQ('');
             }}
           />
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            {items.length > 0 && (
-              <>
-                <Input
-                  type="search"
-                  className="min-w-48 flex-1"
-                  aria-label={t('shopping.search')}
-                  placeholder={t('shopping.search')}
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                />
-                <Select
-                  wrapperClassName="w-52"
-                  aria-label={t('prod.filter')}
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value as LineFilter)}
-                >
-                  {LINE_FILTERS.map((f) => (
-                    <option key={f} value={f}>
-                      {t(`shopping.filter.${f}`)}
-                    </option>
-                  ))}
-                </Select>
-                <span className="text-sm text-muted tabular" data-testid="line-count">
-                  {t('shopping.count', { n: rows.length })}
-                </span>
-              </>
-            )}
-            <Button className={cn(items.length === 0 && 'ml-auto')} onClick={() => setPicking(true)}>
-              <Plus />
-              {t('pick.title')}
-            </Button>
-          </div>
+          {items.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <Input
+                type="search"
+                className="min-w-48 flex-1"
+                aria-label={t('shopping.search')}
+                placeholder={t('shopping.search')}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+              <Select
+                wrapperClassName="w-52"
+                aria-label={t('prod.filter')}
+                value={filter}
+                onChange={(e) => setFilter(e.target.value as LineFilter)}
+              >
+                {LINE_FILTERS.map((f) => (
+                  <option key={f} value={f}>
+                    {t(`shopping.filter.${f}`)}
+                  </option>
+                ))}
+              </Select>
+              <span className="text-sm text-muted tabular" data-testid="line-count">
+                {t('shopping.count', { n: rows.length })}
+              </span>
+            </div>
+          )}
           <SortableTable<ShoppingItem>
             empty={
               <EmptyState
@@ -403,29 +390,9 @@ export function ShoppingPage() {
             ]}
           />
         </div>
-        <aside className="flex flex-col gap-4 xl:sticky xl:top-20">
-          <Card className="flex flex-col gap-2 p-4">
-            <GroupTitle>{t('shopping.notepad')}</GroupTitle>
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (notepad.trim()) add.mutate(notepad.trim());
-                setNotepad('');
-              }}
-            >
-              <Input
-                aria-label={t('shopping.notepad')}
-                placeholder={t('shopping.notepadPlaceholder')}
-                value={notepad}
-                onChange={(e) => setNotepad(e.target.value)}
-                data-testid="notepad"
-              />
-              <Button type="submit" disabled={!notepad.trim()}>
-                {t('common.add')}
-              </Button>
-            </form>
-          </Card>
+        {/* On a phone, the field comes before the list and the rest after it. */}
+        <aside className="contents xl:sticky xl:top-20 xl:flex xl:flex-col xl:gap-4">
+          <AddProduct list={list.data} onList={setList} />
           <Restock
             products={list.data.products.restock}
             busy={restock.isPending}
@@ -461,18 +428,6 @@ export function ShoppingPage() {
           <p className="px-1 text-xs text-muted">{t('shopping.habitsHelp')}</p>
         </aside>
       </div>
-      {picking && (
-        <PickProduct
-          listed={
-            new Set(
-              items.flatMap((i) => products.lines[i.id]?.choices.slice(0, 1) ?? []).map((c) => c.product_id),
-            )
-          }
-          busy={restock.isPending}
-          onPick={(p) => restock.mutate({ product: { product_id: p.id, name: p.name }, left: false })}
-          onClose={() => setPicking(false)}
-        />
-      )}
       {choosing && (
         <IngredientDialog
           name={choosing.name}

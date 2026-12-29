@@ -115,7 +115,7 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
   await expect(page.locator('tbody tr')).not.toHaveCount(0);
   // R-SHOP-02: « Oignon émincé », « Oignons » and « Oignon » of the placed dishes make one line.
   await expect(page.locator('tbody input[value^="Oignon"]')).toHaveCount(1);
-  await page.getByTestId('notepad').fill('Piles');
+  await page.getByTestId('add-product').fill('Piles');
   await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
   await expect(page.locator('tbody input[value="Piles"]')).toBeVisible();
   // R-SHOP-04: updating keeps what was corrected, without asking.
@@ -727,4 +727,69 @@ test('the menu bar fits on every screen, and the analysis is always one click aw
     expect(await bar.evaluate((e) => e.scrollWidth - e.clientWidth), `${width} px`).toBeLessThanOrEqual(0);
     await expect(page.getByRole('link', { name: 'Analyse' }).filter({ visible: true })).toHaveCount(1);
   }
+});
+
+test('R-PROP-06: on an iPhone, the proposals are sorted one after the other with a swipe', async ({
+  page,
+}) => {
+  await login(page);
+  const send = async (method: 'post' | 'patch' | 'get', path: string, data?: unknown) => {
+    const r = await page.request[method](`/api${path}`, data === undefined ? {} : { data });
+    expect(r.ok(), `${path}: ${r.status()}`).toBe(true);
+    return r.json();
+  };
+  for (let n = 1; n <= 8; n++) await send('post', '/recipes', { name: `Tri ${n} e2e`, base_servings: 4 });
+  const week = await send('post', '/weeks/by-date/2028-07-04', {});
+  const free = week.slots.filter((s: { fixed: string }) => !s.fixed);
+  for (const [n, s] of free.entries())
+    await send('patch', `/weeks/${week.id}/slots/${s.id}`, { covered: n < 4 });
+  await send('post', `/weeks/${week.id}/engine`, {});
+  await expect
+    .poll(async () => (await send('get', '/weeks/by-date/2028-07-04')).last_run.status, { timeout: 20_000 })
+    .toBe('done');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?start=2028-07-04');
+  await page.getByRole('button', { name: 'Trier', exact: true }).click();
+  const box = page.getByRole('dialog', { name: 'Trier les propositions' });
+  const card = box.getByTestId('sort-card');
+  const left = box.getByTestId('sort-left');
+  const name = async () => (await card.getByRole('heading').textContent()) ?? '';
+  const swipe = async (x: number, y: number) => {
+    const b = await card.boundingBox();
+    if (!b) throw new Error('no card');
+    const [cx, cy] = [b.x + b.width / 2, b.y + b.height / 2];
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + x, cy + y, { steps: 6 });
+    if (process.env.SHOTS && x > 100) await page.screenshot({ path: `${process.env.SHOTS}/sort.png` });
+    await page.mouse.up();
+  };
+  await expect(left).toHaveText('reste 4');
+  const first = await name();
+  await swipe(40, 0); // not far enough: it comes back
+  await expect(left).toHaveText('reste 4');
+  await swipe(160, 10);
+  await expect(left).toHaveText('reste 3');
+  const second = await name();
+  expect(second).not.toBe(first);
+  await swipe(-160, 10);
+  await expect(left).toHaveText('reste 2');
+  await box.getByRole('button', { name: `Annuler : ${second}` }).click();
+  await expect(card.getByRole('heading')).toHaveText(second);
+  await box.getByRole('button', { name: 'Rejeter' }).click();
+  await expect(left).toHaveText('reste 2');
+  const third = await name();
+  await swipe(5, -200); // another dish for the same meal
+  await expect(card.getByRole('heading')).not.toHaveText(third);
+  await expect(left).toHaveText('reste 2');
+  await box.getByRole('button', { name: 'Sélectionner' }).click();
+  await expect(left).toHaveText('reste 1');
+  await box.getByRole('button', { name: 'Sélectionner' }).click();
+  await expect(box.getByTestId('sort-summary')).toHaveText('3 sélectionné(s), 1 rejeté(s)');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/sorted.png` });
+  const now = await send('get', '/weeks/by-date/2028-07-04');
+  expect(now.slots.filter((s: { proposal_id: number | null }) => s.proposal_id).length).toBe(3);
+  await box.getByRole('button', { name: 'Faire la liste de courses' }).click();
+  await expect(page).toHaveURL(/\/courses/);
 });

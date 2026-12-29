@@ -5,6 +5,7 @@ const CHOICES = 3;
 
 const STEP = 250; // ms between two looks at the page
 const READY = 1000; // ms for the buttons of a page to answer once they show
+const SAVE = 1500; // ms for the store to keep a number changed on its page
 
 async function until(shop, ean, done, ms) {
   let seen = await shop.look(ean);
@@ -44,6 +45,16 @@ async function open(shop, pause, url, ean) {
   }
 }
 
+/** Clicks « + » until the page shows the number wanted, or no longer follows. */
+async function raise(shop, ean, seen, packs) {
+  while (seen.qty < packs) {
+    const before = seen.qty;
+    if (!(await shop.click('plus', ean))) return;
+    seen = await until(shop, ean, (s) => s.qty > before, 6_000);
+    if (!(seen.qty > before)) return;
+  }
+}
+
 /** The product is on the page `url`, as `seen`: puts it in the cart. */
 async function put(ean, wanted, url, seen, shop, pause) {
   const packs = shop.total(ean, wanted);
@@ -67,13 +78,17 @@ async function put(ean, wanted, url, seen, shop, pause) {
     // Not seen in the cart: said, never clicked again, it might be there twice.
     if (!added(seen)) return end('unconfirmed', 0);
   }
-  while (seen.qty < packs) {
-    const before = seen.qty;
-    if (!(await shop.click('plus', ean))) return end('partial', before);
-    seen = await until(shop, ean, (s) => s.qty > before, 6_000);
-    if (!(seen.qty > before)) return end('partial', before);
+  // R-CART-09: the page shows a number before the store keeps it. Read again on a fresh page, raised once more if needed.
+  for (let last = false; seen.qty < packs; last = true) {
+    await raise(shop, ean, seen, packs);
+    await shop.sleep(SAVE);
+    await open(shop, pause, url, ean);
+    await shop.sleep(READY);
+    seen = await until(shop, ean, (s) => s.qty > 0, 5_000);
+    if (!(seen.qty > 0)) return end('unconfirmed', 0);
+    if (last) break;
   }
-  return end('ok', seen.qty);
+  return end(seen.qty < packs ? 'partial' : 'ok', seen.qty);
 }
 
 /** R-CART-05: a product found instead of the one wanted: on the page where it was seen, else on its own. */

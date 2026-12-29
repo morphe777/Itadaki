@@ -54,6 +54,7 @@ from itadaki.models import (
     Idea,
     IngredientCategory,
     Plate,
+    ProductRun,
     Proposal,
     PushSubscription,
     Recipe,
@@ -1491,9 +1492,12 @@ def footer_state(db: Session, fake_llm: bool) -> dict[str, Any]:
         "hour": cfg.rating_reminder if devices else "",
         "error": str(reminder_state.value.get("last_error", "")) if reminder_state else "",
     }
+    checked = db.scalar(select(ProductRun).where(ProductRun.auto).order_by(ProductRun.id.desc()).limit(1))
+    failed = checked is not None and checked.status == "failed"
     return {
         "ai_ready": ready,
         "last_run": last,
         "reminder": reminder,
+        "review": {"error": checked.error if checked and failed else ""},  # R-CLEAN-02: the review of the night
         "discovery": discovery,
     }

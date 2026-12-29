@@ -13,6 +13,7 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
   guests, most time and effort, leftovers, profile, fixed meals (all year or for some seasons).
 - **One proposal per free meal**: select it, reject it, or take another dish, at once without AI or with a wish
   (« lighter »).
+- **On a phone**, the proposals are sorted one after the other with a swipe.
 - Dishes moved by **drag and drop** (mouse, finger, keyboard), put back in « To place », or swapped.
 - **Best days**: one button puts the dishes on the days that suit them best, without AI, and can be undone.
 - Number of guests per meal or for the whole week, **leftovers** to cook on purpose, **lunches taken to work** cooked with
@@ -64,12 +65,13 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 - Computed from the menu, scaled to the guests and the leftovers: **one line per ingredient**, units merged, grouped
   by aisle.
 - **Kept**: a line corrected or deleted by hand stays so when the list is updated after a change of the menu.
-- Habits, consumables, a free notepad, and any product chosen among yours.
+- Habits, consumables, and one field to add anything: one of your products, by packs, or free text.
 - **What lasts for weeks** (rice, oil, spices) is not bought for each recipe: the invoices say when it runs out, and
   the list asks « Is there any left? » only when they cannot tell. What is already in the cupboard, or bought elsewhere,
   is said once for several ingredients.
 - **Search and filters**: lines without product, questions to answer, what is still at home.
 - **To buy again**: what no recipe uses (toilet paper, washing powder) is proposed when the invoices say it runs out.
+  Products that meet the same need count together, whatever the brand; the frequency can be written by hand.
 - **In products**: packs to buy, cost, one or two orders when the second one is worth it.
 
 ### Products and stores
@@ -80,14 +82,16 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 - Ingredients linked to products by the AI or by hand; a choice made by hand always wins.
 - **Audit** by the AI: what the composition shows, and better products in your stores.
 - **Approve or reject** several products at once.
-- **Review** by the AI of the name, brand, aisle and pack of the products, accepted one by one.
+- **Review** by the AI of the name, brand, aisle and pack of the products, against what the internet says: on
+  demand or some each night, twice each, with a history. Corrections are accepted one by one.
 
 ### Cart of the store
 - **Chrome extension** that fills the cart of Carrefour Drive with the list, in your own browser and session. You
   check and pay.
 - Exact product by its barcode, otherwise another size of it, or a choice among three, kept for the next weeks.
 - Never more than the list, even when it is run twice. No password kept, no AI.
-- Links to the search of the store for the rest, and for the other stores.
+- Links to the search of the store for the rest, and for the other stores. What you then add by hand is recognised.
+- **Check of the cart** against the list, and **invoices** of the last orders sent to Itadaki.
 
 ### Whole app
 - **Search everywhere** (Cmd+K): recipes, components, ideas, weeks, shopping lists.

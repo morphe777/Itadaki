@@ -211,5 +211,68 @@
   },
   "openItadaki": {
     "message": "Ouvrir Itadaki"
+  },
+  "open": {
+    "message": "Voir"
+  },
+  "handDone": {
+    "message": "Ajouté à la main : $1 × $2"
+  },
+  "check": {
+    "message": "Vérifier le panier"
+  },
+  "checking": {
+    "message": "Lecture du panier…"
+  },
+  "cartUnread": {
+    "message": "Panier illisible : rien n'a pu être vérifié. Le diagnostic plus bas sert à réparer l'extension."
+  },
+  "checkOk": {
+    "message": "Tout est OK : $1 produits, les bonnes quantités."
+  },
+  "checkMore": {
+    "message": "Toute la liste est dans le panier ($1 produits). Il y a aussi d'autres produits."
+  },
+  "checkGaps": {
+    "message": "À regarder : $1. Détail plus bas."
+  },
+  "gaps": {
+    "message": "Panier et liste : $1 écarts"
+  },
+  "gapsHint": {
+    "message": "Un produit d'une autre marque mis à la main peut être rattaché à sa ligne : Itadaki le reprendra les prochaines fois."
+  },
+  "gapAbsent": {
+    "message": "Absent du panier (voulu : $1)"
+  },
+  "gapOther": {
+    "message": "$1 dans le panier, $2 voulus"
+  },
+  "gapUnread": {
+    "message": "Dans le panier, quantité non lue (voulu : $1)"
+  },
+  "gapFree": {
+    "message": "Sans produit choisi : à vérifier"
+  },
+  "gapExtra": {
+    "message": "Dans le panier ($1), pas sur la liste"
+  },
+  "attach": {
+    "message": "C'est celui-ci…"
+  },
+  "invoices": {
+    "message": "Récupérer les factures"
+  },
+  "invoicesReading": {
+    "message": "Lecture des commandes…"
+  },
+  "invoicesNone": {
+    "message": "Aucune facture trouvée dans les commandes. Le diagnostic plus bas sert à réparer l'extension."
+  },
+  "invoicesDone": {
+    "message": "Factures : $1 ajoutées, $2 déjà connues, $3 refusées."
+  },
+  "invoicesRight": {
+    "message": "Jeton en lecture seule : les factures ne peuvent pas être envoyées à Itadaki."
   }
 }

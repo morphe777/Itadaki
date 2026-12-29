@@ -226,3 +226,25 @@ a {
 .choice > :not(img) {
   grid-column: 2;
 }
+.pick {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.pick a {
+  margin-top: 8px;
+  padding: 12px 4px;
+}
+#gaps li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+#gaps small,
+#missing small {
+  display: block;
+}
+#gaps select {
+  width: 100%;
+  margin-top: 4px;
+}

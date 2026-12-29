@@ -156,6 +156,7 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("PATCH", "/api/weeks/{week_id}/shopping/items/{item_id}"): "write",
     ("PUT", "/api/weeks/{week_id}/shopping/items/{item_id}/stock"): "write",
     ("PUT", "/api/weeks/{week_id}/shopping/restock/{product_id}"): "write",
+    ("PUT", "/api/weeks/{week_id}/shopping/products/{product_id}"): "write",
     ("DELETE", "/api/weeks/{week_id}/shopping/items/{item_id}"): "write",
 }
 

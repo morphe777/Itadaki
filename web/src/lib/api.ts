@@ -480,9 +480,28 @@ export interface Product extends Scores {
   ingredients: string[];
   audit: '' | 'keep' | 'replace';
   review: ProductReview | null;
-  /** Not judged, and not read by the AI since it last changed. */
+  /** R-CLEAN-02: its card is to be checked on the internet, for the first or the second time. */
   to_review: boolean;
+  /** The last one first. */
+  checks: ProductCheck[];
+  /** R-LAST-07: the products bought for the same need; '' = none. */
+  group: string;
+  /** Out of its group: its own frequency, never replaced without asking. */
+  alone: boolean;
+  /** Days between two purchases: written by hand, and as the invoices say; null = not known. */
+  every: number | null;
+  rhythm: number | null;
   created_at: string;
+}
+
+/** R-CLEAN-02 */
+export interface ProductCheck {
+  created_at: string;
+  result: 'ok' | 'changes' | 'doubt';
+  reason: string;
+  changes: Partial<ProductReview['new']>;
+  sources: string[];
+  decision: '' | 'accepted' | 'refused';
 }
 
 /** R-CLEAN-01: the card as the AI would write it; not `changed` = a problem to look at by hand. */
@@ -576,6 +595,9 @@ export interface ProductChoice {
   green: Grade;
   packs: number;
   sure: boolean;
+  /** R-PACK-02: the size on its card cannot be right. */
+  doubtful: boolean;
+  alone: boolean;
   stores: Record<string, { price: number; day: string; cost: number }>;
 }
 
@@ -672,6 +694,7 @@ export interface AppConfig {
   pack_missing: number;
   /** R-AUDIT-01 */
   audit_products: number;
+  review_products: number;
   /** R-PUSH-01: hour of the morning rating reminder (« 09:00 »), "" = none. */
   rating_reminder: string;
   /** R-DISC-01..05 */
@@ -703,6 +726,7 @@ export interface Meta {
     } | null;
     /** R-PUSH-01: hour of the morning reminder ("" when off or no device), and its failure. */
     reminder?: { hour: string; error: string };
+    review?: { error: string };
     /** R-DISC-04: the nightly search, and its failure until it succeeds. */
     discovery?: { hour: string; error: string };
   };

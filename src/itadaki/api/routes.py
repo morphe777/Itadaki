@@ -1416,6 +1416,18 @@ def delete_shopping_item(week_id: int, item_id: int, db: Session = DB) -> dict[s
     return _shopping(db, week)
 
 
+class PacksIn(BaseModel):
+    packs: int = Field(ge=0, le=99)
+
+
+@router.put("/weeks/{week_id}/shopping/products/{product_id}")
+def set_shopping_packs(week_id: int, product_id: int, body: PacksIn, db: Session = DB) -> dict[str, Any]:
+    """R-SHOP-07: so many packs of a product added by hand; 0 takes it off the list."""
+    week = services.load_week(db, week_id)
+    products.set_packs(db, week, services.get_config(db), product_id, body.packs)
+    return _shopping(db, week)
+
+
 class ShownIn(BaseModel):
     """A product as a store shows it."""
 
@@ -1429,16 +1441,17 @@ class ShownIn(BaseModel):
 
 
 class _LinesIn(BaseModel):
-    product_id: int  # the one wanted
     item_ids: list[int] = Field(min_length=1, max_length=50)  # the lines of the list it is bought for
     store_id: str = Field(max_length=40)
 
 
 class MatchIn(_LinesIn):
+    product_id: int  # the one wanted
     found: list[ShownIn] = Field(max_length=100)
 
 
 class ChoiceIn(_LinesIn):
+    product_id: int | None = None  # null: these lines had no product yet (R-CART-10)
     found: ShownIn
 
 
@@ -1458,7 +1471,7 @@ def choose_shopping(week_id: int, body: ChoiceIn, request: Request, db: Session 
     week, day = services.load_week(db, week_id), products.today(request.app.state.clock())
     p = products.keep_choice(db, week, store, body.product_id, body.item_ids, body.found.model_dump(), day)
     db.flush()
-    return products.one_dict(db, p)
+    return products.one_dict(db, p, _now(request))
 
 
 # ---------------------------------------------------------------- products (R-PROD-01, R-PROD-02)
@@ -1474,6 +1487,13 @@ class ProductIn(BaseModel):
     status: Literal["", "approved", "rejected"] = ""
     reject_reason: str = Field(default="", max_length=200)
     remarks: str = Field(default="", max_length=4000)
+    # R-LAST-07; not given = not changed. group: the need it meets, "" = none; every: days, null = the invoices.
+    group: str = Field(default="", max_length=80)
+    alone: bool = False
+    every: int | None = Field(default=None, ge=1, le=365)
+
+    def often(self) -> dict[str, Any]:
+        return self.model_dump(include=self.model_fields_set & {"group", "alone", "every"})
 
 
 def _busy() -> HTTPException:
@@ -1481,8 +1501,8 @@ def _busy() -> HTTPException:
 
 
 @router.get("/products")
-def list_products(db: Session = DB) -> list[dict[str, Any]]:
-    return products.list_dicts(db)
+def list_products(request: Request, db: Session = DB) -> list[dict[str, Any]]:
+    return products.list_dicts(db, _now(request))
 
 
 @router.post("/products")
@@ -1504,7 +1524,7 @@ def create_product(body: ProductIn, request: Request, db: Session = DB) -> dict[
         raise HTTPException(422, "Open Food Facts does not know this barcode: give the product a name")
     db.add(p)
     db.flush()
-    return products.one_dict(db, p)
+    return products.one_dict(db, p, _now(request))
 
 
 class ProductStatusIn(BaseModel):
@@ -1613,7 +1633,7 @@ def decide_audit(audit_id: int, body: DecisionIn, request: Request, db: Session 
         a.decision = "kept"
         a.product.status = product_rules.APPROVED
         a.product.reject_reason = ""
-        return products.one_dict(db, a.product)
+        return products.one_dict(db, a.product, _now(request))
     advised = next((c for c in a.candidates if c["ean"] == body.ean), None)
     if advised is None:
         raise services.not_found("candidate")
@@ -1625,17 +1645,19 @@ def decide_audit(audit_id: int, body: DecisionIn, request: Request, db: Session 
     products.replace_product(db, a.product, new)
     a.decision = "replaced"
     db.flush()
-    return products.one_dict(db, new)
+    return products.one_dict(db, new, _now(request))
 
 
 @router.post("/products/review")
 def review_products(request: Request, db: Session = DB) -> dict[str, Any]:
-    """R-CLEAN-01: the AI reads the cards of the products not judged yet, and proposes corrections."""
-    if not products.to_review(db):
-        raise HTTPException(409, "every product to be judged has been read already")
-    llm = request.app.state.llm_factory(services.get_config(db), services.get_secrets(db))
+    """R-CLEAN-02: the AI compares the cards to what the internet says, and proposes corrections."""
+    if not products.to_review(db, _now(request)):
+        raise HTTPException(409, "every card has been reviewed already")
+    cfg, secrets = services.get_config(db), services.get_secrets(db)
+    llm = request.app.state.llm_factory(cfg, secrets)
+    web = request.app.state.web_factory(cfg, secrets, llm)
     run_id = product_runs.start_run(request.app.state.db.sessions, "review")
-    request.app.state.run_products(run_id, llm)
+    request.app.state.run_products(run_id, llm, web=web)
     return {"run_id": run_id}
 
 
@@ -1651,18 +1673,19 @@ def decide_reviews(body: ReviewDecisionIn, db: Session = DB) -> dict[str, int]:
 
 
 @router.get("/products/{product_id}")
-def get_product(product_id: int, db: Session = DB) -> dict[str, Any]:
-    return products.one_dict(db, products.load(db, product_id))
+def get_product(product_id: int, request: Request, db: Session = DB) -> dict[str, Any]:
+    return products.one_dict(db, products.load(db, product_id), _now(request))
 
 
 @router.put("/products/{product_id}")
-def update_product(product_id: int, body: ProductIn, db: Session = DB) -> dict[str, Any]:
+def update_product(product_id: int, body: ProductIn, request: Request, db: Session = DB) -> dict[str, Any]:
     p = products.load(db, product_id)
     if not body.name.strip():
         raise HTTPException(422, "a product needs a name")
     products.apply(db, p, body.model_dump())
+    products.set_often(db, p, body.often())
     db.flush()
-    return products.one_dict(db, p)
+    return products.one_dict(db, p, _now(request))
 
 
 @router.delete("/products/{product_id}")
@@ -1684,7 +1707,7 @@ def put_product_photo(
     old, p.photo = p.photo, photos.save(data_dir, p.id, data)
     db.flush()
     photos.remove(data_dir, old)
-    return products.one_dict(db, p)
+    return products.one_dict(db, p, _now(request))
 
 
 @router.delete("/products/{product_id}/photo")
@@ -1694,7 +1717,7 @@ def delete_product_photo(product_id: int, request: Request, db: Session = DB) ->
     old, p.photo = p.photo, ""
     db.flush()
     photos.remove(settings_of(request).data_dir, old)
-    return products.one_dict(db, p)
+    return products.one_dict(db, p, _now(request))
 
 
 @router.get("/products/{product_id}/photo-search")
@@ -1747,7 +1770,7 @@ def read_product_facts(product_id: int, request: Request, db: Session = DB) -> d
         log.exception("food_failed")
         raise HTTPException(502, "Open Food Facts does not answer") from exc
     db.flush()
-    return products.one_dict(db, p)
+    return products.one_dict(db, p, _now(request))
 
 
 class OfferIn(BaseModel):
@@ -1796,15 +1819,15 @@ def set_offer(product_id: int, store_id: str, body: OfferIn, request: Request, d
     if price is not None:
         products.add_price(o, body.day or today, price, source)
     db.flush()
-    return products.one_dict(db, p)
+    return products.one_dict(db, p, _now(request))
 
 
 @router.delete("/products/{product_id}/offers/{store_id}")
-def delete_offer(product_id: int, store_id: str, db: Session = DB) -> dict[str, Any]:
+def delete_offer(product_id: int, store_id: str, request: Request, db: Session = DB) -> dict[str, Any]:
     p = products.load(db, product_id)
     p.offers = [o for o in p.offers if o.store_id != store_id]
     db.flush()
-    return products.one_dict(db, p)
+    return products.one_dict(db, p, _now(request))
 
 
 @router.post("/products/{product_id}/offers/{store_id}/find")
@@ -1835,7 +1858,7 @@ def find_offer(product_id: int, store_id: str, request: Request, db: Session = D
         "found": match is not None,
         "tried": out["tried"],
         "close": [vars(f) | {"verdict": v.verdict, "reasons": v.reasons} for f, v in out["close"]],
-        "product": products.one_dict(db, p),
+        "product": products.one_dict(db, p, _now(request)),
     }
 
 

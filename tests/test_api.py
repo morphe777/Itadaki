@@ -678,6 +678,7 @@ def test_R_FOOT_01_footer_state_ai_ready_and_last_engine_run(client):
     # nothing chosen yet: the footer sends to Administration; no device, so no reminder shown (R-PUSH-01)
     # R-DISC-04: no night run without an AI
     assert state.pop("discovery") == {"hour": "", "error": "", "last": None}
+    assert state.pop("review") == {"error": ""}
     assert state == {"ai_ready": False, "last_run": None, "reminder": {"hour": "", "error": ""}}
     provider = {"id": "anthropic", "kind": "anthropic", "name": "A"}
     configure(client, ai_providers=[provider], ai_model={"provider_id": "anthropic", "model": "claude-opus-5-5"})

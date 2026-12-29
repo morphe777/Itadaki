@@ -2,6 +2,31 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9.
 
+## [1.0.5] - 2026-12-29
+### Added
+- Week, on a phone: « Sort » shows the proposals one after the other, full screen. Right = select, left = reject, up = another dish; the same three buttons are under the card, the last choice can be undone, and the shopping list is one tap away at the end.
+- Products are checked against the internet: name, brand, aisle, and above all the pack size. Each check is kept on the card of the product, with its pages.
+  - A card is checked once, again 4 weeks later, then never unless it changes. The approved products are checked too.
+  - On demand in Products, « Review », or some cards each night when a number is set in Administration, « Shopping » (off by default, one call to the AI for 10 cards). Nothing changes without agreement.
+- Equivalent products: toothpastes of three brands count together to tell how often toothpaste is bought. The AI makes the groups, the card of a product changes them.
+  - « This very product »: its own frequency, and never replaced by another one without asking.
+  - « Bought every … days »: a number written by hand always wins over the invoices.
+- Extension for Chrome, version 0.3.0:
+  - « Check the cart »: the cart of the store is compared with the list. What is missing, in another number or not on the list is said, and a product can be attached to its line.
+  - A product put in the cart by hand, after a click on the name of a line, is recognised and kept for the next weeks.
+  - « Get the invoices »: those of the last orders are sent to Itadaki.
+  - Each product proposed instead of another has a link to its page.
+- API: `PUT /api/weeks/{week}/shopping/products/{product}`; `group`, `alone` and `every` in `PUT /api/products/{product}`; `checks` in the products; `product_id` may be left out in `POST /api/weeks/{week}/shopping/choice`.
+
+### Changed
+- Shopping list: one field, « Add a product », instead of the notepad and of the window. It finds my products, adds them by packs, or adds the text as it is.
+- « Some is left » holds as long as one purchase usually lasts. When that is not known: 1 week for fresh food, 3 for groceries, 4 for hygiene and cleaning, instead of 4 weeks for everything.
+- « To buy again » proposes one product for each need, the last one bought.
+
+### Fixed
+- A wrong pack size could order far too many packs (8 bags of fries). A product more than 4 times dearer by the kilo than the others of its ingredient now counts for one pack, « pack size to check », until its card has been checked.
+- Extension: a product wanted in several packs could end up with fewer in the cart, though the panel said they were all there. The number is now read again on a fresh page, raised once more if the store did not keep it, and what is really in the cart is said.
+
 ## [1.0.4] - 2026-12-29
 ### Added
 - Shopping list: search (item, product, brand, aisle) and filter: without product, « Is there any left? », still at home. The counts above the list lead to their lines.
