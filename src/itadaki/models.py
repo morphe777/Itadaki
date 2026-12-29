@@ -233,6 +233,7 @@ class Slot(Base):
     off_track: Mapped[str] = mapped_column(String(200), default="")  # meal outside tracking, free text
     profile: Mapped[str] = mapped_column(String(40), default="")  # R-WEEK-07: id of a profile of Administration
     leftovers: Mapped[int] = mapped_column(Integer, default=0)  # R-LEFT-01: people more to cook for
+    lunchboxes: Mapped[int] = mapped_column(Integer, default=0)  # R-LEFT-02: a lunch only: people who take it away
     # R-WEEK-06: covered, fixed meal, profile or leftovers changed by hand; until then it follows the typical week.
     by_hand: Mapped[bool] = mapped_column(default=False)
     # R-RATE-01: rating of the meal ("" | failed | improve | again), optional comment. R-RATE-03: skipped = not made.
@@ -387,6 +388,7 @@ class ProductPrice(Base):
     price: Mapped[float] = mapped_column(Float)
     source: Mapped[str] = mapped_column(String(10))  # invoice | user | page
     bought: Mapped[int] = mapped_column(Integer, default=0)  # packs on the invoice
+    grams: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)  # R-SPEND-02: weighed product
     invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"), nullable=True)
     offer: Mapped[ProductOffer] = relationship(back_populates="prices")
 

@@ -172,6 +172,10 @@ export function Footer() {
           {node}
         </Fragment>
       ))}
+      {/* The menu bar has no room for it on a phone or a tablet. */}
+      <Link to="/analyse" className="ml-3 font-medium text-primary hover:underline lg:hidden">
+        {t('nav.analysis')}
+      </Link>
       {outdated && (
         <button
           type="button"

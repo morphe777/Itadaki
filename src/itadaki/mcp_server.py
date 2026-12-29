@@ -108,7 +108,8 @@ def build_mcp(api_app: ASGIApp) -> MCPServer:
         return json.dumps(await call(f"/api/recipes/{recipe_id}"), ensure_ascii=False, default=str)
 
     async def get_week_menu(date: str) -> str:
-        """Menu of the week containing this date: each slot (day, lunch or dinner, guests) with its dish."""
+        """Menu of the week containing this date: each slot (day, lunch or dinner, guests) with its dish. taken_to_work:
+        people who take this lunch away, cooked with the dinner of the day before."""
         data = await week(date)
         if data is None:
             return json.dumps({"week": None, "message": "no menu for this week"})
@@ -119,7 +120,8 @@ def build_mcp(api_app: ASGIApp) -> MCPServer:
                 "meal": s["meal"],
                 "covered": s["covered"],
                 "guests": s["guests"],
-                "leftovers_for": s["leftovers"],
+                "leftovers_for": s["leftovers_for"],
+                "taken_to_work": s["lunchboxes"],
                 "event": s["event"],
                 "dish": s["fixed"] or dishes.get(s["proposal_id"]) or s["off_track"] or None,
             }

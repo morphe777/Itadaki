@@ -9,6 +9,7 @@ import { TooltipProvider } from './components/ui/tooltip';
 import { LangContext } from './i18n';
 import { ApiError, api, type Meta } from './lib/api';
 import { AdminPage } from './pages/Admin';
+import { AnalysisPage } from './pages/Analysis';
 import { AuthPage } from './pages/Auth';
 import { KitchenPage, type KitchenSearch } from './pages/Kitchen';
 import { ProductsPage, type ProductsSearch } from './pages/Products';
@@ -43,6 +44,11 @@ const productsRoute = createRoute({
     tab: s.tab === 'review' || s.tab === 'ingredients' || s.tab === 'audit' ? s.tab : undefined,
   }),
   component: ProductsPage,
+});
+const analysisRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/analyse',
+  component: AnalysisPage,
 });
 const recipesRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -82,6 +88,7 @@ const router = createRouter({
     weekRoute,
     shoppingRoute,
     productsRoute,
+    analysisRoute,
     recipesRoute,
     kitchenRoute,
     rateRoute,

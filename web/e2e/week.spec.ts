@@ -662,3 +662,59 @@ test('R-DISC-01: search for new recipes now, read one, rate it by hand, reject a
   await expect(row).toContainText('Tesuto-don');
   await expect(row.locator('img')).toBeVisible();
 });
+
+test('R-LEFT-02: a lunch taken to work is cooked with the dinner before', async ({ page }) => {
+  await login(page);
+  const send = async (method: 'post' | 'patch', path: string, data: unknown) => {
+    const r = await page.request[method](`/api${path}`, { data });
+    expect(r.ok(), `${path}: ${r.status()}`).toBe(true);
+    return r.json();
+  };
+  const dish = await send('post', '/recipes', {
+    name: 'Plat du bureau e2e',
+    base_servings: 4,
+    ingredients: [],
+  });
+  let week = await send('post', '/weeks/by-date/2028-04-04', {});
+  week = await send('post', `/weeks/${week.id}/proposals`, { recipe_id: dish.id });
+  const [evening, lunch] = week.slots;
+  await send('patch', `/weeks/${week.id}/slots/${evening.id}`, {
+    covered: true,
+    fixed: '',
+    proposal_id: week.proposals[0].id,
+  });
+  await send('patch', `/weeks/${week.id}/slots/${lunch.id}`, { covered: false, lunchboxes: 0 });
+
+  await page.goto('/?start=2028-04-04');
+  const cell = page.getByTestId(`slot-${lunch.position}`);
+  await expect(cell).toContainText('Pas à la maison');
+  await cell.hover();
+  await cell.getByTestId('slot-menu').click();
+  await page.getByRole('menuitem', { name: 'Repas boulot : 0' }).click();
+  await page.getByRole('button', { name: 'Une personne de plus au boulot' }).click();
+  await expect(cell.getByTestId('lunchbox')).toHaveText('Boulot pour 1');
+  await expect(cell).toContainText('Plat du bureau e2e'); // what is in the box
+  await expect(page.getByTestId(`slot-${evening.position}`)).toContainText('Restes pour 1');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/work.png` });
+  await page.keyboard.press('Escape');
+
+  // Nobody cooks the evening before: said on the lunch.
+  await send('patch', `/weeks/${week.id}/slots/${evening.id}`, { off_track: 'Restaurant' });
+  await page.reload();
+  await cell.getByTestId('lunchbox').hover();
+  await expect(page.locator('[data-tip]')).toContainText('cuisiné la veille');
+});
+
+test('the menu bar fits on every screen, and the analysis is always one click away', async ({ page }) => {
+  await login(page);
+  // Seven meals to rate: the badge takes its room too.
+  await page.route('**/api/ratings/pending', (route) => route.fulfill({ json: Array(7).fill({}) }));
+  await page.goto('/courses');
+  await expect(page.getByTestId('to-rate')).toHaveText('7');
+  for (const width of [375, 768, 820, 1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const bar = page.locator('header > div');
+    expect(await bar.evaluate((e) => e.scrollWidth - e.clientWidth), `${width} px`).toBeLessThanOrEqual(0);
+    await expect(page.getByRole('link', { name: 'Analyse' }).filter({ visible: true })).toHaveCount(1);
+  }
+});

@@ -274,12 +274,20 @@ def offer_of(p: Product, store_id: str) -> ProductOffer:
 
 
 def add_price(
-    o: ProductOffer, day: date, price: float, source: str, count: int = 0, invoice_id: int | None = None
+    o: ProductOffer,
+    day: date,
+    price: float,
+    source: str,
+    count: int = 0,
+    invoice_id: int | None = None,
+    grams: float | None = None,
 ) -> None:
     """One price a day typed or read on a page (the last one is right); those of the invoices are all kept."""
     if source != "invoice":
         o.prices = [x for x in o.prices if not (x.day == day and x.source != "invoice")]
-    o.prices.append(ProductPrice(day=day, price=round(price, 2), source=source, bought=count, invoice_id=invoice_id))
+    o.prices.append(
+        ProductPrice(day=day, price=round(price, 2), source=source, bought=count, invoice_id=invoice_id, grams=grams)
+    )
     o.prices.sort(key=lambda x: (x.day, x.id or 10**9))
 
 
@@ -303,9 +311,25 @@ def read_invoice(data: bytes) -> invoice.Invoice:
         raise HTTPException(422, str(exc)) from exc
 
 
+def _add_weights(db: Session, invoice_id: int, inv: invoice.Invoice) -> None:
+    weights = {(x.ean, round(x.price, 2)): x.grams for x in inv.lines if x.grams}
+    for price, ean in db.execute(
+        select(ProductPrice, Product.ean)
+        .join(ProductOffer, ProductOffer.id == ProductPrice.offer_id)
+        .join(Product, Product.id == ProductOffer.product_id)
+        .where(ProductPrice.invoice_id == invoice_id, ProductPrice.grams.is_(None))
+    ):
+        price.grams = weights.get((ean or "", price.price))
+
+
 def import_invoice(db: Session, store: Store, inv: invoice.Invoice) -> dict[str, Any]:
-    """R-INV-01: products created or completed, one dated price each. The same invoice twice changes nothing."""
-    if db.scalar(select(StoreInvoice.id).where(StoreInvoice.store_id == store.id, StoreInvoice.number == inv.number)):
+    """R-INV-01: products created or completed, one dated price each. The same invoice twice changes nothing, but the
+    weights (R-SPEND-02): those read before 1.0.3 have none."""
+    known_id = db.scalar(
+        select(StoreInvoice.id).where(StoreInvoice.store_id == store.id, StoreInvoice.number == inv.number)
+    )
+    if known_id is not None:
+        _add_weights(db, known_id, inv)
         return {"number": inv.number, "day": inv.day, "known": True, "products": 0, "created": 0}
     row = StoreInvoice(store_id=store.id, number=inv.number, day=inv.day, paid=inv.paid)
     db.add(row)
@@ -334,7 +358,7 @@ def import_invoice(db: Session, store: Store, inv: invoice.Invoice) -> dict[str,
             p.section = section
         if p.amount is None and line.grams:
             p.amount, p.amount_unit = line.grams, "g"
-        add_price(offer_of(p, store.id), inv.day, line.price, "invoice", line.delivered, row.id)
+        add_price(offer_of(p, store.id), inv.day, line.price, "invoice", line.delivered, row.id, line.grams)
     db.flush()
     return {
         "number": inv.number,
@@ -539,6 +563,17 @@ def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
     to_buy = [x for x in lines.values() if not x["ignored"]]
     return {
         "lines": lines,
+        "restock": [  # R-LAST-04
+            {
+                "product_id": p.id,
+                "name": p.name,
+                "brand": p.brand,
+                "photo_url": photos.url_of(p.photo),
+                "last": last,
+                "until": until,
+            }
+            for p, last, until in _restockable(db, week, cfg)
+        ],
         "missing": sum(not x["choices"] for x in to_buy),
         "unpriced": sum(bool(x["choices"]) for x in to_buy) - len(costs),
         "plan": {
@@ -552,6 +587,60 @@ def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
     }
 
 
+def _restockable(db: Session, week: Week, cfg: AppConfig) -> list[tuple[Product, date, date]]:
+    """R-LAST-04: the products no recipe uses, not on the list, that run out before the end of the week: the last
+    purchase and the day it runs out."""
+    recipes = {k for k, n in ingredient_names(db, cfg).items() if n["kind"] == "recipe"}
+    listed = {ingredients.key(i.name) for i in week.shopping_items}
+    hidden: set[int] = set()
+    for name_key, links in links_by_key(db).items():
+        if name_key in recipes | listed:
+            hidden |= {x.product_id for x in links}
+    now, recent = _answers(db, week)
+    out = []
+    for p in every(db):
+        name_key = ingredients.key(p.name)
+        if p.id in hidden or p.status == rules.REJECTED or name_key in listed | now.keys() | recent:
+            continue
+        rows = [(x.day, x.bought) for o in p.offers for x in o.prices if x.bought > 0 and x.day < week.start_date]
+        until = stock.lasts_until(rows)
+        if until is not None and stock.to_restock(week.start_date, until):
+            out.append((p, max(d for d, _ in rows), until))
+    return sorted(out, key=lambda x: (x[2], x[0].name))
+
+
+def restock(db: Session, week: Week, cfg: AppConfig, product_id: int, some_left: bool | None) -> None:
+    """R-LAST-04: « Some is left » hides it for this week and the four next ones (None: that answer is taken back);
+    else it goes on the list, kept when the list is made again. Already on it: nothing more."""
+    p = load(db, product_id)
+    name_key = ingredients.key(p.name)
+    if some_left:
+        _save_answer(db, week, name_key, True)
+        return
+    _forget_answer(db, week, name_key)
+    if some_left is None or any(ingredients.key(i.name) == name_key for i in week.shopping_items):
+        return
+    if not links_by_key(db).get(name_key):
+        set_links(db, name_key, [p.id], "user")
+    aisle = rules.aisle(p.section, cfg.shopping_categories)
+    week.shopping_items.append(ShoppingItem(origin="notepad", name=p.name[:160], category=aisle))
+    db.flush()
+
+
+def _forget_answer(db: Session, week: Week, name_key: str) -> None:
+    for a in db.scalars(select(StockAnswer).where(StockAnswer.week_id == week.id, StockAnswer.name_key == name_key)):
+        db.delete(a)
+
+
+def _save_answer(db: Session, week: Week, name_key: str, some_left: bool) -> None:
+    answer = db.scalar(
+        select(StockAnswer).where(StockAnswer.week_id == week.id, StockAnswer.name_key == name_key)
+    ) or StockAnswer(week_id=week.id, name_key=name_key)
+    answer.left = some_left
+    db.add(answer)
+    db.flush()
+
+
 def answer_stock(db: Session, week: Week, cfg: AppConfig, item_id: int, some_left: bool) -> None:
     """R-LAST-03: « Is there any left? », for this week and the four next ones."""
     line = shopping_view(db, week, cfg)["lines"].get(item_id)
@@ -559,12 +648,7 @@ def answer_stock(db: Session, week: Week, cfg: AppConfig, item_id: int, some_lef
         raise not_found("shopping item")
     if line["stock"] is None:
         raise HTTPException(409, "what is left of this line is not followed")
-    answer = db.scalar(
-        select(StockAnswer).where(StockAnswer.week_id == week.id, StockAnswer.name_key == line["key"])
-    ) or StockAnswer(week_id=week.id, name_key=line["key"])
-    answer.left = some_left
-    db.add(answer)
-    db.flush()
+    _save_answer(db, week, line["key"], some_left)
 
 
 # ---------------------------------------------------------------- not sold under its barcode (R-CART-05, R-CART-06)

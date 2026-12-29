@@ -25,6 +25,7 @@ Why = Literal["answer", "big", "recent", "rhythm", "unknown"]
 
 ANSWER = timedelta(weeks=4)  # how long an answer holds
 WEEK = timedelta(days=7)
+GIVEN_UP = timedelta(weeks=4)  # not bought again so long after it ran out: no longer wanted
 PURCHASES = 3  # days of purchase needed to tell a rhythm
 BIG = 0.5  # share of a pack
 _FRESH = re.compile(
@@ -56,6 +57,11 @@ def lasts_until(purchases: Sequence[tuple[date, float]]) -> date | None:
     first, last = min(days), max(days)
     used = sum(days.values()) - days[last]
     return last + timedelta(days=round(days[last] * (last - first).days / used))
+
+
+def to_restock(start: date, until: date | None) -> bool:
+    """R-LAST-04: what no recipe uses is proposed when it runs out before the end of the week."""
+    return until is not None and start - GIVEN_UP <= until < start + WEEK
 
 
 def decide(start: date, until: date | None, big: bool, answer: bool | None, recent: bool) -> tuple[State, Why]:

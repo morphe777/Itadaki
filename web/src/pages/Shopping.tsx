@@ -11,9 +11,17 @@ import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
 import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
-import { type AppConfig, api, type ShoppingItem, type ShoppingList, type Week } from '@/lib/api';
+import {
+  type AppConfig,
+  api,
+  type RestockProduct,
+  type ShoppingItem,
+  type ShoppingList,
+  type Week,
+} from '@/lib/api';
 import { bullets, cn, formatQty } from '@/lib/utils';
 import { IngredientDialog } from './products/IngredientDialog';
+import { Restock } from './products/Restock';
 import { LineProduct, LineStock, type PlanChoice, ShoppingPlan } from './products/ShoppingPlan';
 import { useWeek } from './Week';
 
@@ -63,6 +71,18 @@ export function ShoppingPage() {
     mutationFn: ({ id, left }: { id: number; left: boolean }) =>
       api.put<ShoppingList>(`/weeks/${wid}/shopping/items/${id}/stock`, { left }),
     onSuccess: setList,
+    onError,
+  });
+  const restock = useMutation({
+    mutationFn: ({ product, left }: { product: RestockProduct; left: boolean | null }) =>
+      api.put<ShoppingList>(`/weeks/${wid}/shopping/restock/${product.product_id}`, { left }),
+    onSuccess: (l, { product, left }) => {
+      setList(l);
+      if (left)
+        toast(t('restock.hidden', { product: product.name }), {
+          action: { label: t('common.undo'), run: () => restock.mutate({ product, left: null }) },
+        });
+    },
     onError,
   });
   const add = useMutation({
@@ -280,6 +300,11 @@ export function ShoppingPage() {
               </Button>
             </form>
           </Card>
+          <Restock
+            products={list.data.products.restock}
+            busy={restock.isPending}
+            onAnswer={(product, left) => restock.mutate({ product, left })}
+          />
           {[
             { key: 'shopping.habits', items: cfg.habits },
             { key: 'shopping.consumables', items: cfg.consumables },

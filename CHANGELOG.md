@@ -2,6 +2,18 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9.
 
+## [1.0.3] - 2026-12-29
+### Added
+- Page « Analysis », from the invoices already imported: what is spent by order or by month, the average order, the aisles, and for each product what it costs and how its price changed. 3 months, 12 months or everything.
+  - Price change: the same products at their last price rather than at their first one.
+  - Weighed products are compared by the kilo. Invoices imported before this version have to be imported again to give the weights: nothing else changes.
+- Shopping list: card « To buy again », with the products no recipe uses (toilet paper, washing powder, yogurts) that run out before the end of the week, at the rhythm of the invoices. One click adds the product to the list, or says that some is left for 4 weeks. A product not bought for 4 weeks after it ran out is no longer proposed.
+- Lunch taken to work: a number of people on a lunch, in the typical week or for one week, even when nobody eats at home. It is cooked with the dinner of the day before: quantities, shopping, kitchen and engine follow, and the lunch says what is in the box, on the printed menu too.
+- API: `GET /api/analysis`, `PUT /api/weeks/{week}/shopping/restock/{product}`, `lunchboxes` on a meal.
+
+### Fixed
+- The menu bar was wider than the screen on a phone when meals were waiting for their rating.
+
 ## [1.0.2] - 2026-12-28
 ### Added
 - Shopping list: what lasts for weeks (rice, oil, spices, tins) is no longer bought each time a recipe takes a spoon of it.

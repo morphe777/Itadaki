@@ -631,6 +631,13 @@ function PrintMenu({ week, byId }: { week: Week; byId: Map<number, Proposal> }) 
     if (p) return p.kind === 'plate' ? p.label.replaceAll(' + ', ' · ') : p.label;
     return s.off_track;
   };
+  // R-LEFT-02: the lunch taken to work, and what is in it.
+  const work = (s: Slot | undefined) => {
+    if (!s?.lunchboxes) return '';
+    const evening = week.slots.find((x) => x.id === s.lunchbox_from);
+    const text = t('work.for', { n: s.lunchboxes });
+    return evening && dish(evening) ? `${text} : ${dish(evening)}` : text;
+  };
   // Many dishes on two lines: smaller, so that the week stays on one page.
   const compact = meals.filter((s) => dish(s).length + s.event.length > 40).length > 4;
   const label = 'text-[9pt] font-bold tracking-[0.06em] uppercase';
@@ -661,12 +668,19 @@ function PrintMenu({ week, byId }: { week: Week; byId: Map<number, Proposal> }) 
             <div className={cn('flex flex-col', compact ? 'gap-[0.5mm]' : 'gap-[1mm]')}>
               {(['lunch', 'dinner'] as const).map((meal) => {
                 const s = meals.find((x) => x.day === day && x.meal === meal);
+                const away = work(week.slots.find((x) => x.day === day && x.meal === meal));
                 return (
                   <p key={meal} className="grid grid-cols-[12mm_minmax(0,1fr)] items-baseline">
                     <span className={label}>{t(`meal.${meal}`)}</span>
                     <span className={compact ? 'text-[9pt] leading-[1.25]' : 'text-[10.5pt] leading-[1.35]'}>
-                      {(s && dish(s)) || '\u00a0'}
+                      {(s && dish(s)) || (away ? '' : '\u00a0')}
                       {s?.event && <i> · {s.event}</i>}
+                      {away && (
+                        <i>
+                          {s && dish(s) ? ' · ' : ''}
+                          {away}
+                        </i>
+                      )}
                     </span>
                   </p>
                 );

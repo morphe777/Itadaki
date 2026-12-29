@@ -6,7 +6,7 @@ import io
 import logging
 import zipfile
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -16,7 +16,20 @@ from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from itadaki import __version__, arrange, photos, products, push, remarks, search, security, services, shops, webpage
+from itadaki import (
+    __version__,
+    analysis,
+    arrange,
+    photos,
+    products,
+    push,
+    remarks,
+    search,
+    security,
+    services,
+    shops,
+    webpage,
+)
 from itadaki.api.access import enforce
 from itadaki.config import Settings
 from itadaki.db import one_moment
@@ -1052,6 +1065,7 @@ class SlotPatch(BaseModel):
     off_track: str | None = None
     profile: str | None = None  # R-WEEK-07: id of a profile, "" = normal
     leftovers: int | None = Field(default=None, ge=0, le=20)  # R-LEFT-01
+    lunchboxes: int | None = Field(default=None, ge=0, le=20)  # R-LEFT-02
     proposal_id: int | None = None
 
 
@@ -1078,7 +1092,7 @@ def slot_kitchen(
         raise HTTPException(404, "nothing to cook on this meal")
     cfg = services.get_config(db)
     out = services.kitchen_dict(recipe, comps, guests or services.eaters(cfg, slot))
-    return {**out, "leftovers": slot.leftovers}  # R-LEFT-01
+    return {**out, "leftovers": services.leftovers_for(slot)}  # R-LEFT-01
 
 
 class RatingIn(BaseModel):
@@ -1372,6 +1386,18 @@ def answer_stock(week_id: int, item_id: int, body: StockIn, db: Session = DB) ->
     """R-LAST-03: some is left at home (not bought), or none (bought)."""
     week = services.load_week(db, week_id)
     products.answer_stock(db, week, services.get_config(db), item_id, body.left)
+    return _shopping(db, week)
+
+
+class RestockIn(BaseModel):
+    left: bool | None  # null = the answer is taken back
+
+
+@router.put("/weeks/{week_id}/shopping/restock/{product_id}")
+def restock(week_id: int, product_id: int, body: RestockIn, db: Session = DB) -> dict[str, Any]:
+    """R-LAST-04: a product no recipe uses: some is left, or it goes on the list."""
+    week = services.load_week(db, week_id)
+    products.restock(db, week, services.get_config(db), product_id, body.left)
     return _shopping(db, week)
 
 
@@ -1816,6 +1842,15 @@ def import_invoice(
     """R-INV-01: the PDF is the body of the request. It is read and forgotten."""
     shop = products.store_or_404(services.get_config(db), store)
     return products.import_invoice(db, shop, products.read_invoice(data))
+
+
+@router.get("/analysis")
+def get_analysis(
+    request: Request, days: Annotated[int | None, Query(ge=1, le=3660)] = None, db: Session = DB
+) -> dict[str, Any]:
+    """R-SPEND: spending and prices of the invoices of the last days; without days, of all of them."""
+    since = today_paris(_now(request)) - timedelta(days=days) if days else None
+    return analysis.view(db, services.get_config(db), since)
 
 
 # ---------------------------------------------------------------- ingredients and their products (R-LINK-01)

@@ -95,4 +95,5 @@ def initial_slot_values(cfg: AppConfig, spec: SlotSpec) -> dict[str, object]:
         "fixed_recipe_id": t.fixed_recipe_id if fixed else None,
         "profile": t.profile,  # R-WEEK-07
         "leftovers": t.leftovers,  # R-LEFT-01
+        "lunchboxes": t.lunchboxes if spec.meal == "lunch" else 0,  # R-LEFT-02
     }

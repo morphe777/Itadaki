@@ -276,6 +276,12 @@ export interface Slot {
   profile: string;
   /** R-LEFT-01: people more to cook for. */
   leftovers: number;
+  /** The same, with the lunches taken to work the day after. */
+  leftovers_for: number;
+  /** R-LEFT-02: a lunch only: people who take it to work. */
+  lunchboxes: number;
+  /** The dinner it is cooked with; null = nothing is cooked the evening before. */
+  lunchbox_from: number | null;
   /** R-PLACE-02: what the typical week allows. */
   max_minutes: number | null;
   max_effort: Effort;
@@ -396,6 +402,8 @@ export interface TypicalSlot {
   max_effort: Effort;
   /** R-LEFT-01 */
   leftovers: number;
+  /** R-LEFT-02 */
+  lunchboxes: number;
   /** R-WEEK-07: id of a profile, '' = normal. */
   profile: string;
   /** R-WEEK-08: seasons of the fixed meal, empty = all year. */
@@ -578,6 +586,39 @@ export interface ShoppingProducts {
   missing: number;
   unpriced: number;
   plan: { best: Order; two: Order | null; more: number; saving: number } | null;
+  restock: RestockProduct[];
+}
+
+/** R-LAST-04: a product no recipe uses, that runs out this week. */
+export interface RestockProduct {
+  product_id: number;
+  name: string;
+  brand: string;
+  photo_url: string;
+  last: string;
+  until: string;
+}
+
+/** R-SPEND */
+export interface AnalysisProduct {
+  id: number;
+  name: string;
+  brand: string;
+  section: string;
+  bought: number;
+  spent: number;
+  /** From the first purchase to the last one; by the kilo for what is weighed. null = not comparable. */
+  price: { first: number; last: number; unit: string; percent: number } | null;
+}
+export interface Analysis {
+  paid: number;
+  average: number | null;
+  orders: { id: number; day: string; paid: number }[];
+  aisles: { name: string; spent: number }[];
+  /** Paid, less the products: bags and fees, less the discounts. */
+  rest: number;
+  inflation: { percent: number; products: number } | null;
+  products: AnalysisProduct[];
 }
 
 export interface AppConfig {

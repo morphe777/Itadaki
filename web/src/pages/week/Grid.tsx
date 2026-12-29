@@ -1,5 +1,6 @@
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import {
+  BriefcaseBusiness,
   Check,
   GripVertical,
   Loader2,
@@ -39,7 +40,7 @@ import { useLang, useT } from '@/i18n';
 import type { Proposal, Slot, Week } from '@/lib/api';
 import { useConfig } from '@/lib/hooks';
 import { cn, parseIsoDate } from '@/lib/utils';
-import { GuestsEditor } from './Guests';
+import { GuestsEditor, LunchboxEditor } from './Guests';
 import { OtherDish } from './OtherDish';
 import type { SlotPatch } from './shared';
 import { free, rowProposal } from './stats';
@@ -139,7 +140,7 @@ function SlotCell({
 }: GridProps & { slot: Slot }) {
   const t = useT();
   const [choosing, setChoosing] = useState(false);
-  const [editing, setEditing] = useState<null | 'guests' | 'note'>(null);
+  const [editing, setEditing] = useState<null | 'guests' | 'work' | 'note'>(null);
   const noteForm = useRef<HTMLFormElement>(null);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null); // right click
   const { isOver, setNodeRef } = useDroppable({
@@ -151,21 +152,39 @@ function SlotCell({
   const isFree = free(slot);
   const profile = useConfig().data?.profiles.find((p) => p.id === slot.profile);
   // Like tags: on the line of the country and the guests, never on a line of their own.
-  const tags = slot.covered && ((!slot.fixed && profile) || slot.leftovers > 0 || slot.event) && (
+  const evening = week.slots.find((s) => s.id === slot.lunchbox_from);
+  const lunchbox =
+    evening && (evening.fixed || (evening.proposal_id && byId.get(evening.proposal_id)?.label));
+  const tags = (slot.lunchboxes > 0 ||
+    (slot.covered && ((!slot.fixed && profile) || slot.leftovers_for > 0 || slot.event))) && (
     <>
-      {!slot.fixed && profile && (
+      {slot.lunchboxes > 0 && (
+        <Tip
+          title={t('work.for', { n: slot.lunchboxes })}
+          label={lunchbox || t(evening ? 'work.toChoose' : 'work.nothing')}
+        >
+          <span
+            className={cn('flex shrink-0 items-center gap-1', !evening && 'font-medium text-danger')}
+            data-testid="lunchbox"
+          >
+            <BriefcaseBusiness className="size-3.5 shrink-0" aria-hidden="true" />
+            {t('work.for', { n: slot.lunchboxes })}
+          </span>
+        </Tip>
+      )}
+      {slot.covered && !slot.fixed && profile && (
         <span className="flex shrink-0 items-center gap-1">
           <ProfileIcon icon={profile.icon} className="size-3.5 shrink-0" />
           {profile.name}
         </span>
       )}
-      {slot.leftovers > 0 && (
+      {slot.covered && slot.leftovers_for > 0 && (
         <span className="flex shrink-0 items-center gap-1">
           <Package className="size-3.5 shrink-0" aria-hidden="true" />
-          {t('wk.leftovers', { n: slot.leftovers })}
+          {t('wk.leftovers', { n: slot.leftovers_for })}
         </span>
       )}
-      {slot.event && (
+      {slot.covered && slot.event && (
         <span className="flex min-w-0 items-center gap-1 font-medium text-primary">
           <PartyPopper className="size-3.5 shrink-0" aria-hidden="true" />
           <span className="truncate">{slot.event}</span>
@@ -178,7 +197,12 @@ function SlotCell({
 
   let body: ReactNode;
   if (!slot.covered) {
-    body = <span className="text-[13px] text-subtle">{t('wk.notHome')}</span>;
+    body =
+      slot.lunchboxes > 0 && lunchbox ? (
+        <span className="text-sm font-medium">{lunchbox}</span>
+      ) : (
+        <span className="text-[13px] text-subtle">{t('wk.notHome')}</span>
+      );
   } else if (slot.fixed) {
     body = (
       <Dish
@@ -320,6 +344,9 @@ function SlotCell({
                 onChange={(guests) => onPatch(slot, { guests })}
                 onLeftovers={(leftovers) => onPatch(slot, { leftovers })}
               />
+            )}
+            {editing === 'work' && (
+              <LunchboxEditor slot={slot} onChange={(lunchboxes) => onPatch(slot, { lunchboxes })} />
             )}
             {editing === 'note' && (
               <NoteEditor
@@ -515,13 +542,13 @@ function SlotMenu({
   onAtClose: () => void;
   onEditPlate?: () => void;
   onPatch: (data: SlotPatch) => void;
-  onEdit: (what: 'guests' | 'note') => void;
+  onEdit: (what: 'guests' | 'work' | 'note') => void;
 }) {
   const t = useT();
   const profiles = useConfig().data?.profiles ?? [];
   const current = profiles.find((p) => p.id === slot.profile);
   const editing = useRef(false); // a small window opens: the focus goes to it, not back to the menu button
-  const edit = (what: 'guests' | 'note') => {
+  const edit = (what: 'guests' | 'work' | 'note') => {
     editing.current = true;
     onEdit(what);
   };
@@ -537,11 +564,19 @@ function SlotMenu({
         {slot.covered ? <X /> : <Check />}
         {slot.covered ? t('wk.setNotHome') : t('wk.setHome')}
       </DropdownMenuItem>
+      {slot.meal === 'lunch' && (
+        <DropdownMenuItem onSelect={() => edit('work')}>
+          <BriefcaseBusiness />
+          {t('work.menu', { n: slot.lunchboxes })}
+        </DropdownMenuItem>
+      )}
       {slot.covered && (
         <>
           <DropdownMenuItem onSelect={() => edit('guests')}>
             <Users />
-            {t('wk.guests', { n: slot.leftovers ? `${slot.guests} + ${slot.leftovers}` : slot.guests })}
+            {t('wk.guests', {
+              n: slot.leftovers_for ? `${slot.guests} + ${slot.leftovers_for}` : slot.guests,
+            })}
           </DropdownMenuItem>
           {!slot.fixed && (
             <DropdownMenuItem onSelect={() => edit('note')}>

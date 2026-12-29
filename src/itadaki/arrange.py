@@ -7,6 +7,7 @@ from datetime import date
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from itadaki import services
 from itadaki.domain import menu
 from itadaki.domain.arrange import arrange
 from itadaki.domain.config import AppConfig
@@ -24,7 +25,7 @@ def best_days(db: Session, week: Week, cfg: AppConfig, today: date) -> dict[int,
     """The best arrangement found: position of the meal -> proposal."""
     dishes = movable(week, today)
     brief, chosen = brief_of(db, week, cfg)
-    kinds = {s.position: (s.profile, s.event, s.leftovers > 0) for s in week.slots}
+    kinds = {s.position: (s.profile, s.event, services.leftovers_for(s) > 0) for s in week.slots}
     source = arrange(brief, chosen, sorted(dishes), kinds)
     return {k: dishes[q].id for k, q in source.items()}
 

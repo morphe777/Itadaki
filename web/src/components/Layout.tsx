@@ -3,6 +3,7 @@ import { Link, Outlet } from '@tanstack/react-router';
 import {
   BookOpen,
   CalendarDays,
+  ChartColumn,
   Contrast,
   CookingPot,
   LogOut,
@@ -28,6 +29,7 @@ const NAV = [
   { to: '/', key: 'nav.week', icon: CalendarDays },
   { to: '/courses', key: 'nav.shopping', icon: ShoppingBasket },
   { to: '/produits', key: 'nav.products', icon: Package },
+  { to: '/analyse', key: 'nav.analysis', icon: ChartColumn },
   { to: '/recettes', key: 'nav.recipes', icon: BookOpen },
   { to: '/cuisine', key: 'nav.kitchen', icon: CookingPot },
   { to: '/noter', key: 'nav.rate', icon: Star },
@@ -63,20 +65,23 @@ export function Layout() {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-40 border-b border-bar-border bg-bar print:hidden">
-        <div className="mx-auto grid h-14 max-w-[1440px] grid-cols-[1fr_auto_1fr] items-center gap-4 px-6 pointer-coarse:h-16 pointer-coarse:px-4">
+        <div className="mx-auto grid h-14 max-w-[1440px] grid-cols-[1fr_auto_1fr] items-center gap-4 px-6 max-lg:gap-1 pointer-coarse:h-16 pointer-coarse:px-4 max-md:px-2">
           <Link
             to="/"
             className="flex items-center gap-2 justify-self-start text-[17px] font-bold tracking-[-0.02em] text-bar-active"
           >
             <img src="/icon.svg" alt="" className="size-8 rounded-lg" />
-            <span className="max-lg:sr-only">Itadaki</span>
+            <span className="max-xl:sr-only">Itadaki</span>
           </Link>
-          <nav className="flex items-center gap-1">
+          <nav className="flex items-center gap-1 max-lg:gap-0">
             {NAV.map((n) => (
               <Link
                 key={n.to}
                 to={n.to}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 max-lg:px-2 text-sm font-medium whitespace-nowrap text-bar-foreground hover:bg-white/10 hover:text-bar-active pointer-coarse:h-11"
+                className={cn(
+                  'inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm font-medium whitespace-nowrap text-bar-foreground hover:bg-white/10 hover:text-bar-active max-xl:px-2 max-lg:px-1.5 pointer-coarse:h-11',
+                  n.to === '/analyse' && 'max-lg:hidden', // no room on a phone or a tablet: in the footer there
+                )}
                 activeProps={{ className: 'text-bar-active! font-bold' }}
                 activeOptions={{ exact: n.to === '/' }}
               >

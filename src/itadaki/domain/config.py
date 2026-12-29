@@ -96,6 +96,7 @@ class TypicalSlot(BaseModel):
     max_minutes: int | None = Field(default=None, ge=1, le=1440)  # R-PLACE-02: preparation + cooking; None = no limit
     max_effort: Effort = "elaborate"  # R-PLACE-02; elaborate = no limit
     leftovers: int = Field(default=0, ge=0, le=20)  # R-LEFT-01: people more to cook for
+    lunchboxes: int = Field(default=0, ge=0, le=20)  # R-LEFT-02: a lunch only: people who take it away
     profile: str = ""  # R-WEEK-07: id of a profile; "" = normal
     fixed_seasons: list[Season] = []  # R-WEEK-08: seasons of the fixed meal; empty = all year
 

@@ -149,6 +149,45 @@ def test_R_LEFT_01_leftovers_count_in_the_list_the_kitchen_and_the_engine(client
     assert client.patch(f"{url}/slots/{tue['id']}", json={"leftovers": -1}).status_code == 422
 
 
+def test_R_LEFT_02_a_lunch_taken_to_work_is_cooked_with_the_dinner_before(client, box):
+    ids = seed(client)
+    week = typical(client, {"tue-dinner": {"leftovers": 1}, "wed-lunch": {"lunchboxes": 2}, "wed-dinner": {}})
+    next(s for s in week if s["key"] == "wed-lunch")["covered"] = False  # nobody at home: they took their lunch
+    configure(client, typical_week=week, people=[{"name": "A", "presence": ["tue-dinner"]}])
+    w = open_week(client)
+    url = f"/api/weeks/{w['id']}"
+    tue, lunch, wed = w["slots"][:3]
+    assert (lunch["covered"], lunch["lunchboxes"], lunch["lunchbox_from"]) == (False, 2, tue["id"])
+    assert [(s["leftovers"], s["leftovers_for"]) for s in (tue, lunch, wed)] == [(1, 3), (0, 0), (0, 0)]
+    run_engine(client, w["id"])
+    assert [m["leftovers_for"] for m in next(p for t, p in box.llm.calls if t == "chef")["meals"]] == [3, 0]
+    w = client.post(f"{url}/proposals", json={"recipe_id": ids["Curry test"]}).json()
+    mine = next(p["id"] for p in w["proposals"] if p["source"] == "manual")
+    client.patch(f"{url}/slots/{tue['id']}", json={"proposal_id": mine})
+
+    def chicken():
+        items = client.post(f"{url}/shopping").json()["items"]
+        return next((i["quantity"] for i in items if i["name"] == "Poulet"), None)
+
+    assert chicken() == 600  # 600 g for 4: one guest, one for the leftovers, two lunches
+    k = client.get(f"{url}/slots/{tue['id']}/kitchen").json()
+    assert (k["guests"], k["leftovers"]) == (4, 3)
+
+    def patch(slot, **data):
+        r = client.patch(f"{url}/slots/{slot['id']}", json=data)
+        return r.status_code, {s["id"]: s for s in r.json().get("slots", [])}
+
+    assert patch(lunch, lunchboxes=0)[0] == 200
+    assert chicken() == 300
+    configure(client)  # R-WEEK-06: changed by hand, it stays
+    assert next(s for s in client.get(url).json()["slots"] if s["id"] == lunch["id"])["lunchboxes"] == 0
+    # Nothing is cooked the evening before: the lunch says so.
+    patch(lunch, lunchboxes=1)
+    assert patch(tue, off_track="Restaurant")[1][lunch["id"]]["lunchbox_from"] is None
+    assert patch(wed, lunchboxes=1)[0] == 422  # a dinner is not taken to work
+    assert patch(lunch, lunchboxes=21)[0] == 422
+
+
 def test_R_WEEK_07_profiles_are_set_in_administration(client, box):
     seed(client)
     mine = {"id": "apero", "name": "Apéro", "icon": "party", "instruction": "À partager avec les doigts."}

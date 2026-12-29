@@ -34,6 +34,7 @@ from itadaki.services import (
     get_config,
     is_free,
     known_plate_of,
+    leftovers_for,
     new_recipe_from_ai,
     proposal_label,
     rated_plates,
@@ -283,7 +284,7 @@ def _facts(cfg: AppConfig, s: Slot) -> dict[str, Any]:
         "guests": slot_guests(cfg, s.day, s.meal, s.guests),
         "event": s.event,
         "profile": _profile(cfg, s),  # R-WEEK-07
-        "leftovers_for": s.leftovers,  # R-LEFT-01
+        "leftovers_for": leftovers_for(s),  # R-LEFT-01, R-LEFT-02
         "max_minutes": slot_max_minutes(cfg, s),  # R-PLACE-02
         "max_effort": slot_max_effort(cfg, s),
         "time_to_cook": timing.quiet(slot_max_minutes(cfg, s), slot_max_effort(cfg, s)),  # R-MENU-10

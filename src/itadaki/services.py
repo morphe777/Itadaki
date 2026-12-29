@@ -623,9 +623,25 @@ def slot_max_effort(cfg: AppConfig, s: Slot) -> str:
     return cfg.typical(slot_key(s.day.weekday(), s.meal)).max_effort
 
 
+def lunchbox_source(s: Slot) -> Slot | None:
+    """R-LEFT-02: the lunch taken to work is cooked with the dinner of the day before, in the same week; None = nothing
+    is cooked that evening."""
+    if s.meal != "lunch":
+        return None
+    before = s.day - timedelta(days=1)
+    return next(
+        (x for x in s.week.slots if x.day == before and x.meal == "dinner" and x.covered and not x.off_track), None
+    )
+
+
+def leftovers_for(s: Slot) -> int:
+    """R-LEFT-01, R-LEFT-02: the people who eat this meal later: its leftovers, and the lunches taken the day after."""
+    return s.leftovers + sum(x.lunchboxes for x in s.week.slots if x.lunchboxes and lunchbox_source(x) is s)
+
+
 def eaters(cfg: AppConfig, s: Slot) -> int:
-    """R-LEFT-01: the people a meal is cooked for: its guests, and those who eat the leftovers."""
-    return slot_guests(cfg, s.day, s.meal, s.guests) + s.leftovers
+    """R-LEFT-01: the people a meal is cooked for: its guests, and those who eat it later."""
+    return slot_guests(cfg, s.day, s.meal, s.guests) + leftovers_for(s)
 
 
 def slot_max_minutes(cfg: AppConfig, s: Slot) -> int | None:
@@ -661,6 +677,7 @@ def load_typical_week(week: Week, cfg: AppConfig, keep_by_hand: bool = False) ->
         slot.covered = bool(values["covered"])
         slot.profile = str(values["profile"])
         slot.leftovers = cfg.typical(spec.key).leftovers
+        slot.lunchboxes = int(str(values["lunchboxes"]))
         if not keep_by_hand:
             slot.guests = None  # R-WEEK-05: back to automatic
         slot.fixed = str(values["fixed"])
@@ -850,6 +867,9 @@ def week_dict(db: Session, week: Week) -> dict[str, Any]:
                 "guests": slot_guests(cfg, s.day, s.meal, s.guests),
                 "guests_auto": s.guests is None,
                 "leftovers": s.leftovers,  # R-LEFT-01
+                "leftovers_for": leftovers_for(s),  # with the lunches taken the day after
+                "lunchboxes": s.lunchboxes,  # R-LEFT-02
+                "lunchbox_from": source.id if s.lunchboxes and (source := lunchbox_source(s)) else None,
                 "max_minutes": slot_max_minutes(cfg, s),  # R-PLACE-02
                 "max_effort": slot_max_effort(cfg, s),
                 "event": s.event,
@@ -913,10 +933,12 @@ def update_slot(db: Session, week: Week, slot_id: int, data: dict[str, Any]) -> 
         raise not_found("slot")
     if data.get("profile") and get_config(db).profile(data["profile"]) is None:
         raise HTTPException(422, "unknown profile")
-    for key in ("covered", "event", "fixed", "off_track", "profile", "leftovers"):
+    if data.get("lunchboxes") and slot.meal != "lunch":
+        raise HTTPException(422, "only a lunch is taken to work")
+    for key in ("covered", "event", "fixed", "off_track", "profile", "leftovers", "lunchboxes"):
         if key in data and data[key] is not None:
             setattr(slot, key, data[key])
-    if any(data.get(key) is not None for key in ("covered", "fixed", "profile", "leftovers")):
+    if any(data.get(key) is not None for key in ("covered", "fixed", "profile", "leftovers", "lunchboxes")):
         slot.by_hand = True  # R-WEEK-06
     if "fixed" in data:
         _free_or_fix(get_config(db), slot, data["fixed"])
@@ -971,7 +993,7 @@ def _free_or_fix(cfg: AppConfig, slot: Slot, fixed: str | None) -> None:
     slot.proposal_id = None
     slot.off_track = ""
     # Back to the typical week, unless something else was changed by hand.
-    slot.by_hand = (slot.profile, slot.leftovers) != (values["profile"], values["leftovers"])
+    slot.by_hand = any(getattr(slot, key) != values[key] for key in ("profile", "leftovers", "lunchboxes"))
 
 
 def set_week_guests(week: Week, guests: int | None) -> None:

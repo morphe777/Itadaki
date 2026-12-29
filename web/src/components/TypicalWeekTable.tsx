@@ -1,4 +1,5 @@
 import {
+  BriefcaseBusiness,
   ChefHat,
   Clock,
   Flower2,
@@ -109,6 +110,7 @@ function MealCell({
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const lunch = slot.key.endsWith('-lunch');
   // A fixed meal all year round leaves nothing to find: neither a time, nor an effort, nor a profile.
   const toFind = !slot.fixed || slot.fixed_seasons.length > 0;
   const profile = profiles.find((p) => p.id === slot.profile);
@@ -192,12 +194,38 @@ function MealCell({
                       ? t('admin.withLeftovers', { n: guests, left: slot.leftovers })
                       : guests}
                   </Info>
+                  {slot.lunchboxes > 0 && (
+                    <Info icon={<BriefcaseBusiness />} set>
+                      {t('work.for', { n: slot.lunchboxes })}
+                    </Info>
+                  )}
                 </span>
               </span>
               <Pencil
                 className="size-3.5 shrink-0 text-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100"
                 aria-hidden="true"
               />
+            </button>
+          ) : lunch ? (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              aria-label={`${t('common.edit')} : ${name}`}
+              onClick={() => setOpen(true)}
+              className={cn(
+                'flex min-w-0 flex-1 flex-col rounded-lg px-2 py-1 text-left text-subtle hover:bg-primary-softer pointer-coarse:min-h-11',
+                open && 'bg-primary-softer',
+              )}
+            >
+              {t('wk.notHome')}
+              {slot.lunchboxes > 0 && (
+                <span className="text-xs">
+                  <Info icon={<BriefcaseBusiness />} set>
+                    {t('work.for', { n: slot.lunchboxes })}
+                  </Info>
+                </span>
+              )}
             </button>
           ) : (
             <span className="px-2 text-subtle">{t('wk.notHome')}</span>
@@ -218,103 +246,123 @@ function MealCell({
       >
         <div className="flex flex-col gap-4">
           <p className="font-semibold">{name}</p>
-          <Field label={t('admin.fixedMeal')} hint={t('hint.fixedMeal')}>
-            <Input
-              placeholder={t('admin.toFind')}
-              value={slot.fixed}
-              onChange={(e) => onChange({ fixed: e.target.value })}
-            />
-          </Field>
-          {slot.fixed && (
-            <GroupField label={t('admin.seasons')} hint={t('hint.seasons')}>
-              <div className="grid grid-cols-4 gap-1.5">
-                {SEASONS.map((s) => (
-                  <Choice
-                    key={s}
-                    icon={seasonIcon(s)}
-                    label={t(`season.${s}`)}
-                    on={slot.fixed_seasons.includes(s)}
-                    onClick={() =>
-                      onChange({
-                        fixed_seasons: slot.fixed_seasons.includes(s)
-                          ? slot.fixed_seasons.filter((x) => x !== s)
-                          : [...slot.fixed_seasons, s],
-                      })
-                    }
-                  />
-                ))}
-              </div>
-            </GroupField>
-          )}
-          {toFind && (
+          {slot.covered && (
             <>
-              <Field label={t('admin.maxMinutes')} hint={t('hint.maxMinutes')}>
+              <Field label={t('admin.fixedMeal')} hint={t('hint.fixedMeal')}>
+                <Input
+                  placeholder={t('admin.toFind')}
+                  value={slot.fixed}
+                  onChange={(e) => onChange({ fixed: e.target.value })}
+                />
+              </Field>
+              {slot.fixed && (
+                <GroupField label={t('admin.seasons')} hint={t('hint.seasons')}>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {SEASONS.map((s) => (
+                      <Choice
+                        key={s}
+                        icon={seasonIcon(s)}
+                        label={t(`season.${s}`)}
+                        on={slot.fixed_seasons.includes(s)}
+                        onClick={() =>
+                          onChange({
+                            fixed_seasons: slot.fixed_seasons.includes(s)
+                              ? slot.fixed_seasons.filter((x) => x !== s)
+                              : [...slot.fixed_seasons, s],
+                          })
+                        }
+                      />
+                    ))}
+                  </div>
+                </GroupField>
+              )}
+              {toFind && (
+                <>
+                  <Field label={t('admin.maxMinutes')} hint={t('hint.maxMinutes')}>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={1440}
+                      placeholder="∞"
+                      value={slot.max_minutes ?? ''}
+                      onChange={(e) =>
+                        onChange({
+                          max_minutes:
+                            e.target.value === '' ? null : Math.max(1, Math.round(Number(e.target.value))),
+                        })
+                      }
+                    />
+                  </Field>
+                  <GroupField label={t('admin.maxEffort')} hint={t('hint.maxEffort')}>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {EFFORTS.map((x) => (
+                        <button
+                          key={x}
+                          type="button"
+                          aria-pressed={slot.max_effort === x}
+                          onClick={() => onChange({ max_effort: x })}
+                          className={cn('h-8 pointer-coarse:h-11', choiceClass(slot.max_effort === x))}
+                        >
+                          {t(`effort.${x}`)}
+                        </button>
+                      ))}
+                    </div>
+                  </GroupField>
+                  <GroupField label={t('admin.profile')} hint={t('hint.profile')}>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      <Choice
+                        icon={<UtensilsCrossed />}
+                        label={t('profile.none')}
+                        on={!profile}
+                        onClick={() => onChange({ profile: '' })}
+                      />
+                      {profiles.map((p) => (
+                        <Choice
+                          key={p.id}
+                          icon={<ProfileIcon icon={p.icon} />}
+                          label={p.name}
+                          on={slot.profile === p.id}
+                          onClick={() => onChange({ profile: p.id })}
+                        />
+                      ))}
+                    </div>
+                  </GroupField>
+                </>
+              )}
+              <Field label={t('admin.leftovers')} hint={t('hint.leftovers')}>
                 <Input
                   type="number"
-                  min={1}
-                  max={1440}
-                  placeholder="∞"
-                  value={slot.max_minutes ?? ''}
+                  min={0}
+                  max={20}
+                  placeholder="0"
+                  value={slot.leftovers || ''}
                   onChange={(e) =>
-                    onChange({
-                      max_minutes:
-                        e.target.value === '' ? null : Math.max(1, Math.round(Number(e.target.value))),
-                    })
+                    onChange({ leftovers: Math.min(20, Math.max(0, Math.round(Number(e.target.value)))) })
                   }
                 />
               </Field>
-              <GroupField label={t('admin.maxEffort')} hint={t('hint.maxEffort')}>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {EFFORTS.map((x) => (
-                    <button
-                      key={x}
-                      type="button"
-                      aria-pressed={slot.max_effort === x}
-                      onClick={() => onChange({ max_effort: x })}
-                      className={cn('h-8 pointer-coarse:h-11', choiceClass(slot.max_effort === x))}
-                    >
-                      {t(`effort.${x}`)}
-                    </button>
-                  ))}
-                </div>
-              </GroupField>
-              <GroupField label={t('admin.profile')} hint={t('hint.profile')}>
-                <div className="grid grid-cols-4 gap-1.5">
-                  <Choice
-                    icon={<UtensilsCrossed />}
-                    label={t('profile.none')}
-                    on={!profile}
-                    onClick={() => onChange({ profile: '' })}
-                  />
-                  {profiles.map((p) => (
-                    <Choice
-                      key={p.id}
-                      icon={<ProfileIcon icon={p.icon} />}
-                      label={p.name}
-                      on={slot.profile === p.id}
-                      onClick={() => onChange({ profile: p.id })}
-                    />
-                  ))}
-                </div>
-              </GroupField>
             </>
           )}
-          <Field label={t('admin.leftovers')} hint={t('hint.leftovers')}>
-            <Input
-              type="number"
-              min={0}
-              max={20}
-              placeholder="0"
-              value={slot.leftovers || ''}
-              onChange={(e) =>
-                onChange({ leftovers: Math.min(20, Math.max(0, Math.round(Number(e.target.value)))) })
-              }
-            />
-          </Field>
-          <p className="flex items-center gap-2 border-t border-border pt-3 text-xs text-muted">
-            <Users className="size-3.5 shrink-0" aria-hidden="true" />
-            {t('admin.guestsInfo', { n: guests })}
-          </p>
+          {lunch && (
+            <Field label={t('work.admin')} hint={t('work.hint')}>
+              <Input
+                type="number"
+                min={0}
+                max={20}
+                placeholder="0"
+                value={slot.lunchboxes || ''}
+                onChange={(e) =>
+                  onChange({ lunchboxes: Math.min(20, Math.max(0, Math.round(Number(e.target.value)))) })
+                }
+              />
+            </Field>
+          )}
+          {slot.covered && (
+            <p className="flex items-center gap-2 border-t border-border pt-3 text-xs text-muted">
+              <Users className="size-3.5 shrink-0" aria-hidden="true" />
+              {t('admin.guestsInfo', { n: guests })}
+            </p>
+          )}
         </div>
       </PopoverContent>
     </Popover>

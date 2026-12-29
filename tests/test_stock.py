@@ -164,3 +164,54 @@ def test_R_LAST_02_only_the_purchases_before_the_week_count(client, app):
     assert line(client, wid, "Moutarde test")[1]["stock"]["why"] == "unknown"
     with app.state.db.sessions() as s:
         assert len(s.scalars(select(ProductPrice).where(ProductPrice.source == "invoice")).all()) == 3
+
+
+# ---------------------------------------------------------------- R-LAST-04: what no recipe uses
+
+
+@pytest.mark.parametrize(
+    ("until", "expected"),
+    [("2027-01-04", True), ("2027-01-05", False), ("2026-12-01", True), ("2026-11-30", False), (None, False)],
+)
+def test_R_LAST_04_proposed_when_it_runs_out_this_week_until_it_is_given_up(until, expected):
+    assert stock.to_restock(START, date.fromisoformat(until) if until else None) is expected
+
+
+def restocks(client, wid):
+    return {x["name"]: x for x in client.get(f"/api/weeks/{wid}/shopping").json()["products"]["restock"]}
+
+
+def test_R_LAST_04_a_product_of_no_recipe_goes_on_the_list_when_it_runs_out(client, app):
+    ids = {}
+    for name in ("Papier toilette test", "Lessive test", "Riz test", "Savon test"):
+        ids[name] = client.post("/api/products", json={"name": name}).json()["id"]
+    invoiced(app, ids["Papier toilette test"], "2026-10-06", "2026-11-10", "2026-12-01")  # 28 days: 2026-12-29
+    invoiced(app, ids["Lessive test"], "2026-10-06", "2026-11-10")  # two purchases tell nothing
+    invoiced(app, ids["Riz test"], "2026-10-06", "2026-11-10", "2026-12-01")
+    invoiced(app, ids["Savon test"], "2026-10-06", "2026-11-10", "2026-12-01")
+    client.put("/api/ingredients", json={"name": "Riz test", "product_ids": [ids["Riz test"]]})
+    client.put(f"/api/products/{ids['Savon test']}/offers/carrefour", json={"price": 2})
+    wid = week_with(client, "2026-12-29", ("Riz test", 100, "g"))  # a recipe uses it: the menu decides
+    got = restocks(client, wid)
+    assert set(got) == {"Papier toilette test", "Savon test"}
+    paper = got["Papier toilette test"]
+    assert (paper["last"], paper["until"]) == ("2026-12-01", "2026-12-29")
+
+    url = f"/api/weeks/{wid}/shopping/restock"
+    out = client.put(f"{url}/{ids['Savon test']}", json={"left": False}).json()
+    client.put(f"{url}/{ids['Savon test']}", json={"left": False})  # twice: once on the list
+    client.post(f"/api/weeks/{wid}/shopping")  # made again: it stays
+    item, got, _ = line(client, wid, "Savon test")
+    assert [c["product_id"] for c in got["choices"]] == [ids["Savon test"]]
+    assert sum(i["name"] == "Savon test" for i in out["items"]) == 1
+    assert set(restocks(client, wid)) == {"Papier toilette test"}
+    client.delete(f"/api/weeks/{wid}/shopping/items/{item}")
+    assert "Savon test" in restocks(client, wid)  # off the list: proposed again
+
+    client.put(f"{url}/{ids['Papier toilette test']}", json={"left": True})
+    assert "Papier toilette test" not in restocks(client, wid)
+    later = client.post("/api/weeks/by-date/2027-01-05").json()["id"]
+    assert "Papier toilette test" not in restocks(client, later)  # the answer still holds
+    client.put(f"{url}/{ids['Papier toilette test']}", json={"left": None})  # taken back
+    assert "Papier toilette test" in restocks(client, wid)
+    assert client.put(f"{url}/999", json={"left": True}).status_code == 404

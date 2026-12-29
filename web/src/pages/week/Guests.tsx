@@ -50,6 +50,23 @@ export function Stepper({
   );
 }
 
+/** R-LEFT-02: a lunch taken to work, cooked with the dinner of the day before. */
+export function LunchboxEditor({ slot, onChange }: { slot: Slot; onChange: (lunchboxes: number) => void }) {
+  const t = useT();
+  return (
+    <div className="flex flex-col gap-1">
+      <h2 className="text-sm font-semibold">{t('work.title')}</h2>
+      <Stepper
+        testId="lunchbox-editor"
+        value={slot.lunchboxes}
+        help={t('work.help')}
+        labels={['work.less', 'work.more']}
+        onChange={(n) => onChange(n ?? 0)}
+      />
+    </div>
+  );
+}
+
 /** R-WEEK-05: the number of guests follows Administration (people present) until it is set by hand. */
 export function GuestsEditor({
   slot,

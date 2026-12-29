@@ -122,6 +122,7 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("DELETE", "/api/products/{product_id}/offers/{store_id}"): "write",
     ("POST", "/api/products/{product_id}/offers/{store_id}/find"): "write",
     ("POST", "/api/invoices"): "write",
+    ("GET", "/api/analysis"): "read",
     ("GET", "/api/ingredients"): "read",
     ("PUT", "/api/ingredients"): "write",
     # weeks
@@ -152,6 +153,7 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("POST", "/api/weeks/{week_id}/shopping/choice"): "write",
     ("PATCH", "/api/weeks/{week_id}/shopping/items/{item_id}"): "write",
     ("PUT", "/api/weeks/{week_id}/shopping/items/{item_id}/stock"): "write",
+    ("PUT", "/api/weeks/{week_id}/shopping/restock/{product_id}"): "write",
     ("DELETE", "/api/weeks/{week_id}/shopping/items/{item_id}"): "write",
 }
 

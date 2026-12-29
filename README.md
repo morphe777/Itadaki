@@ -15,7 +15,8 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
   (« lighter »).
 - Dishes moved by **drag and drop** (mouse, finger, keyboard), put back in « To place », or swapped.
 - **Best days**: one button puts the dishes on the days that suit them best, without AI, and can be undone.
-- Number of guests per meal or for the whole week, **leftovers** to cook on purpose, meals outside tracking, events.
+- Number of guests per meal or for the whole week, **leftovers** to cook on purpose, **lunches taken to work** cooked with
+  the dinner before, meals outside tracking, events.
 - A fixed meal freed for one week, « Clear the menu », « Load the typical week ».
 - Side cards: progress of the week, **world tour** of the countries, discoveries, remarks on the menu.
 - **Printed menu**, A5 on half an A4 sheet.
@@ -65,10 +66,12 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 - Habits, consumables and a free notepad.
 - **What lasts for weeks** (rice, oil, spices) is not bought for each recipe: the invoices say when it runs out, and
   the list asks « Is there any left? » only when they cannot tell.
+- **To buy again**: what no recipe uses (toilet paper, washing powder) is proposed when the invoices say it runs out.
 - **In products**: packs to buy, cost, one or two orders when the second one is worth it.
 
 ### Products and stores
 - **Invoices** of Carrefour Drive (PDF) imported: products and dated prices.
+- **Analysis** of these invoices: spending by order, month and aisle, average order, price change of each product.
 - Health and environment scores, composition and photo from **Open Food Facts** and its sister bases.
 - Several **stores** per product, each with its link and the history of its prices.
 - Ingredients linked to products by the AI or by hand; a choice made by hand always wins.

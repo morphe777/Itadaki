@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
 import { login } from './helpers';
 
@@ -243,4 +244,49 @@ test('R-LAST-03: a spoon of oil: « Il en reste ? », then the bottle leaves the
   await shot(page, 'stock-setting');
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(row.getByTestId('stock')).toHaveCount(0);
+});
+
+test('R-SPEND-01: the analysis adds up the invoices, by order, by aisle and by product', async ({ page }) => {
+  await login(page);
+  const r = await page.request.post('/api/invoices?store=carrefour', {
+    data: readFileSync(INVOICE),
+    headers: { 'content-type': 'application/pdf' },
+  });
+  expect(r.ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Analyse' }).click();
+  await page.getByRole('tab', { name: 'Tout' }).click();
+  const figures = page.getByTestId('spend-figures');
+  await expect(figures).toContainText('12,70 €');
+  await expect(
+    page.getByTestId('spend-columns').getByRole('button', { name: '03/11/2026 : 12,70 €' }),
+  ).toBeVisible();
+  await expect(page.getByTestId('spend-aisles')).toContainText('Épicerie');
+  await page.getByRole('button', { name: 'Biscuits test' }).click(); // the card of the product
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await shot(page, 'analysis');
+});
+
+test('R-LAST-04: what no recipe uses is proposed when the invoices say it runs out', async ({ page }) => {
+  await login(page);
+  for (const file of ['invoice.pdf', 'invoice-2.pdf', 'invoice-3.pdf']) {
+    const r = await page.request.post('/api/invoices?store=carrefour', {
+      data: readFileSync(new URL(`./fixtures/${file}`, import.meta.url)),
+      headers: { 'content-type': 'application/pdf' },
+    });
+    expect(r.ok()).toBe(true);
+  }
+  // Every 14 days until 2026-11-03: over on 2026-11-17.
+  await page.request.post('/api/weeks/by-date/2026-11-17', { data: {} });
+  await page.goto('/courses?start=2026-11-17');
+  const card = page.getByTestId('restock');
+  const add = card.getByRole('button', { name: 'Ajouter à la liste : Biscuits test' });
+  await expect(add).toBeVisible();
+  await card.getByRole('button', { name: 'Il en reste : Biscuits test' }).click();
+  await expect(add).toHaveCount(0);
+  await page.getByRole('button', { name: 'Annuler' }).click(); // clicked by mistake
+  await add.click();
+  await expect(add).toHaveCount(0);
+  await expect(page.locator('input[value="Biscuits test"]')).toBeVisible();
 });
