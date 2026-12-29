@@ -6,6 +6,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 
 from itadaki.domain import discovery as rules
 from itadaki.engine import discovery
@@ -132,6 +133,31 @@ def test_R_DISC_02_a_rejected_discovery_never_comes_back(client, box):
     assert names and d["name"] not in names
     asked = next(p for t, p in box.llm.calls if t == "discovery_titles")
     assert any(d["name"] in k for k in asked["known"])
+
+
+def test_a_run_that_ends_meanwhile_is_seen_whole_or_not_yet(client, app, monkeypatch):
+    """Bug: the list read before the end of a run, its state read after: « done » without its recipes."""
+    from itadaki import services
+    from itadaki.models import DiscoveryRun, Recipe
+
+    with app.state.db.sessions() as s:
+        s.add(DiscoveryRun(status="running", trigger="manual", requested=1))
+        s.commit()
+    real = services.get_config
+
+    def ends_now(db):
+        monkeypatch.setattr(services, "get_config", real)
+        with app.state.db.sessions() as other:
+            other.add(Recipe(name="Trouvée test", base_servings=4, status="discovery"))
+            other.scalars(select(DiscoveryRun)).one().status = "done"
+            other.commit()
+        return real(db)
+
+    monkeypatch.setattr(services, "get_config", ends_now)
+    seen = client.get("/api/discoveries").json()
+    assert (seen["run"]["status"], len(seen["items"])) in (("running", 0), ("done", 1))
+    seen = client.get("/api/discoveries").json()
+    assert (seen["run"]["status"], len(seen["items"])) == ("done", 1)
 
 
 def test_R_DISC_02_the_ai_filter_drops_a_dish_known_under_another_name(client, box):

@@ -1,10 +1,12 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { useLang, useT } from '@/i18n';
+import { useToast } from '@/components/ui/toast';
+import { errorText, useLang, useT } from '@/i18n';
 import {
   type Audit,
   api,
   type Grade,
+  type Home,
   type IngredientLinks,
   type PerUnit,
   type Product,
@@ -106,4 +108,25 @@ export function GradePair({ health, green }: { health: Grade; green: Grade }) {
       </span>
     </span>
   );
+}
+
+/** R-LAST-05 */
+export const HOMES: readonly Home[] = ['need', 'have', 'never'];
+export const homeOf = (i: IngredientLinks): Home => (i.ignored ? 'never' : i.home_until ? 'have' : 'need');
+
+/** R-LAST-05: said of one ingredient or of several. */
+export function useSayHome(onDone?: (said: { names: string[]; home: Home }) => void) {
+  const lang = useLang();
+  const toast = useToast();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (said: { names: string[]; home: Home }) =>
+      api.put<IngredientLinks[]>('/ingredients/home', said),
+    onSuccess: (_, said) => {
+      qc.invalidateQueries({ queryKey: PRODUCTS });
+      qc.invalidateQueries({ queryKey: ['shopping'] });
+      onDone?.(said);
+    },
+    onError: (e: Error) => toast(errorText(lang, e), { tone: 'error' }),
+  });
 }

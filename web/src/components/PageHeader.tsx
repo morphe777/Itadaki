@@ -17,7 +17,7 @@ export function PageHeader<K extends string>({
     <div className="flex flex-wrap items-center justify-between gap-4">
       <PageTitle>{title}</PageTitle>
       <div
-        className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-border bg-surface-sunken p-0.5 pointer-coarse:h-12"
+        className="inline-flex h-9 max-w-full items-center overflow-x-auto gap-0.5 rounded-lg border border-border bg-surface-sunken p-0.5 pointer-coarse:h-12"
         role="tablist"
       >
         {tabs.map((tab) => (
@@ -27,7 +27,7 @@ export function PageHeader<K extends string>({
             role="tab"
             aria-selected={value === tab.key}
             className={cn(
-              'h-full rounded-md px-3 text-sm font-medium transition-colors pointer-coarse:px-4',
+              'h-full shrink-0 rounded-md px-3 text-sm font-medium transition-colors pointer-coarse:px-4',
               value === tab.key
                 ? 'bg-surface-raised text-foreground shadow-sm ring-1 ring-tab-border'
                 : 'text-muted hover:text-foreground',

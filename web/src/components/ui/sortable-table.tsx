@@ -131,11 +131,16 @@ export function SortableTable<T>({
                 'group/row border-b border-border/70 transition-colors last:border-0',
                 onRowClick && 'cursor-pointer hover:bg-primary-softer',
               )}
-              onClick={onRowClick ? () => onRowClick(row) : undefined}
+              onClick={
+                // Ticking a row does not open it.
+                onRowClick
+                  ? (e) => !(e.target as Element).closest('[data-tick]') && onRowClick(row)
+                  : undefined
+              }
               onContextMenu={onRowContextMenu ? (e) => onRowContextMenu(row, e) : undefined}
             >
               {selection && (
-                <td className="h-11 px-3 align-middle pointer-coarse:h-13">
+                <td data-tick className="h-11 px-3 align-middle pointer-coarse:h-13">
                   <Checkbox
                     aria-label={t('common.select', { name: selection.label(row) })}
                     className="block"

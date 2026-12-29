@@ -63,9 +63,12 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 ### Shopping list
 - Computed from the menu, scaled to the guests and the leftovers: **one line per ingredient**, units merged, grouped
   by aisle.
-- Habits, consumables and a free notepad.
+- **Kept**: a line corrected or deleted by hand stays so when the list is updated after a change of the menu.
+- Habits, consumables, a free notepad, and any product chosen among yours.
 - **What lasts for weeks** (rice, oil, spices) is not bought for each recipe: the invoices say when it runs out, and
-  the list asks « Is there any left? » only when they cannot tell.
+  the list asks « Is there any left? » only when they cannot tell. What is already in the cupboard, or bought elsewhere,
+  is said once for several ingredients.
+- **Search and filters**: lines without product, questions to answer, what is still at home.
 - **To buy again**: what no recipe uses (toilet paper, washing powder) is proposed when the invoices say it runs out.
 - **In products**: packs to buy, cost, one or two orders when the second one is worth it.
 
@@ -76,6 +79,7 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 - Several **stores** per product, each with its link and the history of its prices.
 - Ingredients linked to products by the AI or by hand; a choice made by hand always wins.
 - **Audit** by the AI: what the composition shows, and better products in your stores.
+- **Approve or reject** several products at once.
 - **Review** by the AI of the name, brand, aisle and pack of the products, accepted one by one.
 
 ### Cart of the store

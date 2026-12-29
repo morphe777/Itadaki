@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearch } from '@tanstack/react-router';
-import { ListChecks, RefreshCw, Trash2 } from 'lucide-react';
+import { ListChecks, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState, GroupTitle } from '@/components/ui/card';
@@ -19,10 +19,20 @@ import {
   type ShoppingList,
   type Week,
 } from '@/lib/api';
-import { bullets, cn, formatQty } from '@/lib/utils';
+import { bullets, cn, formatQty, found } from '@/lib/utils';
 import { IngredientDialog } from './products/IngredientDialog';
+import { PickProduct } from './products/PickProduct';
 import { Restock } from './products/Restock';
-import { LineProduct, LineStock, type PlanChoice, ShoppingPlan } from './products/ShoppingPlan';
+import {
+  LINE_FILTERS,
+  type LineFilter,
+  LineProduct,
+  LineStock,
+  type PlanChoice,
+  ShoppingPlan,
+  shows,
+} from './products/ShoppingPlan';
+import { useSayHome } from './products/shared';
 import { useWeek } from './Week';
 
 export function ShoppingPage() {
@@ -49,7 +59,8 @@ export function ShoppingPage() {
   });
   const setList = (l: ShoppingList) => qc.setQueryData(['shopping', wid], l);
   const generate = useMutation({
-    mutationFn: () => api.post<ShoppingList>(`/weeks/${wid}/shopping`),
+    mutationFn: (afresh: boolean) =>
+      api.post<ShoppingList>(`/weeks/${wid}/shopping${afresh ? '?afresh=true' : ''}`),
     onSuccess: (l) => {
       setList(l);
       toast(t('shopping.generated', { count: l.items.length }));
@@ -64,7 +75,10 @@ export function ShoppingPage() {
   });
   const remove = useMutation({
     mutationFn: (id: number) => api.del<ShoppingList>(`/weeks/${wid}/shopping/items/${id}`),
-    onSuccess: setList,
+    onSuccess: (l) => {
+      setList(l);
+      qc.invalidateQueries({ queryKey: ['week', start] }); // a habit is unticked
+    },
     onError,
   });
   const answer = useMutation({
@@ -74,8 +88,13 @@ export function ShoppingPage() {
     onError,
   });
   const restock = useMutation({
-    mutationFn: ({ product, left }: { product: RestockProduct; left: boolean | null }) =>
-      api.put<ShoppingList>(`/weeks/${wid}/shopping/restock/${product.product_id}`, { left }),
+    mutationFn: ({
+      product,
+      left,
+    }: {
+      product: Pick<RestockProduct, 'product_id' | 'name'>;
+      left: boolean | null;
+    }) => api.put<ShoppingList>(`/weeks/${wid}/shopping/restock/${product.product_id}`, { left }),
     onSuccess: (l, { product, left }) => {
       setList(l);
       if (left)
@@ -92,9 +111,29 @@ export function ShoppingPage() {
   });
   const checkHabits = useMutation({
     mutationFn: (checked: string[]) => api.patch<Week>(`/weeks/${wid}`, { checked_habits: checked }),
-    onSuccess: (w) => qc.setQueryData(['week', start], w),
+    // Ticked at once: a second box ticked meanwhile does not undo the first one.
+    onMutate: (checked) => {
+      qc.cancelQueries({ queryKey: ['week', start] }); // a reading on its way does not know of it
+      qc.setQueryData<Week>(['week', start], (w) => w && { ...w, checked_habits: checked });
+    },
+    onSettled: () => {
+      if (qc.isMutating({ mutationKey: ['habits', wid] }) > 1) return; // the last answer decides
+      qc.invalidateQueries({ queryKey: ['week', start] });
+      qc.invalidateQueries({ queryKey: ['shopping', wid] }); // on the list at once
+    },
+    mutationKey: ['habits', wid],
+    scope: { id: `habits-${wid}` }, // one after the other
     onError,
   });
+  const never = useSayHome(({ names, home }) => {
+    if (home === 'never')
+      toast(t('home.neverSaid', { name: names[0] }), {
+        action: { label: t('common.undo'), run: () => never.mutate({ names, home: 'need' }) },
+      });
+  });
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<LineFilter>('all');
+  const [picking, setPicking] = useState(false);
   const [notepad, setNotepad] = useState('');
   const [plan, setPlan] = useState<PlanChoice>('best');
   const [choosing, setChoosing] = useState<ShoppingItem | null>(null);
@@ -108,13 +147,24 @@ export function ShoppingPage() {
     else next.delete(name);
     checkHabits.mutate([...next]);
   };
-  const categories = [...cfg.shopping_categories];
-  const order = (c: string) => {
-    const i = categories.indexOf(c);
-    return i === -1 ? categories.length : i;
-  };
-  const confirmRegenerate = async () => {
-    if (!list.data.generated_at || (await confirm(regenerateAsk(t)))) generate.mutate();
+  // Those of Administration first, then those of the products; no aisle comes last.
+  const categories = [
+    ...new Set([...cfg.shopping_categories, ...list.data.items.map((i) => i.category).sort()]),
+  ].filter(Boolean);
+  const order = (c: string) => (c ? categories.indexOf(c) : null);
+  const { items, products } = list.data;
+  const rows = items.filter(
+    (i) =>
+      shows(products, i.id, filter) &&
+      found(
+        q,
+        [i.name, i.category, ...(products.lines[i.id]?.choices ?? []).flatMap((c) => [c.name, c.brand])].join(
+          ' ',
+        ),
+      ),
+  );
+  const startOver = async () => {
+    if (await confirm(regenerateAsk(t))) generate.mutate(true);
   };
 
   return (
@@ -122,30 +172,104 @@ export function ShoppingPage() {
       <div className="flex flex-wrap items-center gap-3">
         <PageTitle>{t('shopping.title')}</PageTitle>
         {list.data.items.length > 0 && <Badge>{list.data.items.length}</Badge>}
-        <Button variant="primary" className="ml-auto" onClick={confirmRegenerate} data-testid="generate-list">
-          <RefreshCw />
-          {list.data.generated_at ? t('shopping.regenerate') : t('shopping.generate')}
-        </Button>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {list.data.generated_at && (
+            <Button variant="ghost" disabled={generate.isPending} onClick={startOver}>
+              {t('shopping.startOver')}
+            </Button>
+          )}
+          <Tip title={t('shopping.updateHint')}>
+            <Button
+              variant="primary"
+              disabled={generate.isPending}
+              onClick={() => generate.mutate(false)}
+              data-testid="generate-list"
+            >
+              <RefreshCw />
+              {list.data.generated_at ? t('shopping.update') : t('shopping.generate')}
+            </Button>
+          </Tip>
+        </div>
       </div>
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
-          <ShoppingPlan view={list.data.products} weekId={list.data.week_id} plan={plan} onPlan={setPlan} />
+          <ShoppingPlan
+            view={list.data.products}
+            weekId={list.data.week_id}
+            plan={plan}
+            onPlan={setPlan}
+            onShow={(f) => {
+              setFilter(f);
+              setQ('');
+            }}
+          />
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            {items.length > 0 && (
+              <>
+                <Input
+                  type="search"
+                  className="min-w-48 flex-1"
+                  aria-label={t('shopping.search')}
+                  placeholder={t('shopping.search')}
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                />
+                <Select
+                  wrapperClassName="w-52"
+                  aria-label={t('prod.filter')}
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value as LineFilter)}
+                >
+                  {LINE_FILTERS.map((f) => (
+                    <option key={f} value={f}>
+                      {t(`shopping.filter.${f}`)}
+                    </option>
+                  ))}
+                </Select>
+                <span className="text-sm text-muted tabular" data-testid="line-count">
+                  {t('shopping.count', { n: rows.length })}
+                </span>
+              </>
+            )}
+            <Button className={cn(items.length === 0 && 'ml-auto')} onClick={() => setPicking(true)}>
+              <Plus />
+              {t('pick.title')}
+            </Button>
+          </div>
           <SortableTable<ShoppingItem>
             empty={
               <EmptyState
                 icon={<ListChecks />}
                 action={
-                  !list.data.generated_at && (
-                    <Button variant="primary" size="sm" onClick={confirmRegenerate}>
-                      {t('shopping.generate')}
+                  items.length > 0 ? (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setFilter('all');
+                        setQ('');
+                      }}
+                    >
+                      {t('shopping.showAll')}
                     </Button>
+                  ) : (
+                    !list.data.generated_at && (
+                      <Button variant="primary" size="sm" onClick={() => generate.mutate(false)}>
+                        {t('shopping.generate')}
+                      </Button>
+                    )
                   )
                 }
               >
-                {list.data.generated_at ? t('shopping.empty') : t('shopping.notGenerated')}
+                {t(
+                  items.length > 0
+                    ? 'shopping.noMatch'
+                    : list.data.generated_at
+                      ? 'shopping.empty'
+                      : 'shopping.notGenerated',
+                )}
               </EmptyState>
             }
-            rows={list.data.items}
+            rows={rows}
             rowKey={(r) => r.id}
             initialSort="category"
             columns={[
@@ -165,7 +289,7 @@ export function ShoppingPage() {
                     onChange={(e) => patch.mutate({ id: r.id, data: { category: e.target.value } })}
                   >
                     <option value="">—</option>
-                    {[...new Set([...categories, r.category].filter(Boolean))].map((c) => (
+                    {categories.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>
@@ -177,6 +301,7 @@ export function ShoppingPage() {
                 key: 'name',
                 label: t('shopping.item'),
                 value: (r) => r.name,
+                className: 'max-md:w-60', // the table scrolls on a phone, rather than crushing the names
                 render: (r) => (
                   <div className="min-w-0">
                     <div className="flex min-w-0 items-center gap-2">
@@ -204,6 +329,7 @@ export function ShoppingPage() {
                       view={list.data.products}
                       itemId={r.id}
                       onAnswer={(left) => answer.mutate({ id: r.id, left })}
+                      onNever={() => never.mutate({ names: [r.name], home: 'never' })}
                     />
                   </div>
                 ),
@@ -335,6 +461,18 @@ export function ShoppingPage() {
           <p className="px-1 text-xs text-muted">{t('shopping.habitsHelp')}</p>
         </aside>
       </div>
+      {picking && (
+        <PickProduct
+          listed={
+            new Set(
+              items.flatMap((i) => products.lines[i.id]?.choices.slice(0, 1) ?? []).map((c) => c.product_id),
+            )
+          }
+          busy={restock.isPending}
+          onPick={(p) => restock.mutate({ product: { product_id: p.id, name: p.name }, left: false })}
+          onClose={() => setPicking(false)}
+        />
+      )}
       {choosing && (
         <IngredientDialog
           name={choosing.name}

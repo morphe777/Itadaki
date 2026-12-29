@@ -116,16 +116,26 @@ test('plan a week: typical week, propose, select in a row, reject, choose, swap 
   // R-SHOP-02: « Oignon émincé », « Oignons » and « Oignon » of the placed dishes make one line.
   await expect(page.locator('tbody input[value^="Oignon"]')).toHaveCount(1);
   await page.getByTestId('notepad').fill('Piles');
-  await page.getByRole('button', { name: 'Ajouter' }).click();
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
   await expect(page.locator('tbody input[value="Piles"]')).toBeVisible();
-  // Regenerating asks first, in the app's own dialog: Cancel keeps the list, the notepad line stays after it.
+  // R-SHOP-04: updating keeps what was corrected, without asking.
+  const onion = page.getByRole('row').filter({ has: page.locator('input[value^="Oignon"]') });
+  const quantity = onion.getByRole('textbox', { name: 'Quantité' });
+  const asked = await quantity.inputValue();
+  await quantity.fill('7');
+  await quantity.press('Enter');
   await page.getByTestId('generate-list').click();
-  const ask = page.getByRole('dialog', { name: 'Régénérer la liste de courses ?' });
+  await expect(page.getByText(/^Liste à jour/)).toBeVisible();
+  await expect(quantity).toHaveValue('7');
+  // Starting over asks first, in the app's own dialog: Cancel keeps the list; the notepad line always stays.
+  await page.getByRole('button', { name: 'Repartir de zéro' }).click();
+  const ask = page.getByRole('dialog', { name: 'Repartir de zéro ?' });
   await ask.getByRole('button', { name: 'Annuler' }).click();
   await expect(ask).toBeHidden();
-  await page.getByTestId('generate-list').click();
-  await ask.getByRole('button', { name: 'Régénérer la liste' }).click();
-  await expect(page.getByText(/^Liste générée/)).toBeVisible();
+  await expect(quantity).toHaveValue('7');
+  await page.getByRole('button', { name: 'Repartir de zéro' }).click();
+  await ask.getByRole('button', { name: 'Repartir de zéro' }).click();
+  await expect(quantity).toHaveValue(asked);
   await expect(page.locator('tbody input[value="Piles"]')).toBeVisible();
   await page.getByRole('link', { name: 'Semaine', exact: true }).click();
   await expect(page.getByTestId('ready-percent')).toHaveText('100 %');

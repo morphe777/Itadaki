@@ -7,7 +7,7 @@ import { fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
 import { PageHeader } from '@/components/PageHeader';
 import { TagsInput } from '@/components/TagsInput';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/card';
+import { Badge, EmptyState } from '@/components/ui/card';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
@@ -17,6 +17,7 @@ import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Component, type Idea, type Recipe } from '@/lib/api';
 import { useChanged, useConfig } from '@/lib/hooks';
+import { found } from '@/lib/utils';
 import { DiscoveryList } from './Discoveries';
 import { DishList, recipeDish, useRecipes } from './recipes/DishList';
 import { PlateList } from './recipes/PlateList';
@@ -327,6 +328,20 @@ function ComponentList({ openId }: { openId?: number }) {
   const comps = useQuery({ queryKey: ['components'], queryFn: () => api.get<Component[]>('/components') });
   const [editing, setEditing] = useState<Component | 'new' | null>(null);
   useOpenFromSearch(openId, loadComponent, setEditing);
+  const [q, setQ] = useState('');
+  const all = comps.data ?? [];
+  const rows = all.filter((c) =>
+    found(
+      q,
+      [
+        c.name,
+        t(`category.${c.category}`),
+        ...c.tags,
+        ...c.equipment,
+        ...c.ingredients.map((i) => i.name),
+      ].join(' '),
+    ),
+  );
   const lang = useLang();
   const toast = useToast();
   const confirm = useConfirm();
@@ -404,8 +419,23 @@ function ComponentList({ openId }: { openId?: number }) {
           {t('components.new')}
         </Button>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="search"
+          className="min-w-48 flex-1"
+          aria-label={t('components.search')}
+          placeholder={t('components.search')}
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setTicked(new Set()); // only what is seen is ticked
+          }}
+        />
+        <span className="text-sm text-muted tabular">{t('components.count', { n: rows.length })}</span>
+      </div>
       <SortableTable<Component>
-        rows={comps.data ?? []}
+        rows={rows}
+        empty={all.length > 0 && <EmptyState>{t('components.noMatch')}</EmptyState>}
         rowKey={(r) => r.id}
         selection={{ ticked, onChange: setTicked, label: (r) => r.name }}
         initialSort="category"

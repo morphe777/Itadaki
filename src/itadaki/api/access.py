@@ -121,10 +121,12 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("PUT", "/api/products/{product_id}/offers/{store_id}"): "write",
     ("DELETE", "/api/products/{product_id}/offers/{store_id}"): "write",
     ("POST", "/api/products/{product_id}/offers/{store_id}/find"): "write",
+    ("PUT", "/api/products/status"): "write",
     ("POST", "/api/invoices"): "write",
     ("GET", "/api/analysis"): "read",
     ("GET", "/api/ingredients"): "read",
     ("PUT", "/api/ingredients"): "write",
+    ("PUT", "/api/ingredients/home"): "write",
     # weeks
     ("GET", "/api/weeks/current"): "read",
     ("GET", "/api/weeks/by-date/{start}"): "read",

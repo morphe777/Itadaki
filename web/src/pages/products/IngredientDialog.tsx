@@ -4,13 +4,13 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
-import { Checkbox, Field, GroupField, Input, Select } from '@/components/ui/input';
+import { Field, GroupField, Input, Select } from '@/components/ui/input';
 import { errorText, useLang, useT } from '@/i18n';
-import { api, type IngredientLinks, type Product } from '@/lib/api';
+import { api, type Home, type IngredientLinks, type Product } from '@/lib/api';
 import { useChanged } from '@/lib/hooks';
 import { FindProduct } from './FindProduct';
 import { cheapest, StatusBadge } from './ProductList';
-import { GradePair, PRODUCTS, pack, useIngredients, useMoney, useProducts } from './shared';
+import { GradePair, HOMES, homeOf, PRODUCTS, pack, useIngredients, useMoney, useProducts } from './shared';
 
 const MEASURED = ['g', 'kg', 'ml', 'cl', 'l'];
 
@@ -38,6 +38,8 @@ export function IngredientDialog({
     ignored: false,
     weights: {},
     lasting: null,
+    keeps: false,
+    home_until: null,
     products: [],
   };
   return (
@@ -68,7 +70,7 @@ function Editor({
   const money = useMoney();
   const qc = useQueryClient();
   const [ids, setIds] = useState(i.products.map((p) => p.id));
-  const [ignored, setIgnored] = useState(i.ignored);
+  const [home, setHome] = useState<Home>(homeOf(i));
   const [lasting, setLasting] = useState(i.lasting);
   const units = i.units.filter((u) => !MEASURED.includes(u));
   const [weights, setWeights] = useState<Record<string, string>>(
@@ -77,14 +79,16 @@ function Editor({
   const [q, setQ] = useState('');
   const [finding, setFinding] = useState(false);
   const linked = useChanged(ids);
-  const changed = useChanged([ids, ignored, lasting, weights]);
+  const said = useChanged(home);
+  const changed = useChanged([ids, home, lasting, weights]);
   const save = useMutation({
     mutationFn: () =>
       api.put('/ingredients', {
         name: i.name,
         // Not touched: what the AI chose stays its choice.
         ...(linked ? { product_ids: ids } : {}),
-        ignored,
+        // Said again only when changed: the four weeks do not start over.
+        ...(said ? { home } : {}),
         lasting,
         weights: {
           ...i.weights,
@@ -235,6 +239,15 @@ function Editor({
             </div>
           </GroupField>
         )}
+        <Field label={t('home.label')} hint={t('home.hint')}>
+          <Select value={home} onChange={(e) => setHome(e.target.value as Home)}>
+            {HOMES.map((h) => (
+              <option key={h} value={h}>
+                {t(`home.${h}`)}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <Field label={t('stock.lasting')} hint={t('stock.lastingHint')}>
           <Select
             value={lasting === null ? '' : lasting ? 'yes' : 'no'}
@@ -245,10 +258,6 @@ function Editor({
             <option value="no">{t('stock.no')}</option>
           </Select>
         </Field>
-        <label className="flex items-center gap-2.5 text-sm">
-          <Checkbox checked={ignored} onChange={(e) => setIgnored(e.target.checked)} />
-          {t('prod.ignored')}
-        </label>
         {save.error && <p className="text-sm text-danger">{errorText(lang, save.error)}</p>}
       </div>
     </Dialog>

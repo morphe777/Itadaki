@@ -6,7 +6,7 @@ import { Dialog } from './dialog';
 interface Ask {
   title: string;
   text: string;
-  /** Label of the button that goes ahead (« Régénérer »), not a plain « OK ». */
+  /** Label of the button that goes ahead (« Supprimer »), not a plain « OK ». */
   confirm: string;
   danger?: boolean;
 }
@@ -60,11 +60,11 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
 
 export const useConfirm = () => useContext(ConfirmContext);
 
-/** Making the shopping list again replaces its generated lines (not the notepad): asked from Week and Shopping. */
+/** R-SHOP-04: starting the shopping list over loses what was corrected or deleted on it (not the notepad). */
 export const regenerateAsk = (t: ReturnType<typeof useT>): Ask => ({
   title: t('shopping.regenerateTitle'),
   text: t('shopping.confirmRegenerate'),
-  confirm: t('shopping.regenerate'),
+  confirm: t('shopping.startOver'),
 });
 
 /** Any deletion: the question names what goes away, the red button says « Supprimer ». */

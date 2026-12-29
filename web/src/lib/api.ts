@@ -514,8 +514,15 @@ export interface IngredientLinks {
   weights: Record<string, number>;
   /** R-LAST-01: null = by its aisle. */
   lasting: boolean | null;
+  /** Lasts for weeks, by its aisle or by hand. */
+  keeps: boolean;
+  /** R-LAST-05: said to be at home, until this day. */
+  home_until: string | null;
   products: { id: number; chosen_by: 'user' | 'ai' }[];
 }
+
+/** R-LAST-05: bought when needed, at home already, never bought here. */
+export type Home = 'need' | 'have' | 'never';
 
 /** R-AUDIT-01 */
 export interface Audit {

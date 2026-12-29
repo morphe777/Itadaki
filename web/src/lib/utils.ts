@@ -24,6 +24,17 @@ export function addDays(s: string, days: number): string {
   return isoDate(d);
 }
 
+/** Without accents nor capitals, to search. */
+export const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Every search of a list: each word typed is somewhere in the text, in any order. */
+export const found = (q: string, text: string) => {
+  const inside = plain(text);
+  return plain(q)
+    .split(/\s+/)
+    .every((w) => inside.includes(w));
+};
+
 export function formatQty(q: number | null): string {
   if (q === null) return '';
   return Number.isInteger(q) ? String(q) : String(Math.round(q * 100) / 100);

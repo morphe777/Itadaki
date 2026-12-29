@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { FileUp, Loader2, Package, Plus } from 'lucide-react';
+import { Check, FileUp, Loader2, Package, Plus, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState } from '@/components/ui/card';
@@ -8,12 +8,12 @@ import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type Offer, type Product } from '@/lib/api';
+import { found } from '@/lib/utils';
 import { FindProduct } from './FindProduct';
 import { ProductEditor } from './ProductEditor';
 import { GradeMark, PRODUCTS, pack, useMoney, useProductRun, useProducts, useStores } from './shared';
 
 const FILTERS = ['used', 'todo', 'approved', 'rejected'] as const;
-const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 export const cheapest = (p: Product): Offer | undefined =>
   p.offers.filter((o) => o.price !== null).sort((a, b) => (a.price ?? 0) - (b.price ?? 0))[0];
@@ -65,16 +65,32 @@ export function ProductList() {
     },
   });
   const all = products.data ?? [];
-  const rows = useMemo(() => {
-    const words = plain(q).split(/\s+/).filter(Boolean);
-    return all.filter(
-      (p) =>
-        (filter === 'used' ? p.status !== 'rejected' : filter === 'todo' ? !p.status : p.status === filter) &&
-        words.every((w) =>
-          plain(`${p.name} ${p.brand} ${p.section || t('prod.toClassify')} ${p.ean ?? ''}`).includes(w),
-        ),
-    );
-  }, [all, q, filter, t]);
+  const rows = useMemo(
+    () =>
+      all.filter(
+        (p) =>
+          (filter === 'used'
+            ? p.status !== 'rejected'
+            : filter === 'todo'
+              ? !p.status
+              : p.status === filter) &&
+          found(q, `${p.name} ${p.brand} ${p.section || t('prod.toClassify')} ${p.ean ?? ''}`),
+      ),
+    [all, q, filter, t],
+  );
+  // R-PROD-04: the same judgement on every ticked product. Only what is seen is ticked.
+  const [ticked, setTicked] = useState<ReadonlySet<string | number>>(new Set());
+  const judge = useMutation({
+    mutationFn: (status: Product['status']) =>
+      api.put<{ changed: number }>('/products/status', { ids: [...ticked], status }),
+    onSuccess: ({ changed }, status) => {
+      toast(t(`prod.bulk.${status || 'none'}`, { n: changed }));
+      setTicked(new Set());
+      qc.invalidateQueries({ queryKey: PRODUCTS });
+      qc.invalidateQueries({ queryKey: ['shopping'] });
+    },
+    onError: (e: Error) => toast(errorText(lang, e), { tone: 'error' }),
+  });
   const storeName = (id?: string) => stores.find((s) => s.id === id)?.name ?? id ?? '';
   const current = all.find((p) => p.id === open);
   return (
@@ -86,13 +102,19 @@ export function ProductList() {
           aria-label={t('prod.search')}
           placeholder={t('prod.search')}
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setTicked(new Set());
+          }}
         />
         <Select
           wrapperClassName="w-40"
           aria-label={t('prod.filter')}
           value={filter}
-          onChange={(e) => setFilter(e.target.value as typeof filter)}
+          onChange={(e) => {
+            setFilter(e.target.value as typeof filter);
+            setTicked(new Set());
+          }}
         >
           {FILTERS.map((f) => (
             <option key={f} value={f}>
@@ -124,8 +146,28 @@ export function ProductList() {
         </Button>
       </div>
       {to_read > 0 && <p className="text-xs text-muted">{t('prod.toRead', { n: to_read })}</p>}
+      {ticked.size > 0 && (
+        <fieldset className="flex flex-wrap items-center gap-2" aria-label={t('components.bulk')}>
+          <span className="text-sm font-medium tabular">{t('components.selected', { n: ticked.size })}</span>
+          <Button variant="primary" disabled={judge.isPending} onClick={() => judge.mutate('approved')}>
+            <Check />
+            {t('prod.bulkApprove')}
+          </Button>
+          <Button variant="danger" disabled={judge.isPending} onClick={() => judge.mutate('rejected')}>
+            <X />
+            {t('prod.bulkReject')}
+          </Button>
+          <Button disabled={judge.isPending} onClick={() => judge.mutate('')}>
+            {t('prod.bulkNone')}
+          </Button>
+          <Button variant="ghost" onClick={() => setTicked(new Set())}>
+            {t('components.unselect')}
+          </Button>
+        </fieldset>
+      )}
       <SortableTable<Product>
         rows={rows}
+        selection={{ ticked, onChange: setTicked, label: (p) => p.name }}
         rowKey={(p) => p.id}
         initialSort="name"
         onRowClick={(p) => setOpen(p.id)}

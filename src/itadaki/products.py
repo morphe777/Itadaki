@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import io
+import math
 import re
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import HTTPException
 from pypdf import PdfReader
@@ -16,7 +17,7 @@ from itadaki import openfoodfacts, photos, shops
 from itadaki.domain import ingredients, invoice, shopping, stock
 from itadaki.domain import products as rules
 from itadaki.domain.config import AppConfig, Store
-from itadaki.domain.week import today_paris
+from itadaki.domain.week import align_week_start, today_paris
 from itadaki.models import (
     Component,
     ComponentIngredient,
@@ -34,7 +35,7 @@ from itadaki.models import (
     Week,
 )
 from itadaki.openfoodfacts import Busy
-from itadaki.services import get_config, not_found
+from itadaki.services import get_config, get_or_create_week, not_found
 
 __all__ = ["Busy", "Product"]
 
@@ -210,6 +211,19 @@ def apply(db: Session, p: Product, data: dict[str, Any]) -> Product:
     if p.status != rules.REJECTED:
         p.reject_reason = ""
     return p
+
+
+def set_status(db: Session, ids: list[int], status: str) -> int:
+    """R-PROD-04: the same judgement on several products."""
+    rows = db.scalars(select(Product).where(Product.id.in_(ids))).all()
+    if len(rows) != len(set(ids)):
+        raise not_found("product")
+    for p in rows:
+        p.status = status
+        if status != rules.REJECTED:
+            p.reject_reason = ""
+    db.flush()
+    return len(rows)
 
 
 def use_facts(p: Product, facts: dict[str, Any] | None, now: datetime) -> None:
@@ -429,12 +443,22 @@ def info_of(db: Session, name_key: str) -> IngredientInfo:
     return info
 
 
-def ingredient_dicts(db: Session, cfg: AppConfig) -> list[dict[str, Any]]:
+def ingredient_dicts(db: Session, cfg: AppConfig, today: date) -> list[dict[str, Any]]:
     names = ingredient_names(db, cfg)
+    sections = {p.id: p.section for p in db.scalars(select(Product).where(Product.status != rules.REJECTED))}
+    at_home = _at_home(db, align_week_start(today, cfg.week_start_day))
     links = links_by_key(db)
     infos = {i.name_key: i for i in db.scalars(select(IngredientInfo))}
     for key in links.keys() - names.keys():  # typed in the notepad of a list
         names[key] = {"key": key, "name": key, "units": set(), "count": 0, "kind": "notepad"}
+
+    def keeps(key: str, name: str) -> bool:
+        if key in infos and infos[key].lasting is not None:
+            return bool(infos[key].lasting)
+        return stock.keeps(
+            next((sections[x.product_id] for x in links.get(key, []) if x.product_id in sections), ""), name
+        )
+
     return [
         {
             **{k: v for k, v in n.items() if k != "units"},
@@ -442,10 +466,46 @@ def ingredient_dicts(db: Session, cfg: AppConfig) -> list[dict[str, Any]]:
             "ignored": bool(infos[key].ignored) if key in infos else False,
             "weights": infos[key].weights if key in infos else {},
             "lasting": infos[key].lasting if key in infos else None,
+            "keeps": keeps(key, n["name"]),  # R-LAST-01
+            "home_until": at_home.get(key),  # R-LAST-05
             "products": [{"id": x.product_id, "chosen_by": x.chosen_by} for x in links.get(key, [])],
         }
         for key, n in sorted(names.items(), key=lambda x: (-x[1]["count"], x[0]))
     ]
+
+
+Home = Literal["need", "have", "never"]
+
+
+def _at_home(db: Session, start: date) -> dict[str, date]:
+    """R-LAST-05: what an answer says to be at home from the week of `start`, and the last day it counts."""
+    last: dict[str, tuple[date, bool]] = {}
+    for name_key, left, day in db.execute(
+        select(StockAnswer.name_key, StockAnswer.left, Week.start_date)
+        .join(Week, Week.id == StockAnswer.week_id)
+        .where(Week.start_date >= start - stock.ANSWER)
+        .order_by(Week.start_date)
+    ):
+        last[name_key] = (day, left)
+    # « No » is bought that week: at home from the next one.
+    return {k: day + stock.ANSWER + timedelta(days=6) for k, (day, left) in last.items() if left or day < start}
+
+
+def set_home(db: Session, cfg: AppConfig, today: date, names: list[str], home: Home) -> None:
+    """R-LAST-05: said of an ingredient without waiting for a list to ask. have: some is at home, like « Yes » to « Is
+    there any left? » in the week of today; never: not bought here; need: bought when the menu takes it."""
+    start = align_week_start(today, cfg.week_start_day)
+    name_keys = {ingredients.key(n) for n in names} - {""}
+    said = select(StockAnswer).join(Week, Week.id == StockAnswer.week_id).where(StockAnswer.name_key.in_(name_keys))
+    for a in db.scalars(said.where(Week.start_date >= start - stock.ANSWER)):
+        db.delete(a)
+    for name_key in name_keys:
+        info_of(db, name_key).ignored = home == "never"
+    db.flush()
+    if home == "have":
+        week = get_or_create_week(db, start, cfg)
+        db.add_all(StockAnswer(week_id=week.id, name_key=k, left=True) for k in name_keys)
+        db.flush()
 
 
 # ---------------------------------------------------------------- the shopping list in products (R-PACK-01, R-ORDER-01)
@@ -496,13 +556,15 @@ def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
     lines: dict[int, dict[str, Any]] = {}
     costs: dict[int, dict[str, float]] = {}
     answers, recent = _answers(db, week)
+    followed = set(db.scalars(select(StockAnswer.name_key).where(StockAnswer.name_key.in_(keys.values()))))
 
     def left(i: ShoppingItem, first: Product | None, info: IngredientInfo | None) -> dict[str, Any] | None:
         """R-LAST: what is known of what is left of a line of the menu; None = not followed."""
         name_key = keys[i.id]
         lasting = info.lasting if info else None
         if lasting is None:
-            lasting = first is not None and stock.keeps(i.category or first.section, i.name)
+            # R-LAST-05: once said to be at home, it is followed, without any product too.
+            lasting = name_key in followed or (first is not None and stock.keeps(i.category or first.section, i.name))
         if i.origin != "menu" or not lasting:
             return None
         weights = rules.weights_of(name_key, info.weights if info else {})
@@ -530,6 +592,8 @@ def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
                 continue
             weights = rules.weights_of(keys[i.id], info.weights if info else {})
             n = rules.packs(i.quantity, i.unit, p.amount, p.amount_unit, weights, cfg.pack_missing)
+            if not n.sure and i.origin != "menu" and i.quantity and not i.unit:
+                n = rules.Packs(math.ceil(i.quantity), True)  # R-SHOP-07: « 2 » typed by hand is two packs
             prices: dict[str, Any] = {}
             for o in p.offers:
                 if (last := last_price(o)) is not None:
@@ -560,6 +624,9 @@ def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
         if by_store:
             costs[i.id] = by_store
     plan = rules.compare(costs, [rules.StoreRule(s.id, s.min_order, s.fee) for s in stores], cfg.second_order_saving)
+    for i in week.shopping_items:  # R-SHOP-05
+        first = next((products[x.product_id] for x in links.get(keys[i.id], []) if x.product_id in products), None)
+        lines[i.id]["aisle"] = (rules.aisle(first.section, cfg.shopping_categories) or first.section) if first else ""
     to_buy = [x for x in lines.values() if not x["ignored"]]
     return {
         "lines": lines,
@@ -587,19 +654,26 @@ def shopping_view(db: Session, week: Week, cfg: AppConfig) -> dict[str, Any]:
     }
 
 
+def _own_name(p: Product, links: dict[str, list[ProductLink]]) -> str:
+    """R-SHOP-07: the line of a product: its name, with its brand when that name already stands for another product."""
+    same = links.get(ingredients.key(p.name))
+    return f"{p.name} {p.brand}".strip() if same and same[0].product_id != p.id else p.name
+
+
 def _restockable(db: Session, week: Week, cfg: AppConfig) -> list[tuple[Product, date, date]]:
     """R-LAST-04: the products no recipe uses, not on the list, that run out before the end of the week: the last
     purchase and the day it runs out."""
     recipes = {k for k, n in ingredient_names(db, cfg).items() if n["kind"] == "recipe"}
     listed = {ingredients.key(i.name) for i in week.shopping_items}
     hidden: set[int] = set()
-    for name_key, links in links_by_key(db).items():
+    links = links_by_key(db)
+    for name_key, linked in links.items():
         if name_key in recipes | listed:
-            hidden |= {x.product_id for x in links}
+            hidden |= {x.product_id for x in linked}
     now, recent = _answers(db, week)
     out = []
     for p in every(db):
-        name_key = ingredients.key(p.name)
+        name_key = ingredients.key(_own_name(p, links))
         if p.id in hidden or p.status == rules.REJECTED or name_key in listed | now.keys() | recent:
             continue
         rows = [(x.day, x.bought) for o in p.offers for x in o.prices if x.bought > 0 and x.day < week.start_date]
@@ -613,17 +687,20 @@ def restock(db: Session, week: Week, cfg: AppConfig, product_id: int, some_left:
     """R-LAST-04: « Some is left » hides it for this week and the four next ones (None: that answer is taken back);
     else it goes on the list, kept when the list is made again. Already on it: nothing more."""
     p = load(db, product_id)
-    name_key = ingredients.key(p.name)
+    links = links_by_key(db)
+    name = _own_name(p, links)
+    name_key = ingredients.key(name)
     if some_left:
         _save_answer(db, week, name_key, True)
         return
     _forget_answer(db, week, name_key)
     if some_left is None or any(ingredients.key(i.name) == name_key for i in week.shopping_items):
         return
-    if not links_by_key(db).get(name_key):
-        set_links(db, name_key, [p.id], "user")
+    others = [x.product_id for x in links.get(name_key, [])]
+    if not others or others[0] != p.id:
+        set_links(db, name_key, [p.id, *(x for x in others if x != p.id)], "user")
     aisle = rules.aisle(p.section, cfg.shopping_categories)
-    week.shopping_items.append(ShoppingItem(origin="notepad", name=p.name[:160], category=aisle))
+    week.shopping_items.append(ShoppingItem(origin="notepad", name=name[:160], category=aisle))
     db.flush()
 
 

@@ -8,10 +8,9 @@ import { Field, Select } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { errorText, useLang, useT } from '@/i18n';
 import { api, type KnownPlate } from '@/lib/api';
+import { found } from '@/lib/utils';
 import { PlateDialog } from '../week/Plate';
 import { DishList, plateDish } from './DishList';
-
-const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** R-PLATE-04: the plates rated « à refaire »; the failed ones, never proposed again, behind the filter. */
 export function PlateList() {
@@ -19,16 +18,16 @@ export function PlateList() {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<KnownPlate | null>(null);
   const plates = useQuery({ queryKey: ['plates'], queryFn: () => api.get<KnownPlate[]>('/plates') });
-  const found = (plates.data ?? []).filter((p) => fold(p.name).includes(fold(q.trim())));
+  const shown = (plates.data ?? []).filter((p) => found(q, p.name));
   return (
     <>
       <p className="text-sm text-muted">{t('plates.help')}</p>
       <DishList
-        dishes={found.map(plateDish)}
+        dishes={shown.map(plateDish)}
         statuses={['again']}
         q={q}
         onSearch={setQ}
-        onOpen={(d) => setOpen(found.find((p) => p.id === d.id) ?? null)}
+        onOpen={(d) => setOpen(shown.find((p) => p.id === d.id) ?? null)}
         empty={{
           icon: <UtensilsCrossed />,
           text: q.trim() ? t('plates.noResult', { q: q.trim() }) : t('plates.empty'),

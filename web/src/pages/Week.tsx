@@ -28,7 +28,6 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/card';
-import { regenerateAsk, useConfirm } from '@/components/ui/confirm';
 import { Dialog } from '@/components/ui/dialog';
 import { PageTitle } from '@/components/ui/heading';
 import { Field, Input } from '@/components/ui/input';
@@ -97,7 +96,6 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
   const navigate = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
-  const confirm = useConfirm();
   const a = useWeekActions(w, start);
   // Where the dish is held: read when it is dropped (null with the keyboard).
   const pointer = useRef<{ x: number; y: number } | null>(null);
@@ -153,10 +151,8 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
       let last: Week = w;
       for (const p of rowPending) last = await api.post<Week>(`/weeks/${w.id}/proposals/${p.id}/select`);
       qc.setQueryData(['week', start], last);
-      if (!last.shopping_generated_at || (await confirm(regenerateAsk(t)))) {
-        const list = await api.post<{ items: unknown[] }>(`/weeks/${w.id}/shopping`);
-        qc.setQueryData(['shopping', w.id], list);
-      }
+      const list = await api.post<{ items: unknown[] }>(`/weeks/${w.id}/shopping`);
+      qc.setQueryData(['shopping', w.id], list);
     },
     onSuccess: () => navigate({ to: '/courses', search: { start } }),
     onError: (e: Error) => toast(errorText(lang, e), { tone: 'error' }),

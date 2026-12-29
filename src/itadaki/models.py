@@ -200,6 +200,8 @@ class Week(Base):
     # R-MENU-12: with who made it (by) and its dish since 0.8.1.
     engine_remarks: Mapped[list[Any]] = mapped_column(JSON, default=list)
     reviewed: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)  # R-MENU-12: the menu the AI last read
+    # R-SHOP-04: lines of the menu deleted by hand: key of the ingredient -> what the menu asked for then.
+    shopping_removed: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
     shopping_generated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     slots: Mapped[list[Slot]] = relationship(
@@ -271,6 +273,9 @@ class ShoppingItem(Base):
     category: Mapped[str] = mapped_column(String(80), default="")
     origin: Mapped[str] = mapped_column(String(12))  # menu | habit | consumable | notepad
     detail: Mapped[str] = mapped_column(Text, default="")  # which meals need it
+    # R-SHOP-04: what the line comes from, whatever its name has become: an ingredient of the menu, a habit.
+    key: Mapped[str] = mapped_column(String(160), default="")
+    asked: Mapped[str] = mapped_column(String(200), default="")  # quantity and unit of the menu, before any change
     week: Mapped[Week] = relationship(back_populates="shopping_items")
 
 

@@ -662,6 +662,7 @@ def _discovery_ready(request: Request, db: Session) -> str:
 @router.get("/discoveries")
 def list_discoveries(request: Request, db: Session = DB) -> dict[str, Any]:
     """R-DISC-01: the recipes nobody rated yet, newest first, with the last run of the engine that looks for them."""
+    one_moment(db)  # a run that ends meanwhile is seen whole, or not yet
     rows = db.scalars(select(Recipe).where(Recipe.status == DISCOVERY).order_by(Recipe.id.desc())).all()
     cfg = services.get_config(db)
     run = _discovery_run(db.scalar(select(DiscoveryRun).order_by(DiscoveryRun.id.desc()).limit(1)))
@@ -1034,6 +1035,7 @@ def patch_week(week_id: int, body: WeekPatch, db: Session = DB) -> dict[str, Any
     week = services.load_week(db, week_id)
     if body.checked_habits is not None:
         week.checked_habits = body.checked_habits
+        services.list_habits(week, services.get_config(db))
     if "guests" in body.model_fields_set:
         services.set_week_guests(week, body.guests)
     db.flush()
@@ -1331,7 +1333,11 @@ def engine_trace(week_id: int, db: Session = DB) -> dict[str, Any]:
 
 def _shopping(db: Session, week: Week) -> dict[str, Any]:
     cfg = services.get_config(db)
-    return services.shopping_dict(week, cfg) | {"products": products.shopping_view(db, week, cfg)}
+    out = services.shopping_dict(week, cfg)
+    view = products.shopping_view(db, week, cfg)
+    for item in out["items"]:  # R-SHOP-05: no aisle chosen by hand: the one of its product
+        item["category"] = item["category"] or view["lines"][item["id"]]["aisle"]
+    return out | {"products": view}
 
 
 @router.get("/weeks/{week_id}/shopping")
@@ -1340,10 +1346,11 @@ def get_shopping(week_id: int, db: Session = DB) -> dict[str, Any]:
 
 
 @router.post("/weeks/{week_id}/shopping")
-def generate_shopping(week_id: int, db: Session = DB) -> dict[str, Any]:
+def generate_shopping(week_id: int, afresh: bool = False, db: Session = DB) -> dict[str, Any]:
+    """R-SHOP-04: what was done by hand is kept, unless `afresh`."""
     week = services.load_week(db, week_id)
     cfg = services.get_config(db)
-    services.generate_shopping(db, week, cfg)
+    services.generate_shopping(db, week, cfg, afresh)
     return _shopping(db, week)
 
 
@@ -1404,10 +1411,7 @@ def restock(week_id: int, product_id: int, body: RestockIn, db: Session = DB) ->
 @router.delete("/weeks/{week_id}/shopping/items/{item_id}")
 def delete_shopping_item(week_id: int, item_id: int, db: Session = DB) -> dict[str, Any]:
     week = services.load_week(db, week_id)
-    item = next((i for i in week.shopping_items if i.id == item_id), None)
-    if item is None:
-        raise services.not_found("shopping item")
-    week.shopping_items.remove(item)
+    services.delete_shopping_item(week, item_id)
     db.flush()
     return _shopping(db, week)
 
@@ -1501,6 +1505,17 @@ def create_product(body: ProductIn, request: Request, db: Session = DB) -> dict[
     db.add(p)
     db.flush()
     return products.one_dict(db, p)
+
+
+class ProductStatusIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=1000)
+    status: Literal["", "approved", "rejected"]
+
+
+@router.put("/products/status")
+def set_product_status(body: ProductStatusIn, db: Session = DB) -> dict[str, int]:
+    """R-PROD-04: approve or reject several products, all or nothing; "" = to be judged again."""
+    return {"changed": products.set_status(db, body.ids, body.status)}
 
 
 @router.get("/products/find")
@@ -1857,8 +1872,8 @@ def get_analysis(
 
 
 @router.get("/ingredients")
-def list_ingredients(db: Session = DB) -> list[dict[str, Any]]:
-    return products.ingredient_dicts(db, services.get_config(db))
+def list_ingredients(request: Request, db: Session = DB) -> list[dict[str, Any]]:
+    return products.ingredient_dicts(db, services.get_config(db), today_paris(_now(request)))
 
 
 class IngredientLinksIn(BaseModel):
@@ -1866,12 +1881,14 @@ class IngredientLinksIn(BaseModel):
     product_ids: list[int] | None = Field(default=None, max_length=10)  # the preferred one first
     ignored: bool | None = None
     lasting: bool | None = None  # R-LAST-01; null = by its aisle
+    home: products.Home | None = None  # R-LAST-05
     weights: dict[str, Annotated[float, Field(gt=0, le=20_000)]] | None = Field(default=None, max_length=20)
 
 
 @router.put("/ingredients")
-def update_ingredient(body: IngredientLinksIn, db: Session = DB) -> list[dict[str, Any]]:
+def update_ingredient(body: IngredientLinksIn, request: Request, db: Session = DB) -> list[dict[str, Any]]:
     """What the user chooses is kept: the AI no longer touches it."""
+    cfg, today = services.get_config(db), today_paris(_now(request))
     name_key = ingredients.key(body.name)
     info = products.info_of(db, name_key)
     if body.product_ids is not None:
@@ -1882,5 +1899,20 @@ def update_ingredient(body: IngredientLinksIn, db: Session = DB) -> list[dict[st
         info.lasting = body.lasting
     if body.weights is not None:
         info.weights = {units.same(u): w for u, w in body.weights.items()}
+    if body.home is not None:
+        products.set_home(db, cfg, today, [body.name], body.home)
     db.flush()
-    return products.ingredient_dicts(db, services.get_config(db))
+    return products.ingredient_dicts(db, cfg, today)
+
+
+class HomeIn(BaseModel):
+    names: list[Annotated[str, Field(min_length=1, max_length=160)]] = Field(min_length=1, max_length=1000)
+    home: products.Home
+
+
+@router.put("/ingredients/home")
+def set_ingredients_home(body: HomeIn, request: Request, db: Session = DB) -> list[dict[str, Any]]:
+    """R-LAST-05: several ingredients at once: at home, never bought here, or bought when needed."""
+    cfg, today = services.get_config(db), today_paris(_now(request))
+    products.set_home(db, cfg, today, body.names, body.home)
+    return products.ingredient_dicts(db, cfg, today)

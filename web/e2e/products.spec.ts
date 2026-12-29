@@ -36,7 +36,7 @@ test('R-INV-01, R-PROD-02: an invoice fills the products; a price at another sto
   await page.getByTestId('invoice-file').setInputFiles(INVOICE);
   await expect(page.getByText('Factures lues : 1. Déjà connues : 0. Nouveaux produits : 4.')).toBeVisible();
   release();
-  await expect(page.getByRole('cell', { name: /Biscuits test/ })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /^Biscuits test/ })).toBeVisible();
   await page.getByTestId('invoice-file').setInputFiles(INVOICE);
   await expect(page.getByText('Factures lues : 0. Déjà connues : 1.')).toBeVisible();
   await page.getByRole('button', { name: 'Riz test' }).click();
@@ -130,7 +130,7 @@ test('R-LINK-01: the AI links the ingredients, the user has the last word', asyn
   await page.goto('/produits?tab=ingredients');
   await page.getByRole('button', { name: /L'IA choisit/ }).click();
   await expect(page.getByTestId('product-run')).toContainText('ingrédients reliés');
-  const row = page.getByRole('row', { name: /^Oignon/ });
+  const row = page.getByRole('row', { name: /Oignon/ });
   await expect(row.getByText("Choisi par l'IA")).toBeVisible();
   await row.getByRole('button').click();
   const dialog = page.getByRole('dialog');
@@ -225,7 +225,7 @@ test('R-LAST-03: a spoon of oil: « Il en reste ? », then the bottle leaves the
   const row = page.getByRole('row').filter({ has: page.locator('input[value="Huile e2e"]') });
   const plan = page.getByTestId('shopping-plan');
   await expect(row.getByText('Il en reste ?')).toBeVisible();
-  await expect(plan).toContainText('1 × « Il en reste ? »');
+  await expect(plan).toContainText('1 article(s) à vérifier : en reste-t-il ?');
   await expect(row).toContainText('1 × Huile e2e'); // bought until it is answered
   await shot(page, 'stock-ask');
   await row.getByRole('button', { name: 'Oui' }).click();
@@ -289,4 +289,151 @@ test('R-LAST-04: what no recipe uses is proposed when the invoices say it runs o
   await add.click();
   await expect(add).toHaveCount(0);
   await expect(page.locator('input[value="Biscuits test"]')).toBeVisible();
+});
+
+test('R-LAST-05: the list is searched and filtered; what is at home or bought elsewhere is said', async ({
+  page,
+}) => {
+  await login(page);
+  const send = async (method: 'post' | 'put' | 'patch', path: string, data: unknown) => {
+    const r = await page.request[method](`/api${path}`, { data });
+    expect(r.ok(), `${path}: ${r.status()}`).toBe(true);
+    return r.json();
+  };
+  const pepper = await send('post', '/products', { name: 'Moulin gris', brand: 'Épicéa' });
+  await send('put', '/ingredients', { name: 'Poivre e2e', product_ids: [pepper.id] });
+  const dish = await send('post', '/recipes', {
+    name: 'Plat épicé e2e',
+    base_servings: 4,
+    ingredients: ['Poivre e2e', 'Cumin e2e', 'Sel e2e'].map((name) => ({ name, quantity: 1, unit: 'g' })),
+  });
+  let week = await send('post', '/weeks/by-date/2028-05-02', {});
+  week = await send('post', `/weeks/${week.id}/proposals`, { recipe_id: dish.id });
+  const slot = week.slots.find((s: { covered: boolean; fixed: string }) => s.covered && !s.fixed);
+  await send('patch', `/weeks/${week.id}/slots/${slot.id}`, { proposal_id: week.proposals[0].id });
+  await send('post', `/weeks/${week.id}/shopping`, {});
+
+  await page.goto('/courses?start=2028-05-02');
+  const count = page.getByTestId('line-count');
+  const row = (name: string) => page.getByRole('row').filter({ has: page.locator(`input[value="${name}"]`) });
+  await expect(count).toHaveText('3 article(s)');
+  const search = page.getByRole('searchbox', { name: /Rechercher/ });
+  await search.fill('epicea MOULIN'); // the product and its brand, without accents, in any order
+  await expect(count).toHaveText('1 article(s)');
+  await expect(row('Poivre e2e')).toBeVisible();
+  await page.getByRole('button', { name: '2 article(s) sans produit.' }).click();
+  await expect(search).toHaveValue('');
+  await expect(row('Poivre e2e')).toHaveCount(0);
+  await expect(row('Cumin e2e')).toBeVisible();
+  await page.getByRole('button', { name: /1 article\(s\) à vérifier/ }).click(); // the question is found
+  await expect(count).toHaveText('1 article(s)');
+  await shot(page, 'list-filter');
+  await row('Poivre e2e').getByRole('button', { name: 'Ne pas acheter' }).click();
+  await expect(page.getByText('Aucun article ne correspond.')).toBeVisible();
+  await page.getByRole('button', { name: 'Annuler' }).click();
+  await expect(row('Poivre e2e')).toBeVisible();
+  await row('Poivre e2e').getByRole('button', { name: 'Ne pas acheter' }).click();
+  await page.getByRole('button', { name: 'Tout afficher' }).click();
+  await expect(row('Poivre e2e').getByRole('button', { name: 'Ne pas acheter' })).toBeVisible(); // to change it
+
+  // The cupboard, all at once.
+  await page.goto('/produits?tab=ingredients');
+  await page.getByRole('combobox', { name: 'Afficher' }).selectOption({ label: 'Se gardent longtemps' });
+  await page.getByRole('searchbox').fill('e2e');
+  await page.getByRole('checkbox', { name: 'Sélectionner Cumin e2e' }).check();
+  await page.getByRole('checkbox', { name: 'Sélectionner Sel e2e' }).check();
+  await page.getByRole('button', { name: "J'en ai à la maison" }).click();
+  for (const name of ['Cumin e2e', 'Sel e2e'])
+    await expect(page.getByRole('row', { name: new RegExp(name) })).toContainText("À la maison jusqu'au");
+  await expect(page.getByRole('row', { name: /Poivre e2e/ })).toContainText('Ne pas acheter');
+  await shot(page, 'cupboard');
+  await page.getByRole('button', { name: 'Sel e2e' }).click();
+  await page.getByRole('dialog').getByLabel('Achat').selectOption({ label: 'Acheter si besoin' });
+  await shot(page, 'cupboard-dialog');
+  await page.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(page.getByRole('row', { name: /Sel e2e/ })).not.toContainText('À la maison');
+
+  // On a phone, neither page is wider than the screen.
+  await page.setViewportSize({ width: 375, height: 800 });
+  for (const path of ['/produits?tab=ingredients', '/courses?start=2028-05-02', '/recettes?tab=components']) {
+    await page.goto(path);
+    await expect(page.getByRole('searchbox')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(375);
+    await shot(page, `phone-${path.split(/[/?]/)[1]}`);
+  }
+});
+
+test('R-PROD-04: several products are approved or rejected at once', async ({ page }) => {
+  await login(page);
+  for (const name of ['Lot e2e un', 'Lot e2e deux', 'Lot e2e trois'])
+    expect((await page.request.post('/api/products', { data: { name } })).ok()).toBe(true);
+  await page.goto('/produits');
+  const filter = page.getByRole('combobox', { name: 'Afficher' });
+  const lot = page.getByRole('row', { name: /Lot e2e/ });
+  const open = async (label: string) => {
+    await filter.selectOption({ label });
+    await page.getByRole('searchbox').fill('lot e2e');
+  };
+  await open('À juger');
+  await page.getByRole('checkbox', { name: 'Sélectionner Lot e2e un' }).check();
+  await expect(page.getByRole('dialog')).toHaveCount(0); // ticking does not open the card
+  await page.getByRole('checkbox', { name: 'Sélectionner Lot e2e deux' }).check();
+  await shot(page, 'products-bulk');
+  await page.getByRole('button', { name: 'Valider', exact: true }).click();
+  await expect(page.getByText('2 produit(s) validé(s)')).toBeVisible();
+  await expect(lot).toHaveCount(1); // the third one is left to judge
+  await open('Validés');
+  await expect(lot).toHaveCount(2);
+  await page.getByRole('checkbox', { name: 'Tout sélectionner' }).check(); // only what the search shows
+  await page.getByRole('button', { name: 'Rejeter', exact: true }).click();
+  await expect(page.getByText('2 produit(s) rejeté(s)')).toBeVisible();
+  await open('Rejetés');
+  await expect(lot).toHaveCount(2);
+});
+
+test('R-SHOP-05..07: the aisle of the product, a ticked consumable at once, a product picked among mine', async ({
+  page,
+}) => {
+  await login(page);
+  const make = async (name: string, status: string) => {
+    const p = await (
+      await page.request.post('/api/products', { data: { name, brand: 'Marque e2e' } })
+    ).json();
+    const r = await page.request.put(`/api/products/${p.id}`, { data: { ...p, section: 'Hygiène', status } });
+    expect(r.ok()).toBe(true);
+  };
+  await make('Savon choisi', 'approved');
+  await make('Savon à juger', '');
+  await page.request.post('/api/weeks/by-date/2028-06-06', { data: {} });
+  await page.goto('/courses?start=2028-06-06');
+  await page.getByRole('button', { name: 'Ajouter un produit' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ajouter un produit' });
+  const rows = dialog.getByTestId('pick-list').getByRole('listitem');
+  await dialog.getByRole('searchbox').fill('savon marque');
+  await expect(rows).toHaveCount(2);
+  await dialog.getByRole('combobox', { name: 'Afficher' }).selectOption({ label: 'Validés seulement' });
+  await expect(rows).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Ajouter à la liste : Savon choisi' }).click();
+  await expect(rows.getByText('Sur la liste')).toBeVisible(); // the window stays, for the next one
+  await shot(page, 'pick');
+  await page.keyboard.press('Escape');
+  const row = page.getByRole('row').filter({ has: page.locator('input[value="Savon choisi"]') });
+  await expect(row.getByRole('combobox', { name: 'Catégorie' })).toHaveValue('Hygiène');
+
+  const box = page.getByRole('checkbox', { name: 'Lessive' });
+  const soap = page.locator('input[value="Lessive"]');
+  await box.click();
+  await expect(box).toBeChecked();
+  await expect(soap).toBeVisible(); // no need to make the list again
+  await shot(page, 'list');
+  await box.click();
+  await expect(box).not.toBeChecked();
+  await box.click(); // again, before the server has answered: the last click decides
+  await expect(box).toBeChecked();
+  await page.waitForLoadState('networkidle');
+  await expect(box).toBeChecked();
+  await expect(soap).toBeVisible();
+  await box.click();
+  await expect(soap).toHaveCount(0);
+  await expect(box).not.toBeChecked();
 });

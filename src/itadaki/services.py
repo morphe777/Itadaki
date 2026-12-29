@@ -1318,30 +1318,78 @@ def category_of(db: Session, name: str) -> str:
     return row.category if row else ""
 
 
-def generate_shopping(db: Session, week: Week, cfg: AppConfig) -> None:
-    """Rebuild the menu, habit and consumable lines. Notepad lines (typed by hand) are kept."""
+def _asked(quantity: float | None, unit: str) -> str:
+    return f"{'' if quantity is None else quantity} {unit}".strip()
+
+
+def generate_shopping(db: Session, week: Week, cfg: AppConfig, afresh: bool = False) -> None:
+    """R-SHOP-04: the list follows the menu, and keeps what was done by hand: a line whose quantity the menu does not
+    change stays as it is, deleted or corrected. afresh: the lines of the menu are made again from nothing. Notepad
+    lines (typed by hand) are always kept."""
     needs: list[shopping.Need] = []
     for slot in week.slots:
         needs += _needs_of_slot(db, week, slot, cfg)[1]
-    week.shopping_items = [i for i in week.shopping_items if i.origin == "notepad"]
+    if afresh:
+        week.shopping_items = [i for i in week.shopping_items if i.origin != "menu"]
+        week.shopping_removed = {}
+    # Lists made before 1.0.4 have no key: their name.
+    known = {i.key or ingredients.key(i.name): i for i in week.shopping_items if i.origin == "menu"}
+    removed, asked_now = week.shopping_removed, set()
     for line in shopping.group(needs):
-        week.shopping_items.append(
-            ShoppingItem(
-                name=line.name,
-                quantity=line.quantity,
-                unit=line.unit,
-                category=category_of(db, line.name),
-                origin="menu",
-                detail=", ".join(line.meals),
-            )
-        )
-    checked = set(week.checked_habits)
-    for origin, items in (("habit", cfg.habits), ("consumable", cfg.consumables)):
-        for item in items:
-            if item.name in checked:
-                week.shopping_items.append(ShoppingItem(name=item.name, category=item.category, origin=origin))
+        key = ingredients.key(line.name)
+        asked = _asked(line.quantity, line.unit)
+        asked_now.add(key)
+        if removed.get(key) == asked:
+            continue
+        item = known.get(key)
+        if item is None:
+            item = ShoppingItem(name=line.name, category=category_of(db, line.name), origin="menu", asked="")
+            week.shopping_items.append(item)
+        if item.id is None or item.key != key or item.asked != asked:
+            item.quantity, item.unit = line.quantity, line.unit
+        item.key, item.asked, item.detail = key, asked, ", ".join(line.meals)
+        removed = {k: v for k, v in removed.items() if k != key}  # it is back
+    week.shopping_removed = {k: v for k, v in removed.items() if k in asked_now}
+    week.shopping_items = [
+        i for i in week.shopping_items if i.origin != "menu" or (i.key or ingredients.key(i.name)) in asked_now
+    ]
+    list_habits(week, cfg)
     week.shopping_generated_at = datetime.now(UTC)
     db.flush()
+
+
+def list_habits(week: Week, cfg: AppConfig) -> None:
+    """R-SHOP-06: the habits and consumables ticked are on the list, the others are not."""
+    ticked = {
+        (origin, item.name): item
+        for origin, items in (("habit", cfg.habits), ("consumable", cfg.consumables))
+        for item in items
+        if item.name in week.checked_habits
+    }
+    week.shopping_items = [
+        i
+        for i in week.shopping_items
+        if i.origin not in ("habit", "consumable") or (i.origin, i.key or i.name) in ticked
+    ]
+    listed = {(i.origin, i.key or i.name) for i in week.shopping_items}
+    for (origin, name), item in ticked.items():
+        if (origin, name) not in listed:
+            week.shopping_items.append(ShoppingItem(name=name, key=name, category=item.category, origin=origin))
+
+
+def delete_shopping_item(week: Week, item_id: int) -> None:
+    """R-SHOP-04: a line of the menu stays deleted until the menu asks for another quantity; a habit is unticked."""
+    item = next((i for i in week.shopping_items if i.id == item_id), None)
+    if item is None:
+        raise not_found("shopping item")
+    if item.origin == "menu":  # a list made before 1.0.4 has no key: what the line says
+        key, asked = (
+            (item.key, item.asked) if item.key else (ingredients.key(item.name), _asked(item.quantity, item.unit))
+        )
+        week.shopping_removed = {**week.shopping_removed, key: asked}
+    elif item.origin in ("habit", "consumable"):
+        week.checked_habits = [n for n in week.checked_habits if n != (item.key or item.name)]
+    week.shopping_items.remove(item)
 
 
 def shopping_dict(week: Week, cfg: AppConfig) -> dict[str, Any]:

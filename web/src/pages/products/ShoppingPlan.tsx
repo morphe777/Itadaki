@@ -11,6 +11,16 @@ import { pack, useMoney, useProductRun, useStores } from './shared';
 
 export type PlanChoice = 'best' | 'two';
 
+/** What the list shows: everything, or the lines that wait for something. */
+export const LINE_FILTERS = ['all', 'none', 'ask', 'home'] as const;
+export type LineFilter = (typeof LINE_FILTERS)[number];
+export const shows = (view: ShoppingProducts, itemId: number, filter: LineFilter): boolean => {
+  const line = view.lines[itemId];
+  if (filter === 'all') return true;
+  if (filter === 'none') return !!line && !line.ignored && line.choices.length === 0;
+  return line?.stock?.state === filter;
+};
+
 /** The product of a line for the order chosen: the first of its products that this store sells. */
 export function choiceOf(
   view: ShoppingProducts,
@@ -30,11 +40,13 @@ export function ShoppingPlan({
   weekId,
   plan,
   onPlan,
+  onShow,
 }: {
   view: ShoppingProducts;
   weekId: number;
   plan: PlanChoice;
   onPlan: (p: PlanChoice) => void;
+  onShow: (f: LineFilter) => void;
 }) {
   const t = useT();
   const lang = useLang();
@@ -49,6 +61,16 @@ export function ShoppingPlan({
   const asked = stocks.filter((s) => s === 'ask').length;
   const home = stocks.filter((s) => s === 'home').length;
   if (count + home === 0) return null;
+  // Each count leads to its lines.
+  const link = (filter: LineFilter, label: string, className = '') => (
+    <button
+      type="button"
+      className={cn('underline decoration-dotted underline-offset-4 hover:text-primary', className)}
+      onClick={() => onShow(filter)}
+    >
+      {label}
+    </button>
+  );
   const option = (key: PlanChoice, o: Order) => (
     <button
       key={key}
@@ -95,13 +117,11 @@ export function ShoppingPlan({
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">
         <span hidden={count === 0}>
-          {view.missing > 0 ? t('prod.linesMissing', { n: view.missing }) : t('prod.linesAll')}
+          {view.missing > 0 ? link('none', t('prod.linesMissing', { n: view.missing })) : t('prod.linesAll')}
           {view.unpriced > 0 && ` ${t('prod.linesUnpriced', { n: view.unpriced })}`}
         </span>
-        {home > 0 && <span>{t('stock.homeCount', { n: home })}</span>}
-        {asked > 0 && (
-          <span className="font-medium text-foreground">{t('stock.askCount', { n: asked })}</span>
-        )}
+        {home > 0 && link('home', t('stock.homeCount', { n: home }))}
+        {asked > 0 && link('ask', t('stock.askCount', { n: asked }), 'font-medium text-foreground')}
         {view.missing > 0 && (
           <Button
             size="sm"
@@ -134,7 +154,8 @@ export function LineProduct({
   const t = useT();
   const money = useMoney();
   const stores = useStores();
-  if (view.lines[itemId]?.ignored) return null;
+  const state = view.lines[itemId];
+  if (state?.ignored && state.stock) return null;
   const found = choiceOf(view, itemId, plan);
   const c = found?.choice;
   const at = found?.store ? c?.stores[found.store] : undefined;
@@ -157,7 +178,7 @@ export function LineProduct({
           ]
             .filter(Boolean)
             .join(' · ')
-        : t('prod.toChoose')}
+        : t(state?.ignored ? 'home.never' : 'prod.toChoose')}
     </button>
   );
   return c ? <Tip title={[c.name, c.brand].filter(Boolean).join(' · ')}>{line}</Tip> : line;
@@ -168,10 +189,13 @@ export function LineStock({
   view,
   itemId,
   onAnswer,
+  onNever,
 }: {
   view: ShoppingProducts;
   itemId: number;
   onAnswer: (left: boolean) => void;
+  /** R-LAST-05: never bought here. */
+  onNever: () => void;
 }) {
   const t = useT();
   const lang = useLang();
@@ -203,6 +227,11 @@ export function LineStock({
       </Tip>
       {s.state === 'ask' && answer(true, t('stock.yes'))}
       {s.state === 'ask' && answer(false, t('stock.no'))}
+      {s.state === 'ask' && (
+        <Button size="sm" variant="ghost" onClick={onNever}>
+          {t('home.never')}
+        </Button>
+      )}
       {s.state === 'home' && answer(false, t('stock.buyIt'))}
       {s.state === 'buy' && answer(true, t('stock.some'))}
     </div>

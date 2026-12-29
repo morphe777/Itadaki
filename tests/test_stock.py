@@ -215,3 +215,55 @@ def test_R_LAST_04_a_product_of_no_recipe_goes_on_the_list_when_it_runs_out(clie
     client.put(f"{url}/{ids['Papier toilette test']}", json={"left": None})  # taken back
     assert "Papier toilette test" in restocks(client, wid)
     assert client.put(f"{url}/999", json={"left": True}).status_code == 404
+
+
+# ---------------------------------------------------------------- R-LAST-05: said without waiting for a list
+
+
+def ingredient(client, name):
+    return next(i for i in client.get("/api/ingredients").json() if i["name"] == name)
+
+
+def test_R_LAST_05_what_is_already_at_home_is_said_once_for_several_ingredients(client):
+    """The clock is on 2026-12-21, in the week that begins on 2026-12-15."""
+    spices = ("Paprika test", "Poivre test", "Sel test")
+    wid = week_with(client, "2026-12-22", *((n, 1, "g") for n in (*spices, "Curry test")))
+    assert line(client, wid, "Paprika test")[1]["stock"] is None  # no product: to be chosen
+    assert (ingredient(client, "Paprika test")["keeps"], ingredient(client, "Paprika test")["home_until"]) == (
+        True,
+        None,
+    )
+    out = client.put("/api/ingredients/home", json={"names": list(spices), "home": "have"})
+    assert {i["name"]: i["home_until"] for i in out.json()} == {n: "2027-01-18" for n in spices} | {"Curry test": None}
+    _, got, view = line(client, wid, "Paprika test")
+    assert (got["stock"]["state"], got["ignored"], view["missing"]) == ("home", True, 1)
+
+    for day, state in (("2027-01-12", "home"), ("2027-01-19", "ask")):  # four weeks, then the question
+        later = week_with(client, day, ("Paprika test", 1, "g"))
+        assert line(client, later, "Paprika test")[1]["stock"]["state"] == state
+
+    client.put("/api/ingredients/home", json={"names": ["Poivre test"], "home": "never"})  # bought elsewhere
+    assert (ingredient(client, "Poivre test")["ignored"], ingredient(client, "Poivre test")["home_until"]) == (
+        True,
+        None,
+    )
+    _, got, view = line(client, wid, "Poivre test")
+    assert (got["ignored"], got["stock"], view["missing"]) == (True, None, 1)
+    client.put("/api/ingredients", json={"name": "Poivre test", "home": "need"})
+    _, got, view = line(client, wid, "Poivre test")
+    assert (got["ignored"], view["missing"]) == (False, 2)
+    assert client.put("/api/ingredients/home", json={"names": [], "home": "have"}).status_code == 422
+    assert client.put("/api/ingredients/home", json={"names": ["Sel test"], "home": "later"}).status_code == 422
+
+
+def test_R_LAST_05_the_last_word_wins_over_the_answers_of_the_lists(client):
+    linked(client, "Muscade test", 30, "g")
+    wid = week_with(client, "2026-12-22", ("Muscade test", 1, "g"))
+    item, _, _ = line(client, wid, "Muscade test")
+    client.put(f"/api/weeks/{wid}/shopping/items/{item}/stock", json={"left": False})
+    assert ingredient(client, "Muscade test")["home_until"] is None  # to be bought that week
+    client.put("/api/ingredients", json={"name": "Muscade test", "home": "have"})
+    assert line(client, wid, "Muscade test")[1]["stock"]["state"] == "home"
+    client.put("/api/ingredients", json={"name": "Muscade test", "lasting": False})  # the user has the last word
+    assert line(client, wid, "Muscade test")[1]["stock"] is None
+    assert ingredient(client, "Muscade test")["keeps"] is False

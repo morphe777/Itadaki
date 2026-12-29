@@ -2,6 +2,28 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9.
 
+## [1.0.4] - 2026-12-29
+### Added
+- Shopping list: search (item, product, brand, aisle) and filter: without product, « Is there any left? », still at home. The counts above the list lead to their lines.
+- Shopping list: « Add a product », chosen among mine, the approved ones only or those still to judge too. A quantity without unit is a number of packs.
+- What is already at home, or never bought here: Products, « Ingredients », column « Purchase », for several ingredients at once or in the window of one of them.
+  - « Some is at home »: not bought for 4 weeks, then the list asks. An ingredient without product is followed too.
+  - « Do not buy » (tap water, pepper bought elsewhere): also next to the question of the list. It replaces the box « Never bought ».
+- Products: tick several of them to approve or reject them at once, or to judge them again.
+- Ingredients: filters « Last for weeks », « At home », « Not bought ».
+- Recipes, « Components »: search (name, category, tag, ingredient).
+- API: `afresh` in `POST /api/weeks/{week}/shopping`, `PUT /api/ingredients/home`, `home` in `PUT /api/ingredients`, `PUT /api/products/status`.
+
+### Changed
+- Shopping list: « Update the list » no longer loses anything. A line corrected or deleted by hand stays so, until the menu asks for another quantity of it. « Start over » makes the lines of the menu again.
+- A ticked habit or consumable goes on the list at once, and leaves it when unticked.
+- Searching the ingredients and the known plates ignores accents and the order of the words, like the products.
+
+### Fixed
+- Shopping list: the category stayed empty until it was chosen by hand. It is now the aisle of the product.
+- Discoveries: a search that ended while the page was being read could show as done without its recipes.
+- On a phone, the names of the shopping list were crushed, and the tabs of the recipes were wider than the screen.
+
 ## [1.0.3] - 2026-12-29
 ### Added
 - Page « Analysis », from the invoices already imported: what is spent by order or by month, the average order, the aisles, and for each product what it costs and how its price changed. 3 months, 12 months or everything.

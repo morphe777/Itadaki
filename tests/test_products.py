@@ -869,3 +869,28 @@ def test_R_INV_01_the_sections_already_wrong_are_emptied(client, app):
         db.execute(text(repair.WRONG_SECTION))
     after = by_ean(client)
     assert (after[MILK]["section"], after[RICE]["section"]) == ("", "Épicerie")
+
+
+def test_R_PROD_04_several_products_are_judged_at_once(client):
+    ids = [client.post("/api/products", json={"name": f"Produit {n}"}).json()["id"] for n in range(3)]
+
+    def judge(which, status):
+        return client.put("/api/products/status", json={"ids": which, "status": status})
+
+    def seen():
+        rows = {p["id"]: p for p in client.get("/api/products").json()}
+        return [rows[i]["status"] for i in ids]
+
+    assert judge(ids[:2], "approved").json() == {"changed": 2}
+    assert seen() == ["approved", "approved", ""]
+    assert judge([ids[0], 999], "rejected").status_code == 404  # all or nothing
+    assert seen() == ["approved", "approved", ""]
+    one = next(p for p in client.get("/api/products").json() if p["id"] == ids[1])
+    client.put(f"/api/products/{ids[1]}", json={**one, "status": "rejected", "reject_reason": "Trop salé"})
+    judge(ids, "rejected")
+    reason = {p["id"]: p["reject_reason"] for p in client.get("/api/products").json()}
+    assert (seen(), reason[ids[1]]) == (["rejected"] * 3, "Trop salé")  # a reason already given stays
+    judge(ids, "")  # to be judged again
+    reason = {p["id"]: p["reject_reason"] for p in client.get("/api/products").json()}
+    assert (seen(), reason[ids[1]]) == ([""] * 3, "")
+    assert judge(ids, "maybe").status_code == 422 and judge([], "").status_code == 422

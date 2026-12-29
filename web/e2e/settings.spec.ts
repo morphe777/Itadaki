@@ -97,6 +97,31 @@ test('R-COMP-01: several components moved to another category, then deleted', as
   await expect(page.getByRole('row')).toHaveCount(before - 2);
 });
 
+test('R-COMP-01: the components are searched; only what is seen is ticked', async ({ page }) => {
+  await login(page);
+  const r = await page.request.post('/api/components', {
+    data: {
+      name: 'Purée cherchée',
+      category: 'starch',
+      preparation: '',
+      tags: ['douceur'],
+      ingredients: [{ name: 'Céleri cherché', quantity_per_person: 100, unit: 'g' }],
+    },
+  });
+  expect(r.ok()).toBe(true);
+  await page.goto('/recettes?tab=components');
+  const search = page.getByRole('searchbox', { name: /Rechercher/ });
+  const row = page.getByRole('row', { name: /Purée cherchée/ });
+  await search.fill('celeri douceur'); // an ingredient and a tag, without accents
+  await expect(row).toBeVisible();
+  await expect(page.getByText('1 composant(s)')).toBeVisible();
+  await page.getByLabel('Sélectionner Purée cherchée').check();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/components.png` });
+  await search.fill('introuvable');
+  await expect(page.getByText('Aucun composant ne correspond.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Supprimer', exact: true })).toHaveCount(0);
+});
+
 test('R-DISC-08..10: keywords and exclusions of a search, the combinations tried are shown', async ({
   page,
 }) => {
