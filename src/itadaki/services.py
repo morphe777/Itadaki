@@ -40,6 +40,7 @@ from itadaki.domain.week import (
     counter,
     initial_slot_values,
     slot_guests,
+    upcoming_week_start,
     week_slots,
 )
 from itadaki.engine.schemas import RecipeOut
@@ -1347,6 +1348,8 @@ def generate_shopping(db: Session, week: Week, cfg: AppConfig, afresh: bool = Fa
             item = ShoppingItem(name=line.name, category=category_of(db, line.name), origin="menu", asked="")
             week.shopping_items.append(item)
         if item.id is None or item.key != key or item.asked != asked:
+            if item.bought and (item.unit != line.unit or (line.quantity or 0) > (item.quantity or 0)):
+                item.bought = False  # R-SHOP-08: more is needed than what was bought
             item.quantity, item.unit = line.quantity, line.unit
         item.key, item.asked, item.detail = key, asked, ", ".join(line.meals)
         removed = {k: v for k, v in removed.items() if k != key}  # it is back
@@ -1354,6 +1357,9 @@ def generate_shopping(db: Session, week: Week, cfg: AppConfig, afresh: bool = Fa
     week.shopping_items = [
         i for i in week.shopping_items if i.origin != "menu" or (i.key or ingredients.key(i.name)) in asked_now
     ]
+    # R-SHOP-10: « none is left » of something the menu now asks for: its line of the menu says how much.
+    listed = {i.key for i in week.shopping_items if i.origin == "menu"}
+    week.shopping_items = [i for i in week.shopping_items if i.origin != "notepad" or i.bought or i.key not in listed]
     list_habits(week, cfg)
     week.shopping_generated_at = datetime.now(UTC)
     db.flush()
@@ -1397,6 +1403,7 @@ def shopping_dict(week: Week, cfg: AppConfig) -> dict[str, Any]:
     return {
         "week_id": week.id,
         "generated_at": week.shopping_generated_at,
+        "received_at": week.shopping_received_at,
         "categories": cfg.shopping_categories,
         "items": [
             {
@@ -1407,6 +1414,7 @@ def shopping_dict(week: Week, cfg: AppConfig) -> dict[str, Any]:
                 "category": i.category,
                 "origin": i.origin,
                 "detail": i.detail,
+                "bought": i.bought,
             }
             for i in week.shopping_items
         ],
@@ -1417,12 +1425,47 @@ def update_shopping_item(db: Session, week: Week, item_id: int, data: dict[str, 
     item = next((i for i in week.shopping_items if i.id == item_id), None)
     if item is None:
         raise not_found("shopping item")
-    for key in ("name", "quantity", "unit", "category"):
+    for key in ("name", "quantity", "unit", "category", "bought"):
         if key in data:
             setattr(item, key, data[key])
     if "category" in data and item.origin == "menu":
         # The category chosen for an ingredient is remembered for the next lists.
         db.merge(IngredientCategory(name_key=shopping.normalize_name(item.name), category=item.category))
+
+
+def set_bought(week: Week, item_ids: list[int], received: bool, now: datetime) -> None:
+    """R-SHOP-09: the lines bought, and no other. received: the order is there, everything of it is ticked."""
+    ids = set(item_ids)
+    for i in week.shopping_items:
+        i.bought = i.id in ids
+    week.shopping_received_at = (week.shopping_received_at or now) if received else None
+
+
+def week_to_order(db: Session, cfg: AppConfig, today: date) -> Week:
+    """R-SHOP-10: the week of the next order: the one to plan, or the one after once its order was received."""
+    week = get_or_create_week(db, upcoming_week_start(today, cfg.week_start_day), cfg)
+    if week.shopping_received_at is not None:
+        week = get_or_create_week(db, week.start_date + timedelta(days=7), cfg)
+    return week
+
+
+def listed(week: Week, name: str) -> ShoppingItem | None:
+    """The line of this name still to be bought."""
+    key = ingredients.key(name)
+    return next((i for i in week.shopping_items if not i.bought and ingredients.key(i.name) == key), None)
+
+
+def add_to_order(db: Session, week: Week, name: str, none_left: bool) -> ShoppingItem:
+    """R-SHOP-10: a product for the next order; asked twice (a phone that sends again), it is there once. none_left:
+    said of an ingredient: a line of the menu thought to be at home is bought after all (R-LAST-03)."""
+    name = " ".join(name.split())
+    key = ingredients.key(name)
+    item = listed(week, name)
+    if item is None:
+        item = ShoppingItem(origin="notepad", name=name, category=category_of(db, name), key=key if none_left else "")
+        week.shopping_items.append(item)
+    db.flush()
+    return item
 
 
 # ---------------------------------------------------------------- import of a dataset

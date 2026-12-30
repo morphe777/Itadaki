@@ -96,7 +96,7 @@ function RateCard({ meal, onRated }: { meal: PendingMeal; onRated: (r: MealRatin
           <Button
             key={c.value}
             size="lg"
-            className={cn('h-20 flex-col gap-1 border-2', c.tone)}
+            className={cn('h-20! min-w-0 flex-col gap-1 border-2 px-1! text-[15px]!', c.tone)}
             disabled={rate.isPending}
             onClick={() => rate.mutate(c.value)}
           >

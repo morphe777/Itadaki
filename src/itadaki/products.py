@@ -912,6 +912,11 @@ def answer_stock(db: Session, week: Week, cfg: AppConfig, item_id: int, some_lef
     _save_answer(db, week, line["key"], some_left)
 
 
+def none_left(db: Session, week: Week, name: str) -> None:
+    """R-SHOP-10: said in the kitchen: what was thought to be at home for this week is bought."""
+    _save_answer(db, week, ingredients.key(name), False)
+
+
 # ---------------------------------------------------------------- not sold under its barcode (R-CART-05, R-CART-06)
 
 

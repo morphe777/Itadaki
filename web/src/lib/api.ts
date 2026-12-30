@@ -1,29 +1,46 @@
+import { setOffline } from './net';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** The reason comes from Itadaki itself, not from a proxy in front of it. */
+    public said = false,
   ) {
     super(message);
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const raw = body instanceof Blob;
   const res = await fetch(`/api${path}`, {
     method,
+    signal,
     credentials: 'same-origin',
     headers: body === undefined ? {} : { 'content-type': raw ? body.type : 'application/json' },
     body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
+  }).catch((e) => {
+    console.warn('server not reached', e); // the browser has its own words for it, in its own language
+    setOffline(true);
+    throw new Error('server not reached');
   });
+  setOffline(res.headers.has('x-kept')); // R-OFF-01: given by the service worker, from this device
   if (!res.ok) {
     let detail = res.statusText;
+    let said = false;
     try {
       const data = await res.json();
+      said = data.detail !== undefined;
       detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
     } catch {
       detail = res.statusText;
     }
-    throw new ApiError(res.status, detail);
+    throw new ApiError(res.status, detail, said);
   }
   return (await res.json()) as T;
 }
@@ -230,7 +247,17 @@ export interface Idea {
   id: number;
   name: string;
   note: string;
+  /** R-IDEA-01: empty when it has no photo. */
+  photo_url: string;
   recipe_id: number | null;
+}
+
+/** R-WEEK-12: start_date = the week to plan, going_on = the one being eaten, meal = the next one of today. */
+export interface CurrentWeek {
+  start_date: string;
+  today: string;
+  going_on: string;
+  meal: Meal;
 }
 
 /** R-EFFORT-01, from the least to the most work; '' = unknown. */
@@ -376,11 +403,15 @@ export interface ShoppingItem {
   category: string;
   origin: 'menu' | 'habit' | 'consumable' | 'notepad';
   detail: string;
+  /** R-SHOP-08 */
+  bought: boolean;
 }
 
 export interface ShoppingList {
   week_id: number;
   generated_at: string | null;
+  /** R-SHOP-09: when the order of the week was received. */
+  received_at: string | null;
   categories: string[];
   items: ShoppingItem[];
   products: ShoppingProducts;

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 import zlib
+from collections.abc import Sequence
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
@@ -28,6 +29,7 @@ from itadaki.engine.schemas import (
     LinkOut,
     LinksOut,
     MenuCritiqueOut,
+    PhotoRecipeOut,
     PointOut,
     ProductCardOut,
     ProductCardsOut,
@@ -52,14 +54,24 @@ class FakeLLM:
     def __init__(self, rejections: dict[str, int] | None = None) -> None:
         self.rejections = dict(rejections or {})  # critic -> how many times it says no first
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.images: list[bytes] = []  # those of the last call
+        self.unreadable = False  # photo_to_recipe: nothing to read on the photo
         self.new_counter = 0
         self.no_group = False  # product_groups: the need is not clear
         self.chosen: set[str] = set()  # dishes already given by the chef
 
     def structured(
-        self, *, task: str, system: str, payload: dict[str, Any], schema: type[T], web_search: bool = False
+        self,
+        *,
+        task: str,
+        system: str,
+        payload: dict[str, Any],
+        schema: type[T],
+        web_search: bool = False,
+        images: Sequence[bytes] = (),
     ) -> T:
         self.calls.append((task, payload))
+        self.images = list(images)
         if task == "chef":
             return self._menu(payload)  # type: ignore[return-value]
         if task in ("nutritionist", "red_team"):
@@ -98,6 +110,10 @@ class FakeLLM:
             )
         if task == "idea_to_recipe":
             return self._recipe(str(payload.get("idea", "Idée")))  # type: ignore[return-value]
+        if task == "photo_to_recipe":
+            name = "" if self.unreadable or "floue" in payload["idea"].lower() else f"{payload['idea']} (lue)"
+            base = self._recipe(name).model_dump()
+            return PhotoRecipeOut(**{**base, "readable": bool(name)})  # type: ignore[return-value]
         if task == "url_to_recipe":
             page = payload["page"]
             name = (page.get("recipe") or {}).get("name") or page.get("title") or "Recette importée"

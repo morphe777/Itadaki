@@ -70,19 +70,26 @@ const cartPage = (shop: Shop) => {
     .join('')}</ul><section>${card(OTHER.ean, '<button>Acheter</button>')}</section></main>`;
 };
 
-/** The orders of the customer: a page of help that speaks of invoices, and the invoice itself. */
+const ORDERS = '/mon-compte/mes-achats';
+/** The orders of the customer, drawn late: a page of help that speaks of invoices, an order, the page that makes its
+ * invoice, and the links that must never be opened: they order again. */
 const ordersPage = (shop: Shop, path: string) => {
   const help = '<a href="/aide/ma-facture">Où trouver ma facture ?</a>';
-  const order = '<a href="/mon-compte/mes-commandes/123456">Commande 123456 de Camille</a>';
+  const again = `<a href="${ORDERS}/en-ligne/commander/123456">Commander à nouveau</a>
+    <a href="${ORDERS}/en-ligne/complement/123456">Compléter</a>`;
+  const order = `<a href="${ORDERS}/en-ligne/123456">Commande 123456 de Camille</a>`;
   const invoice = '<a href="/documents/123456">Télécharger la facture</a>';
-  const inside = path.endsWith('/123456')
-    ? invoice
-    : shop.invoices === 'list'
-      ? invoice
-      : shop.invoices === 'order'
-        ? order
-        : '';
-  return `<!doctype html><title>Mes commandes</title><main>${help}<p>Camille Exemple</p>${inside}</main>`;
+  const inside =
+    path === ORDERS
+      ? again + ({ list: invoice, order, none: '' } as const)[shop.invoices]
+      : path === `${ORDERS}/en-ligne/123456`
+        ? `${again}<a href="/services/facture/123456">Ma facture</a>`
+        : path === '/services/facture/123456'
+          ? invoice
+          : null;
+  if (inside === null) return '<title>Page introuvable</title><main></main>';
+  return `<!doctype html><title>Mes achats</title><main>${help}<p>Camille Exemple</p><div id="late"></div></main>
+    <script>setTimeout(() => { document.querySelector('#late').innerHTML = ${JSON.stringify(inside)}; }, 2500)</script>`;
 };
 
 const shopPage = (shop: Shop, words: string) => {
@@ -169,7 +176,10 @@ test.beforeAll(async ({ baseURL }) => {
     }
     const html = (body: string) => r.fulfill({ contentType: 'text/html; charset=utf-8', body });
     if (url.pathname === '/cart/driveclcv') return html(cartPage(shop));
-    if (url.pathname.startsWith('/mon-compte/mes-commandes')) return html(ordersPage(shop, url.pathname));
+    if (/^\/(mon-compte|services)\//.test(url.pathname)) {
+      shop.asked.push(url.pathname);
+      return html(ordersPage(shop, url.pathname));
+    }
     if (url.pathname === '/documents/123456')
       return r.fulfill({ contentType: 'application/pdf', body: readFileSync(INVOICE_2) });
     if (url.pathname !== '/s')
@@ -429,9 +439,11 @@ test('R-CART-11: the cart is checked against the list, line by line', async () =
 test('R-INV-02: the invoices of the store are sent to Itadaki once', async () => {
   const get = () => panel.getByRole('button', { name: 'Récupérer les factures' }).click();
   const status = panel.getByRole('status');
-  shop.invoices = 'order'; // one page further
+  shop.invoices = 'order'; // two pages further: the order, then the page that makes its invoice
   await get();
-  await expect(status).toHaveText('Factures : 1 ajoutées, 0 déjà connues, 0 refusées.', { timeout: 30_000 });
+  await expect(status).toHaveText('Factures : 1 ajoutées, 0 déjà connues, 0 refusées.', { timeout: 40_000 });
+  // Nothing else was opened: a link beside orders again.
+  expect([...new Set(shop.asked)]).toEqual([ORDERS, `${ORDERS}/en-ligne/123456`, '/services/facture/123456']);
   shop.invoices = 'list';
   await get();
   await expect(status).toHaveText('Factures : 0 ajoutées, 1 déjà connues, 0 refusées.', { timeout: 30_000 });

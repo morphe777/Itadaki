@@ -176,6 +176,7 @@ class Idea(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     note: Mapped[str] = mapped_column(Text, default="")
+    photo: Mapped[str] = mapped_column(String(80), default="")  # R-IDEA-01: file name, like the photo of a recipe
     recipe_id: Mapped[int | None] = mapped_column(ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
@@ -203,6 +204,7 @@ class Week(Base):
     # R-SHOP-04: lines of the menu deleted by hand: key of the ingredient -> what the menu asked for then.
     shopping_removed: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
     shopping_generated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    shopping_received_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # R-SHOP-09
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     slots: Mapped[list[Slot]] = relationship(
         back_populates="week", cascade="all, delete-orphan", order_by="Slot.position"
@@ -276,6 +278,7 @@ class ShoppingItem(Base):
     # R-SHOP-04: what the line comes from, whatever its name has become: an ingredient of the menu, a habit.
     key: Mapped[str] = mapped_column(String(160), default="")
     asked: Mapped[str] = mapped_column(String(200), default="")  # quantity and unit of the menu, before any change
+    bought: Mapped[bool] = mapped_column(default=False)  # R-SHOP-08
     week: Mapped[Week] = relationship(back_populates="shopping_items")
 
 

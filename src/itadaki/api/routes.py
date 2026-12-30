@@ -38,7 +38,7 @@ from itadaki.domain import equipment, foods, ingredients, units
 from itadaki.domain import products as product_rules
 from itadaki.domain.config import AiProvider, AppConfig, Word
 from itadaki.domain.rating import DISCOVERY
-from itadaki.domain.week import today_paris, upcoming_week_start
+from itadaki.domain.week import meal_of, today_paris, upcoming_week_start, week_going_on
 from itadaki.engine import discovery
 from itadaki.engine import products as product_runs
 from itadaki.engine import service as engine
@@ -933,12 +933,23 @@ class IdeaIn(BaseModel):
     note: str = ""
 
 
+class IdeaNew(IdeaIn):
+    once: bool = False  # R-OFF-01: sent again by a phone: the idea of that name is given back
+
+
 class IdeaUpdate(IdeaIn):
     updated_at: datetime | None = Field(default=None, description=READ_AT)  # R-MCP-02
 
 
 def _idea_dict(i: Idea) -> dict[str, Any]:
-    return {"id": i.id, "name": i.name, "note": i.note, "recipe_id": i.recipe_id, "updated_at": i.updated_at}
+    return {
+        "id": i.id,
+        "name": i.name,
+        "note": i.note,
+        "photo_url": photos.url_of(i.photo),
+        "recipe_id": i.recipe_id,
+        "updated_at": i.updated_at,
+    }
 
 
 @router.get("/ideas")
@@ -947,9 +958,31 @@ def list_ideas(db: Session = DB) -> list[dict[str, Any]]:
 
 
 @router.post("/ideas")
-def create_idea(body: IdeaIn, db: Session = DB) -> dict[str, Any]:
+def create_idea(body: IdeaNew, db: Session = DB) -> dict[str, Any]:
+    if body.once and (known := db.scalar(select(Idea).where(Idea.name == body.name))):
+        return _idea_dict(known)
     i = Idea(name=body.name, note=body.note)
     db.add(i)
+    db.flush()
+    return _idea_dict(i)
+
+
+@router.post("/ideas/photo")
+def create_idea_with_photo(
+    request: Request,
+    name: str = Query(min_length=1, max_length=200),
+    note: str = Query(default="", max_length=2000),
+    once: bool = False,
+    data: bytes = Body(media_type="image/jpeg"),
+    db: Session = DB,
+) -> dict[str, Any]:
+    """R-IDEA-01: an idea and its photo in one call: the photo is the body (JPEG, PNG or WebP)."""
+    if once and (known := db.scalar(select(Idea).where(Idea.name == name, Idea.photo != ""))):
+        return _idea_dict(known)
+    i = Idea(name=name, note=note)
+    db.add(i)
+    db.flush()
+    i.photo = photos.save(settings_of(request).data_dir, i.id, data)
     db.flush()
     return _idea_dict(i)
 
@@ -966,11 +999,13 @@ def put_idea(idea_id: int, body: IdeaUpdate, db: Session = DB) -> dict[str, Any]
 
 
 @router.delete("/ideas/{idea_id}")
-def delete_idea(idea_id: int, db: Session = DB) -> dict[str, bool]:
+def delete_idea(idea_id: int, request: Request, db: Session = DB) -> dict[str, bool]:
     i = db.get(Idea, idea_id)
     if i is None:
         raise services.not_found("idea")
     db.delete(i)
+    db.flush()
+    photos.remove(settings_of(request).data_dir, i.photo)
     return {"ok": True}
 
 
@@ -983,7 +1018,10 @@ def idea_to_recipe(idea_id: int, request: Request, db: Session = DB) -> dict[str
         raise HTTPException(409, "idea already turned into a recipe")
     cfg = services.get_config(db)
     llm = request.app.state.llm_factory(cfg, services.get_secrets(db))
-    return services.recipe_dict(engine.idea_to_recipe(db, i, cfg, llm))
+    if not i.photo:
+        return services.recipe_dict(engine.idea_to_recipe(db, i, cfg, llm))
+    data = photos.path_of(settings_of(request).data_dir, i.photo).read_bytes()
+    return services.recipe_dict(engine.photo_to_recipe(db, i, data, cfg, llm))  # R-IMPORT-03
 
 
 # ---------------------------------------------------------------- weeks
@@ -996,10 +1034,16 @@ def _now(request: Request) -> datetime:
 
 @router.get("/weeks/current")
 def current_week_start(request: Request, db: Session = DB) -> dict[str, Any]:
-    """Start date of the week to plan (read only: the week is created by POST /weeks/by-date)."""
-    cfg = services.get_config(db)
-    today = today_paris(_now(request))
-    return {"start_date": upcoming_week_start(today, cfg.week_start_day), "today": today}
+    """start_date: the week to plan (read only: the week is created by POST /weeks/by-date). R-WEEK-12: going_on, the
+    week whose meals are being eaten, and meal, the next one of today."""
+    cfg, now = services.get_config(db), _now(request)
+    today = today_paris(now)
+    return {
+        "start_date": upcoming_week_start(today, cfg.week_start_day),
+        "today": today,
+        "going_on": week_going_on(now, cfg.week_start_day, cfg.week_start_meal),
+        "meal": meal_of(now),
+    }
 
 
 @router.get("/weeks/by-date/{start}")
@@ -1359,12 +1403,15 @@ class ShoppingItemIn(BaseModel):
     quantity: float | None = None
     unit: str = ""
     category: str = ""
+    # R-OFF-01: a phone that lost the network sends again: what is already there, to be bought, is not added twice.
+    once: bool = False
 
 
 @router.post("/weeks/{week_id}/shopping/items")
 def add_shopping_item(week_id: int, body: ShoppingItemIn, db: Session = DB) -> dict[str, Any]:
     week = services.load_week(db, week_id)
-    week.shopping_items.append(ShoppingItem(origin="notepad", **body.model_dump()))
+    if not (body.once and services.listed(week, body.name)):
+        week.shopping_items.append(ShoppingItem(origin="notepad", **body.model_dump(exclude={"once"})))
     db.flush()
     return _shopping(db, week)
 
@@ -1374,6 +1421,7 @@ class ShoppingItemPatch(BaseModel):
     quantity: float | None = None
     unit: str | None = None
     category: str | None = None
+    bought: bool | None = None  # R-SHOP-08
 
 
 @router.patch("/weeks/{week_id}/shopping/items/{item_id}")
@@ -1382,6 +1430,38 @@ def patch_shopping_item(week_id: int, item_id: int, body: ShoppingItemPatch, db:
     services.update_shopping_item(db, week, item_id, body.model_dump(exclude_unset=True))
     db.flush()
     return _shopping(db, week)
+
+
+class BoughtIn(BaseModel):
+    items: list[int] = Field(max_length=2000)
+    received: bool
+
+
+@router.put("/weeks/{week_id}/shopping/bought")
+def set_bought(week_id: int, body: BoughtIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-SHOP-09: the ids of the lines bought, the others are not. received: the order was received."""
+    week = services.load_week(db, week_id)
+    services.set_bought(week, body.items, body.received, _now(request))
+    db.flush()
+    return _shopping(db, week)
+
+
+class NextOrderIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    none_left: bool = False
+
+
+@router.post("/shopping/next")
+def add_to_next_order(body: NextOrderIn, request: Request, db: Session = DB) -> dict[str, Any]:
+    """R-SHOP-10: a product on the list of the next order, whichever its week is; already on it: nothing more."""
+    if not body.name.strip():
+        raise HTTPException(422, "name is empty")
+    cfg = services.get_config(db)
+    week = services.week_to_order(db, cfg, today_paris(_now(request)))
+    item = services.add_to_order(db, week, body.name, body.none_left)
+    if body.none_left:
+        products.none_left(db, week, body.name)
+    return {"week_id": week.id, "start_date": week.start_date, "item_id": item.id, "name": item.name}
 
 
 class StockIn(BaseModel):

@@ -185,10 +185,12 @@ export function inPage(action, ean, rules) {
     );
     const about = (x) => /\bfactures?\b/i.test(`${label(x)} ${x.getAttribute('href') ?? ''}`);
     const pick = (list) => [...new Set(list.map((a) => a.href))];
+    const at = (rule) => pick(all.filter((a) => rule && new RegExp(rule).test(a.pathname)));
     return {
       challenge: /^(un instant|just a moment)/i.test(document.title),
       invoices: pick(all.filter(about)),
-      orders: pick(all.filter((a) => /commandes?\/[^/?#]*\d/i.test(a.pathname))),
+      orders: at(rules.order),
+      making: at(rules.invoice), // pages that make an invoice: opened when they are not the invoice itself
       closed: [...root.querySelectorAll('button, [role="button"]')].filter((b) => shown(b) && about(b))
         .length,
     };

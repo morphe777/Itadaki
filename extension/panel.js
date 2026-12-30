@@ -601,7 +601,8 @@ function drawGaps() {
 const readInvoices = () =>
   inStore(async (report) => {
     say(t('invoicesReading'));
-    const size = (s) => s.invoices.length + s.orders.length + s.closed;
+    // A link to an invoice alone may be a page of help: the orders are given the time to be drawn.
+    const size = (s) => (s.orders.length + s.closed ? s.invoices.length + s.orders.length + s.closed : 0);
     const count = { added: 0, known: 0, refused: 0 };
     const tried = new Set();
     let closed = 0; // buttons that speak of an invoice without saying where it is
@@ -616,7 +617,11 @@ const readInvoices = () =>
           console.warn('invoice not read', e);
           return '';
         });
-        if (!text) continue; // a page of help also speaks of invoices
+        if (!text) {
+          // A page of help also speaks of invoices; the page that makes one is opened.
+          if (seen.making.includes(url)) await take(await settle(url, 'invoices', size));
+          continue;
+        }
         const pdf = new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]);
         try {
           const { known } = await client(settings).invoice(cart, pdf);

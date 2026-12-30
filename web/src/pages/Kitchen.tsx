@@ -1,19 +1,25 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { ArrowLeft, ChevronLeft, ChevronRight, Minus, Plus, Timer, X } from 'lucide-react';
+import { Link, useCanGoBack, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
+import { ArrowLeft, CalendarPlus, ChevronLeft, ChevronRight, Minus, Plus, Timer, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AddToWeekItems } from '@/components/AddToWeek';
 import { Thumb } from '@/components/RecipePhoto';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/card';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { PageTitle } from '@/components/ui/heading';
 import { useLang, useT } from '@/i18n';
 import { api, type Slot } from '@/lib/api';
+import { useDisplay } from '@/lib/display';
+import { useCurrentWeek } from '@/lib/hooks';
 import { cn, formatQty } from '@/lib/utils';
+import { KitchenWeek } from './pocket/KitchenWeek';
+import { NoneLeft } from './pocket/Out';
 import { useWeek } from './Week';
 import { dayMeal } from './week/shared';
 
 /** R-COOK-01: what the server gives for the kitchen. Quantities are already for the guests. */
-interface Kitchen {
+export interface Kitchen {
   title: string;
   photo_url: string;
   guests: number;
@@ -32,20 +38,18 @@ export type KitchenSearch = { week?: number; slot?: number; recipe?: number };
 /** Kitchen mode: the meals of the week, then one dish at a time, with big buttons (hands may be dirty). */
 export function KitchenPage() {
   const search = useSearch({ strict: false }) as KitchenSearch;
-  if (search.recipe) return <KitchenView source={`/recipes/${search.recipe}/kitchen`} />;
+  const display = useDisplay();
+  if (search.recipe)
+    return <KitchenView source={`/recipes/${search.recipe}/kitchen`} recipe={search.recipe} />;
   if (search.week && search.slot)
     return <KitchenView source={`/weeks/${search.week}/slots/${search.slot}/kitchen`} />;
-  return <MealList />;
+  return display === 'full' ? <MealList /> : <KitchenWeek />;
 }
 
 function MealList() {
   const t = useT();
   const lang = useLang();
-  const current = useQuery({
-    queryKey: ['current-week'],
-    queryFn: () => api.get<{ start_date: string }>('/weeks/current'),
-  });
-  const week = useWeek(current.data?.start_date);
+  const week = useWeek(useCurrentWeek().data?.going_on); // R-WEEK-12: what is eaten, not what is planned
   const w = week.data;
   const label = (s: Slot) => {
     const p = w?.proposals.find((x) => x.id === s.proposal_id);
@@ -112,8 +116,11 @@ function beep() {
   osc.stop(ctx.currentTime + 0.8);
 }
 
-function KitchenView({ source }: { source: string }) {
+function KitchenView({ source, recipe }: { source: string; recipe?: number }) {
   const t = useT();
+  const display = useDisplay();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
   const navigate = useNavigate();
   useWakeLock();
   const [guests, setGuests] = useState<number | null>(null);
@@ -155,12 +162,21 @@ function KitchenView({ source }: { source: string }) {
         <Button
           size="lg"
           aria-label={t('common.back')}
-          onClick={() => navigate({ to: '/cuisine', search: {} })}
+          onClick={() =>
+            // R-VIEW-01: several pages of a phone lead here: back to the one it comes from.
+            display !== 'full' && canGoBack
+              ? router.history.back()
+              : navigate({ to: recipe && display !== 'full' ? '/recettes' : '/cuisine', search: {} })
+          }
         >
           <ArrowLeft />
         </Button>
         <Thumb url={k.data.photo_url} className="size-14" />
-        <PageTitle className="min-w-0 flex-1">{k.data.title}</PageTitle>
+        <PageTitle
+          className={cn('min-w-0 flex-1 break-words', display !== 'full' && 'pr-14 max-sm:text-[24px]')}
+        >
+          {k.data.title}
+        </PageTitle>
       </div>
 
       {timers.length > 0 && (
@@ -215,6 +231,19 @@ function KitchenView({ source }: { source: string }) {
               <Plus />
             </Button>
           </div>
+          {recipe && display === 'phone' && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button className="self-start">
+                  <CalendarPlus />
+                  {t('week.addShort')}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <AddToWeekItems dish={{ name: k.data.title, recipe_id: recipe }} />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {guests === null && !!k.data.leftovers && (
             <p className="text-muted">{t('cook.leftovers', { n: k.data.leftovers })}</p>
           )}
@@ -223,7 +252,10 @@ function KitchenView({ source }: { source: string }) {
               {multi && <h3 className="font-semibold">{s.title}</h3>}
               <ul className="flex flex-col gap-1 text-lg" aria-label={t('recipes.ingredients')}>
                 {s.ingredients.map((i) => (
-                  <li key={`${i.name}-${i.detail}`} className="flex gap-2">
+                  <li
+                    key={`${i.name}-${i.detail}`}
+                    className={cn('flex gap-2', display === 'kitchen' && 'min-h-12 items-center')}
+                  >
                     <span className="w-24 shrink-0 text-right font-semibold tabular">
                       {i.quantity === null ? '' : `${formatQty(i.quantity)} ${i.unit}`}
                     </span>
@@ -231,6 +263,11 @@ function KitchenView({ source }: { source: string }) {
                       {i.name}
                       {i.detail && <span className="text-muted">, {i.detail}</span>}
                     </span>
+                    {display === 'kitchen' && (
+                      <span className="ml-auto">
+                        <NoneLeft name={i.name} short />
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

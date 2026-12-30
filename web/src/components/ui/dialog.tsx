@@ -71,7 +71,13 @@ export function Dialog({
             <h2 id={titleId} className="text-lg font-semibold">
               {title}
             </h2>
-            <Button variant="ghost" size="icon-sm" aria-label={t('common.close')} onClick={onClose}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="pointer-coarse:-mr-2 pointer-coarse:size-[44px]"
+              aria-label={t('common.close')}
+              onClick={onClose}
+            >
               <X />
             </Button>
           </div>

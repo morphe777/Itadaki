@@ -15,7 +15,8 @@ export function PageHeader<K extends string>({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-4">
-      <PageTitle>{title}</PageTitle>
+      {/* On a phone or in the kitchen, the round button is at the top right (R-VIEW-01). */}
+      <PageTitle className="in-data-[display=phone]:pr-14 in-data-[display=kitchen]:pr-14">{title}</PageTitle>
       <div
         className="inline-flex h-9 max-w-full items-center overflow-x-auto gap-0.5 rounded-lg border border-border bg-surface-sunken p-0.5 pointer-coarse:h-12"
         role="tablist"

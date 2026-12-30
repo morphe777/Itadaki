@@ -27,6 +27,24 @@ def align_week_start(day: date, start_day: int) -> date:
     return day - timedelta(days=(day.weekday() - start_day) % 7)
 
 
+DINNER_FROM = 15  # the hour, in Paris, from which the next meal is the dinner
+
+
+def meal_of(now: datetime) -> str:
+    """R-WEEK-12: the meal to come today: lunch, then dinner from 3 pm."""
+    return "dinner" if now.astimezone(PARIS).hour >= DINNER_FROM else "lunch"
+
+
+def week_going_on(now: datetime, start_day: int, start_meal: str) -> date:
+    """R-WEEK-12: start date of the week whose meals are being eaten. A week that starts with a dinner takes over only
+    then: the lunch of the start day is the last meal of the week before."""
+    today = today_paris(now)
+    start = align_week_start(today, start_day)
+    if start == today and start_meal == "dinner" and meal_of(now) == "lunch":
+        return start - timedelta(days=7)
+    return start
+
+
 @dataclass(frozen=True)
 class SlotSpec:
     position: int

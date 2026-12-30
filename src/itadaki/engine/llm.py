@@ -3,14 +3,17 @@ via their Chat Completions endpoint (httpx); a fake for tests."""
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import time
+from collections.abc import Sequence
 from typing import Any, Protocol, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from itadaki.photos import sniff
 from itadaki.tls import trusted
 
 log = logging.getLogger("itadaki.llm")
@@ -38,12 +41,24 @@ class LLMError(RuntimeError):
 
 class LLM(Protocol):
     def structured(
-        self, *, task: str, system: str, payload: dict[str, Any], schema: type[T], web_search: bool = False
+        self,
+        *,
+        task: str,
+        system: str,
+        payload: dict[str, Any],
+        schema: type[T],
+        web_search: bool = False,
+        images: Sequence[bytes] = (),
     ) -> T: ...
 
 
 def render_payload(payload: dict[str, Any]) -> str:
     return "Contexte (JSON) :\n" + json.dumps(payload, ensure_ascii=False, indent=1, sort_keys=True, default=str)
+
+
+def _encoded(images: Sequence[bytes]) -> list[tuple[str, str]]:
+    """R-IMPORT-03: the type and the base64 text of each picture (JPEG, PNG or WebP)."""
+    return [(sniff(i) or "image/jpeg", base64.b64encode(i).decode()) for i in images]
 
 
 class ClaudeLLM:
@@ -57,9 +72,25 @@ class ClaudeLLM:
         self.effort = effort
 
     def structured(
-        self, *, task: str, system: str, payload: dict[str, Any], schema: type[T], web_search: bool = False
+        self,
+        *,
+        task: str,
+        system: str,
+        payload: dict[str, Any],
+        schema: type[T],
+        web_search: bool = False,
+        images: Sequence[bytes] = (),
     ) -> T:
-        messages: list[dict[str, Any]] = [{"role": "user", "content": render_payload(payload)}]
+        content: Any = render_payload(payload)
+        if images:  # before the text, as the guide on vision advises
+            content = [
+                *(
+                    {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}}
+                    for media, data in _encoded(images)
+                ),
+                {"type": "text", "text": content},
+            ]
+        messages: list[dict[str, Any]] = [{"role": "user", "content": content}]
         tools = [WEB_SEARCH_TOOL] if web_search else []
         started = time.monotonic()
         usage_in = usage_out = 0
@@ -118,11 +149,27 @@ class OpenAICompatibleLLM:
         self.model = model
 
     def structured(
-        self, *, task: str, system: str, payload: dict[str, Any], schema: type[T], web_search: bool = False
+        self,
+        *,
+        task: str,
+        system: str,
+        payload: dict[str, Any],
+        schema: type[T],
+        web_search: bool = False,
+        images: Sequence[bytes] = (),
     ) -> T:
-        messages: list[dict[str, str]] = [
+        said: Any = render_payload(payload)
+        if images:  # after the text, as OpenRouter advises
+            said = [
+                {"type": "text", "text": said},
+                *(
+                    {"type": "image_url", "image_url": {"url": f"data:{media};base64,{data}"}}
+                    for media, data in _encoded(images)
+                ),
+            ]
+        messages: list[dict[str, Any]] = [
             {"role": "system", "content": system},
-            {"role": "user", "content": render_payload(payload)},
+            {"role": "user", "content": said},
         ]
         started = time.monotonic()
         usage_in = usage_out = 0

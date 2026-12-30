@@ -20,9 +20,9 @@ const buttonVariants = cva(
         'danger-ghost': 'text-muted hover:bg-danger-soft hover:text-danger',
       },
       size: {
-        md: 'h-9 px-3.5 text-sm pointer-coarse:h-11 pointer-coarse:px-4 pointer-coarse:text-[15px]',
+        md: 'h-9 px-3.5 text-sm pointer-coarse:h-[44px] pointer-coarse:px-4 pointer-coarse:text-[15px]',
         sm: 'h-8 px-2.5 text-sm [&_svg]:size-3.5 pointer-coarse:h-10 pointer-coarse:px-3',
-        icon: 'size-9 px-0 pointer-coarse:size-11',
+        icon: 'size-9 px-0 pointer-coarse:size-[44px]',
         'icon-sm': 'size-7 px-0 [&_svg]:size-3.5 pointer-coarse:size-10',
         // Kitchen mode (R-COOK-01): big buttons, for hands that may be dirty.
         lg: 'h-12 min-w-12 px-5 text-base [&_svg]:size-5 pointer-coarse:h-14 pointer-coarse:min-w-14',

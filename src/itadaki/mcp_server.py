@@ -131,7 +131,8 @@ def build_mcp(api_app: ASGIApp) -> MCPServer:
 
     async def get_shopping_list(date: str) -> str:
         """Shopping list of the week containing this date, with quantities, units and shopping categories. In
-        products.lines, a line whose stock.state is « home » is still at home: not to be bought."""
+        products.lines, a line whose stock.state is « home » is still at home: not to be bought. bought: already
+        bought, or received with the order."""
         data = await week(date)
         if data is None:
             return json.dumps({"week": None, "message": "no list for this week"})
@@ -170,7 +171,7 @@ def build_mcp(api_app: ASGIApp) -> MCPServer:
         return dumps(await call(f"/api/components/{component_id}", method="PUT", body=body))
 
     async def list_ideas() -> str:
-        """Dish ideas: a name and a note; recipe_id is set once the idea became a recipe."""
+        """Dish ideas: a name and a note; photo_url when it has a photo; recipe_id once the idea became a recipe."""
         return dumps(await call("/api/ideas"))
 
     async def add_idea(name: str, note: str = "") -> str:

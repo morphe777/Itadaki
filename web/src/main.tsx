@@ -1,18 +1,24 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router';
-import { StrictMode } from 'react';
+import { type ComponentType, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Layout } from './components/Layout';
+import { PocketLayout } from './components/PocketLayout';
 import { ConfirmProvider } from './components/ui/confirm';
 import { ToastProvider } from './components/ui/toast';
 import { TooltipProvider } from './components/ui/tooltip';
 import { LangContext } from './i18n';
 import { ApiError, api, type Meta } from './lib/api';
+import { type Display, useDisplay } from './lib/display';
 import { AdminPage } from './pages/Admin';
 import { AnalysisPage } from './pages/Analysis';
 import { AuthPage } from './pages/Auth';
 import { KitchenPage, type KitchenSearch } from './pages/Kitchen';
 import { ProductsPage, type ProductsSearch } from './pages/Products';
+import { PhoneWeek } from './pages/pocket/PhoneWeek';
+import { ReadingPage } from './pages/pocket/Reading';
+import { StorePage } from './pages/pocket/Store';
+import { TodayPage } from './pages/pocket/Today';
 import { RatePage } from './pages/Rate';
 import { RecipesPage } from './pages/Recipes';
 import { ShoppingPage } from './pages/Shopping';
@@ -22,20 +28,28 @@ import '@fontsource/bricolage-grotesque/800.css';
 import 'flag-icons/css/flag-icons.min.css';
 import './styles.css';
 
-const rootRoute = createRootRoute({ component: Layout });
+/** R-VIEW-01: the page of an address on this device; the one of « Complet » when its display has none of its own. */
+function Shown({ full, ...own }: { full: ComponentType } & Partial<Record<Display, ComponentType>>) {
+  const Page = { full, ...own }[useDisplay()] ?? full;
+  return <Page />;
+}
+
+const rootRoute = createRootRoute({
+  component: () => <Shown full={Layout} phone={PocketLayout} kitchen={PocketLayout} />,
+});
 const weekRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   validateSearch: (s: Record<string, unknown>): { start?: string } =>
     typeof s.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.start) ? { start: s.start } : {},
-  component: WeekPage,
+  component: () => <Shown full={WeekPage} phone={PhoneWeek} kitchen={TodayPage} />,
 });
 const shoppingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/courses',
   validateSearch: (s: Record<string, unknown>): { start?: string } =>
     typeof s.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.start) ? { start: s.start } : {},
-  component: ShoppingPage,
+  component: () => <Shown full={ShoppingPage} phone={StorePage} />,
 });
 const productsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -63,7 +77,7 @@ const recipesRoute = createRoute({
         : undefined,
     open: typeof s.open === 'number' ? s.open : undefined,
   }),
-  component: RecipesPage,
+  component: () => <Shown full={RecipesPage} phone={ReadingPage} kitchen={ReadingPage} />,
 });
 const kitchenRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -110,7 +124,11 @@ const onError = (error: Error) => {
 const queryClient: QueryClient = new QueryClient({
   queryCache: new QueryCache({ onError }),
   mutationCache: new MutationCache({ onError }),
-  defaultOptions: { queries: { retry: false, staleTime: 10_000 } },
+  // R-OFF-01: always asked, even when the browser says there is no network: the service worker may answer.
+  defaultOptions: {
+    queries: { retry: false, staleTime: 10_000, networkMode: 'always', refetchOnReconnect: true },
+    mutations: { networkMode: 'always' },
+  },
 });
 
 function App() {
@@ -146,7 +164,7 @@ createRoot(document.getElementById('root') as HTMLElement).render(
   </StrictMode>,
 );
 
-// R-PUSH-01: the service worker shows the notifications (no cache: the app is always read from the server).
+// R-PUSH-01, R-OFF-01: the service worker shows the notifications, and opens the app without network.
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('service worker not registered', e));
 }

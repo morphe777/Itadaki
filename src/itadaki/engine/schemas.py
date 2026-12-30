@@ -48,6 +48,12 @@ class RecipeOut(BaseModel):
     description: str = Field(default="", description=DESCRIPTION)
 
 
+class PhotoRecipeOut(RecipeOut):
+    """R-IMPORT-03"""
+
+    readable: bool = Field(description="false when the photo shows neither a recipe that can be read nor a dish")
+
+
 class StepsOut(BaseModel):
     """R-STEPS-01"""
 

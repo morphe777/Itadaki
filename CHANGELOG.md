@@ -2,6 +2,27 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9.
 
+## [1.0.6] - 2026-12-30
+### Added
+- Three displays, chosen for each device: « On the move » (phone), « Kitchen » (tablet) and « Full » (computer). The first time, the device decides; the round button at the top right, or the menu of « Full », changes it. A display hides pages, never rights: the address of a page always opens it.
+- « On the move »: a bar at the bottom of the screen, under the thumb.
+  - Week: the meal to come first, then the days. One tap to change the guests, swap two meals, take another dish, choose a recipe, or say that something else is eaten. The proposals of the next week are sorted with the thumb.
+  - Shopping in the store: what is left to buy, aisle by aisle, in large lines to tick. « Order received » ticks everything; what is missing is unticked, and is all that is left to buy.
+  - « + »: a dish idea with its photo, the photo of a recipe, the link of a recipe, a product for the next order.
+  - Without network, the menus, the lists and the recipes read before still open. What is ticked or added is kept on the phone and sent when the network is back.
+- A recipe read on a photo (book, magazine, notebook) by the AI: one call for each photo. When it cannot be read, the photo stays in the ideas. The chosen model must be able to read pictures.
+- « Kitchen »: the dish of the moment in large with its ingredients, the week as a table, the recipes to be read. « None left », next to an ingredient, puts it on the next order.
+- API: `going_on`, `today` and `meal` in `GET /api/weeks/current`; `bought` on a line of the shopping list; `PUT /api/weeks/{week}/shopping/bought`; `POST /api/shopping/next`; `POST /api/ideas/photo`.
+
+### Changed
+- Extension for Chrome, version 0.3.1.
+- A line of the shopping list ticked as bought is marked on « Full » too. It comes back to be bought when the menu asks for more.
+
+### Fixed
+- Extension: « Get the invoices » opened a page that the store has removed. The orders are now read at their new address.
+- Kitchen showed the week to plan instead of the week being eaten, from the day after the start of the week.
+- On touch screens, the usual buttons were 39 px high instead of 44, and those of « Rate the meals » were cut.
+
 ## [1.0.5] - 2026-12-29
 ### Added
 - Week, on a phone: « Sort » shows the proposals one after the other, full screen. Right = select, left = reject, up = another dish; the same three buttons are under the card, the last choice can be undone, and the shopping list is one tap away at the end.

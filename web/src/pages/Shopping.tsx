@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearch } from '@tanstack/react-router';
-import { ListChecks, RefreshCw, Trash2 } from 'lucide-react';
+import { Check, ListChecks, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState, GroupTitle } from '@/components/ui/card';
@@ -292,6 +292,15 @@ export function ShoppingPage() {
                 render: (r) => (
                   <div className="min-w-0">
                     <div className="flex min-w-0 items-center gap-2">
+                      {r.bought && (
+                        <Tip title={t('store.bought')}>
+                          <Check
+                            role="img"
+                            aria-label={t('store.bought')}
+                            className="ml-2 size-4 shrink-0 text-success"
+                          />
+                        </Tip>
+                      )}
                       <EditText
                         label={t('shopping.item')}
                         value={r.name}

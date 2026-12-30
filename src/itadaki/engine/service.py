@@ -11,6 +11,7 @@ from functools import partial
 from typing import Any
 
 import httpx
+from anthropic import AnthropicError
 from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -23,9 +24,9 @@ from itadaki.domain.shopping import normalize_name
 from itadaki.domain.week import slot_guests
 from itadaki.engine import websearch
 from itadaki.engine.graph import CRITICS, EngineInput, critics, describe, run_engine, share_of
-from itadaki.engine.llm import LLM, ClaudeLLM, OpenAICompatibleLLM
+from itadaki.engine.llm import LLM, ClaudeLLM, LLMError, OpenAICompatibleLLM
 from itadaki.engine.prompts import prompt
-from itadaki.engine.schemas import EstimateOut, EstimatesOut, RecipeOut
+from itadaki.engine.schemas import EstimateOut, EstimatesOut, PhotoRecipeOut, RecipeOut
 from itadaki.models import RUN_WEEK, EngineRun, Idea, Proposal, Recipe, Slot, Week
 from itadaki.remarks import brief_of, dish_names, meal_label, note, pieces_of, rules_of, stored
 from itadaki.remarks import locked as locked_dish
@@ -694,6 +695,32 @@ def idea_to_recipe(db: Session, idea: Idea, cfg: AppConfig, llm: LLM) -> Recipe:
         schema=RecipeOut,
     )
     recipe = new_recipe_from_ai(db, out, f"Écrite par l'IA depuis l'idée « {idea.name} ».")
+    idea.recipe_id = recipe.id
+    return recipe
+
+
+def photo_to_recipe(db: Session, idea: Idea, photo: bytes, cfg: AppConfig, llm: LLM) -> Recipe:
+    """R-IMPORT-03: the recipe read on the photo of an idea, a discovery. Nothing readable: the idea stays as it is."""
+    try:
+        out = llm.structured(
+            task="photo_to_recipe",
+            system=prompt(cfg.prompts, "photo_to_recipe"),
+            payload={
+                "idea": idea.name,
+                "note": idea.note,
+                "excluded": cfg.excluded_terms(),
+                "equipment": cfg.equipment,
+            },
+            schema=PhotoRecipeOut,
+            images=[photo],
+        )
+    except (LLMError, AnthropicError, httpx.HTTPError) as exc:  # a model that sees no picture, a provider down…
+        log.exception("photo_not_read", extra={"idea_id": idea.id})
+        raise HTTPException(502, "the AI could not read this photo") from exc
+    if not out.readable or not out.name.strip():
+        raise HTTPException(422, "no recipe found on this photo")
+    recipe = new_recipe_from_ai(db, out, f"Lue par l'IA sur la photo de l'idée « {idea.name} ».")
+    recipe.origin = "import"
     idea.recipe_id = recipe.id
     return recipe
 

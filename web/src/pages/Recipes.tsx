@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { EquipmentPicker } from '@/components/Equipment';
 import { fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
 import { PageHeader } from '@/components/PageHeader';
+import { Thumb } from '@/components/RecipePhoto';
 import { TagsInput } from '@/components/TagsInput';
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState } from '@/components/ui/card';
@@ -262,7 +263,29 @@ function IdeaList() {
         rows={ideas.data ?? []}
         rowKey={(r) => r.id}
         columns={[
-          { key: 'name', label: t('recipes.name'), value: (r) => r.name },
+          {
+            key: 'name',
+            label: t('recipes.name'),
+            value: (r) => r.name,
+            render: (r) => (
+              <span className="flex min-w-0 items-center gap-2.5">
+                {r.photo_url && (
+                  <a
+                    href={r.photo_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={t('plus.seePhoto')}
+                  >
+                    <Thumb url={r.photo_url} className="size-10" />
+                  </a>
+                )}
+                <span className="flex min-w-0 flex-col">
+                  <span>{r.name}</span>
+                  {r.note && <span className="text-xs text-muted">{r.note}</span>}
+                </span>
+              </span>
+            ),
+          },
           {
             key: 'state',
             label: t('recipes.status'),

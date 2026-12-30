@@ -5,7 +5,7 @@ export const SHOPS = {
   'carrefour.fr': {
     origin: 'https://www.carrefour.fr',
     cart: '/cart/driveclcv',
-    orders: '/mon-compte/mes-commandes',
+    orders: '/mon-compte/mes-achats',
     search: '/s?q={q}', // when Itadaki has no search address for it
     // For page.js, inside the page: text only. `ean`: the barcode in the address of a product. The others: what a
     // product shows in a list of results.
@@ -18,6 +18,9 @@ export const SHOPS = {
       price: '[data-testid="product-price__amount--main"]',
       bought: '.is-already-purchased-tag',
       seller: 'a[href^="/v/"]', // sold by someone else: not in the Drive
+      // The page of one order or of one receipt. Never `commander` nor `complement`: they order again.
+      order: '^/mon-compte/mes-achats/(?:en-ligne/\\d[^/]*|en-magasin/.+)$',
+      invoice: '^/services/facture/[^/]+$', // the page that makes an invoice
     },
   },
 };

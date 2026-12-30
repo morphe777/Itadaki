@@ -8,12 +8,22 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 
 ## Features
 
+### Three displays, one for each device
+- **On the move** (phone): the menu from the meal to come, the list in the store, « + » to keep an idea, the photo of
+  a recipe or a product to buy, the recipes, the ratings. A bar at the bottom, under the thumb.
+- **Kitchen** (tablet): the dish of the moment in large with its ingredients, « None left » for the next order, the week
+  as a table, the recipes.
+- **Full** (computer): everything.
+- **Without network**, a phone still opens its menus, lists and recipes; what is ticked or added is sent when the network is
+  back.
+- The device decides the first time, one button changes it. A display hides pages, never rights.
+
 ### Menu of the week
 - **Week** of up to 14 meals, starting on the day of your choice, prefilled from a **typical week**: meals covered,
   guests, most time and effort, leftovers, profile, fixed meals (all year or for some seasons).
 - **One proposal per free meal**: select it, reject it, or take another dish, at once without AI or with a wish
   (« lighter »).
-- **On a phone**, the proposals are sorted one after the other with a swipe.
+- **On a small screen**, the proposals are sorted one after the other with a swipe.
 - Dishes moved by **drag and drop** (mouse, finger, keyboard), put back in « To place », or swapped.
 - **Best days**: one button puts the dishes on the days that suit them best, without AI, and can be undone.
 - Number of guests per meal or for the whole week, **leftovers** to cook on purpose, **lunches taken to work** cooked with
@@ -36,7 +46,7 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 
 ### Recipes
 - Ingredients, steps, times, effort, country, equipment, tags, photo, notes, description.
-- **Import from a web page**; recipe written by the AI from a **dish idea**.
+- **Import from a web page** or from the **photo** of a book, a magazine, a notebook; recipe written by the AI from a **dish idea**.
 - **Versions** of a recipe: dated, rated, compared with the main one, promoted when better.
 - AI help: suggest the steps, **review a recipe** against similar ones, estimate the missing times and efforts.
 - Thumbnails or table, filters that add up, « Add to my week ».
@@ -72,6 +82,7 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 - **Search and filters**: lines without product, questions to answer, what is still at home.
 - **To buy again**: what no recipe uses (toilet paper, washing powder) is proposed when the invoices say it runs out.
   Products that meet the same need count together, whatever the brand; the frequency can be written by hand.
+- **In the store**: lines ticked aisle by aisle; « Order received » ticks everything, then what is missing is unticked.
 - **In products**: packs to buy, cost, one or two orders when the second one is worth it.
 
 ### Products and stores

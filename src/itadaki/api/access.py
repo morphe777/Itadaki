@@ -92,6 +92,7 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("POST", "/api/tags/merge"): "write",
     ("GET", "/api/ideas"): "read",
     ("POST", "/api/ideas"): "write",
+    ("POST", "/api/ideas/photo"): "write",
     ("PUT", "/api/ideas/{idea_id}"): "write",
     ("DELETE", "/api/ideas/{idea_id}"): "write",
     ("POST", "/api/ideas/{idea_id}/recipe"): "write",
@@ -150,6 +151,8 @@ ACCESS: dict[tuple[str, str], Access] = {
     ("DELETE", "/api/weeks/{week_id}/proposals"): "write",
     ("GET", "/api/weeks/{week_id}/shopping"): "read",
     ("POST", "/api/weeks/{week_id}/shopping"): "write",
+    ("POST", "/api/shopping/next"): "write",
+    ("PUT", "/api/weeks/{week_id}/shopping/bought"): "write",
     ("POST", "/api/weeks/{week_id}/shopping/items"): "write",
     ("POST", "/api/weeks/{week_id}/shopping/match"): "read",  # saves nothing
     ("POST", "/api/weeks/{week_id}/shopping/choice"): "write",

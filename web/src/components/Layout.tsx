@@ -7,6 +7,7 @@ import {
   Contrast,
   CookingPot,
   LogOut,
+  MonitorSmartphone,
   Moon,
   Package,
   Search,
@@ -17,9 +18,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useT } from '@/i18n';
-import { api } from '@/lib/api';
+import { logout } from '@/lib/logout';
+import { NEXT, useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import { usePendingRatings } from '@/pages/Rate';
+import { DisplaySheet } from './DisplaySheet';
 import { Footer } from './Footer';
 import { SearchPalette } from './SearchPalette';
 import { Button } from './ui/button';
@@ -46,6 +49,7 @@ export function Layout() {
   const t = useT();
   const qc = useQueryClient();
   const [searching, setSearching] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const toRate = usePendingRatings().data?.length ?? 0; // R-RATE-01: meals waiting for their rating
   useEffect(() => {
     // R-SEARCH-03: Cmd+K (Ctrl+K elsewhere) opens or closes the search, from any page.
@@ -58,10 +62,6 @@ export function Layout() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const logout = async () => {
-    await api.post('/auth/logout');
-    await qc.invalidateQueries();
-  };
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-40 border-b border-bar-border bg-bar print:hidden">
@@ -126,13 +126,25 @@ export function Layout() {
               </Button>
             </Tip>
             <ThemeToggle />
+            {/* No room on a phone or a tablet: in the footer there. */}
+            <Tip title={t('display.title')} label={t('tip.display')}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className={cn(ON_BAR, 'max-lg:hidden')}
+                aria-label={t('display.title')}
+                onClick={() => setChoosing(true)}
+              >
+                <MonitorSmartphone />
+              </Button>
+            </Tip>
             <Tip title={t('nav.logout')}>
               <Button
                 variant="ghost"
                 size="icon"
                 className={ON_BAR}
                 aria-label={t('nav.logout')}
-                onClick={logout}
+                onClick={() => logout(qc)}
               >
                 <LogOut />
               </Button>
@@ -143,37 +155,19 @@ export function Layout() {
       <main className="mx-auto w-full max-w-[1440px] flex-1 px-6 py-6 pointer-coarse:px-4">
         <Outlet />
       </main>
-      <Footer />
+      <Footer onDisplay={() => setChoosing(true)} />
+      {choosing && <DisplaySheet onClose={() => setChoosing(false)} />}
       <SearchPalette open={searching} onClose={() => setSearching(false)} />
     </div>
   );
 }
 
-type Theme = 'auto' | 'light' | 'dark';
-const NEXT: Record<Theme, Theme> = { auto: 'light', light: 'dark', dark: 'auto' };
 const ICON = { auto: Contrast, light: Sun, dark: Moon };
-const night = window.matchMedia('(prefers-color-scheme: dark)');
 
-function applyTheme(theme: Theme) {
-  const dark = theme === 'dark' || (theme === 'auto' && night.matches);
-  if (dark) document.documentElement.dataset.theme = 'dark';
-  else delete document.documentElement.dataset.theme;
-}
-
-/** Auto (follows the device, even when it changes), day or night. One click: the next one. Kept on this device. */
+/** One click: the next one. */
 function ThemeToggle() {
   const t = useT();
-  const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem('theme');
-    return saved === 'light' || saved === 'dark' ? saved : 'auto';
-  });
-  useEffect(() => {
-    applyTheme(theme);
-    if (theme !== 'auto') return;
-    const follow = () => applyTheme('auto');
-    night.addEventListener('change', follow);
-    return () => night.removeEventListener('change', follow);
-  }, [theme]);
+  const [theme, setTheme] = useTheme();
   const Icon = ICON[theme];
   return (
     <Tip
@@ -185,12 +179,7 @@ function ThemeToggle() {
         size="icon"
         className={ON_BAR}
         aria-label={t('nav.theme', { current: t(`theme.${theme}`) })}
-        onClick={() => {
-          const next = NEXT[theme];
-          if (next === 'auto') localStorage.removeItem('theme');
-          else localStorage.setItem('theme', next);
-          setTheme(next);
-        }}
+        onClick={() => setTheme(NEXT[theme])}
       >
         <Icon />
       </Button>

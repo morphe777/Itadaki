@@ -126,14 +126,11 @@ function WhatsNew({ open, onClose }: { open: boolean; onClose: () => void }) {
   );
 }
 
-/** Footer of the web admins (dev skill), like Kura and Classy: « Itadaki <version> · <commit> », then the app's own
- * state. Polled every 5 min, on return to the tab and on each page change; a new server version offers a reload. */
-export function Footer() {
-  const t = useT();
-  const lang = useLang();
+/** R-FOOT-01: the version of the server, asked again every 5 min, on return to the tab and on each page change; and
+ * whether the page on the screen is of another one. */
+export function useVersion() {
   const qc = useQueryClient();
   const { pathname } = useLocation();
-  const [open, setOpen] = useState(false);
   const meta = useQuery({
     queryKey: ['meta'],
     queryFn: () => api.get<Meta>('/meta'),
@@ -149,6 +146,29 @@ export function Footer() {
   const id = m?.version ? `${m.version} ${m.commit}` : null;
   if (id && loaded.current === null) loaded.current = id;
   const outdated = id !== null && (id !== loaded.current || m?.version !== __APP_VERSION__);
+  return { m, outdated };
+}
+
+export function ReloadButton() {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      onClick={() => window.location.reload()}
+      className="ml-3 cursor-pointer rounded-full border border-primary bg-primary/10 px-2.5 py-0.5 font-semibold text-primary pointer-coarse:min-h-[44px] pointer-coarse:px-4"
+    >
+      {t('footer.reload')}
+    </button>
+  );
+}
+
+/** Footer of the web admins (dev skill), like Kura and Classy: « Itadaki <version> · <commit> », then the app's own
+ * state; a new server version offers a reload. */
+export function Footer({ onDisplay }: { onDisplay: () => void }) {
+  const t = useT();
+  const lang = useLang();
+  const [open, setOpen] = useState(false);
+  const { m, outdated } = useVersion();
 
   if (!m?.version) return <BareFooter />;
   const parts: [string, ReactNode][] = [
@@ -183,15 +203,14 @@ export function Footer() {
       <Link to="/analyse" className="ml-3 font-medium text-primary hover:underline lg:hidden">
         {t('nav.analysis')}
       </Link>
-      {outdated && (
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="ml-3 cursor-pointer rounded-full border border-primary bg-primary/10 px-2.5 py-0.5 font-semibold text-primary"
-        >
-          {t('footer.reload')}
-        </button>
-      )}
+      <button
+        type="button"
+        className="ml-3 cursor-pointer font-medium text-primary hover:underline lg:hidden"
+        onClick={onDisplay}
+      >
+        {t('display.title')}
+      </button>
+      {outdated && <ReloadButton />}
       <WhatsNew open={open} onClose={() => setOpen(false)} />
     </footer>
   );

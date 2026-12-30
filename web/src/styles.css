@@ -168,6 +168,22 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* R-VIEW-01: the room of the bar at the bottom of a phone or of a kitchen tablet. */
+:root[data-display="phone"] {
+  --bottom-bar: calc(64px + env(safe-area-inset-bottom));
+}
+:root[data-display="kitchen"] {
+  --bottom-bar: calc(76px + env(safe-area-inset-bottom));
+}
+body {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+@media print {
+  body {
+    padding: 0;
+  }
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }

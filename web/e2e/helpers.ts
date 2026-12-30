@@ -25,5 +25,10 @@ export async function login(page: Page) {
     await page.getByLabel('Mot de passe', { exact: true }).fill(PASSWORD);
     await page.getByRole('button', { name: 'Se connecter' }).click();
   }
-  await expect(page.getByRole('link', { name: 'Administration' })).toBeVisible();
+  // The bar of the top, or the round button of a phone and of the kitchen (R-VIEW-01).
+  await expect(
+    page
+      .getByRole('link', { name: 'Administration' })
+      .or(page.getByRole('button', { name: 'Affichage, recherche, réglages' })),
+  ).toBeVisible();
 }

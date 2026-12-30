@@ -11,7 +11,13 @@ export default defineConfig({
   timeout: 60_000,
   fullyParallel: false,
   workers: 1,
-  use: { baseURL: `http://127.0.0.1:${port}`, viewport: { width: 1440, height: 1000 } },
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    viewport: { width: 1440, height: 1000 },
+    // R-OFF-01: it answers in place of the network, and the tests that forge an answer would not see it. Allowed in the
+    // tests that are about it.
+    serviceWorkers: 'block',
+  },
   webServer: {
     command: [
       `rm -rf ../${data} && mkdir -p ../${data} && cd ..`,
