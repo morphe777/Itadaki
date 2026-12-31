@@ -157,6 +157,23 @@ def test_R_LAST_01_what_the_user_adds_to_the_list_is_bought(client):
     assert client.put(f"/api/weeks/{wid}/shopping/items/{item}/stock", json={"left": True}).status_code == 409
 
 
+def test_R_SHOP_11_some_left_of_any_line_of_the_menu(client):
+    """In front of the cupboards: said of fresh food too, which nobody asks about."""
+    linked(client, "Carotte test", 1, "kg", section="Légumes")
+    wid = week_with(client, "2026-12-29", ("Carotte test", 100, "g"))
+    item, got, _ = line(client, wid, "Carotte test")
+    assert got["stock"] is None
+    url = f"/api/weeks/{wid}/shopping/items/{item}/stock"
+    assert client.put(url, json={"left": True}).status_code == 200
+    got = line(client, wid, "Carotte test")[1]
+    assert got["ignored"] and got["stock"]["state"] == "home"
+    assert client.put(url, json={"left": False}).status_code == 200
+    got = line(client, wid, "Carotte test")[1]
+    assert not got["ignored"] and got["stock"]["state"] == "buy"
+    client.put("/api/ingredients", json={"name": "Carotte test", "ignored": True})  # never bought: nothing to say
+    assert client.put(url, json={"left": True}).status_code == 409
+
+
 def test_R_LAST_02_only_the_purchases_before_the_week_count(client, app):
     p = linked(client, "Moutarde test", 415, "g")
     invoiced(app, p, "2026-10-06", "2026-11-10", "2026-12-29")  # the last one is the order of this very list

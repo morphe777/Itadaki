@@ -3,11 +3,13 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   BookOpen,
+  Check,
   CookingPot,
   Minus,
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Undo2,
   Users,
   UtensilsCrossed,
@@ -21,29 +23,38 @@ import { useToast } from '@/components/ui/toast';
 import { useLang, useT } from '@/i18n';
 import type { Week } from '@/lib/api';
 import { useRecipes } from '../recipes/DishList';
+import { WishField } from '../week/OtherDish';
 import { dayMeal, type SlotPatch, useWeekActions } from '../week/shared';
+import { rowProposal } from '../week/stats';
 import { type MealView, mealsOf } from './meals';
 
 const ELSEWHERE = ['restaurant', 'friends', 'leftovers', 'delivery'];
 
-/** What one changes of a meal when away from home: how many, when, or what. */
+/** What one changes of a meal away from home, or together in the kitchen: how many, when, or what. ai: a dish can be
+ * asked to the AI, for this meal alone, and what waits for a choice is shown (R-VIEW-02). */
 export function MealSheet({
   week,
   start,
   meal,
+  ai = false,
   onClose,
 }: {
   week: Week;
   start: string;
   meal: MealView;
+  ai?: boolean;
   onClose: () => void;
 }) {
   const t = useT();
   const lang = useLang();
   const toast = useToast();
   const a = useWeekActions(week, start);
-  const [step, setStep] = useState<'' | 'swap' | 'else' | 'choose'>('');
-  const { slot, proposal } = meal;
+  const [step, setStep] = useState<'' | 'swap' | 'else' | 'choose' | 'ask'>('');
+  const [wish, setWish] = useState('');
+  const { slot } = meal;
+  const waiting = ai ? rowProposal(slot, week.proposals) : undefined;
+  const proposal = meal.proposal ?? waiting;
+  const running = week.last_run?.status === 'running';
   const patch = (data: SlotPatch, id = slot.id) => a.patchSlot.mutateAsync({ id, data });
   /** Said on the screen by the mutation when it fails; then the sheet stays open. */
   const act = (work: () => Promise<unknown>, said: string, undo?: () => Promise<unknown>) =>
@@ -57,8 +68,13 @@ export function MealSheet({
       },
       (e) => console.warn('meal not changed', e),
     );
-  const busy = a.patchSlot.isPending || a.other.isPending || a.addRecipe.isPending;
-  const title = meal.label || dayMeal(slot, lang, t);
+  const busy =
+    a.patchSlot.isPending ||
+    a.other.isPending ||
+    a.addRecipe.isPending ||
+    a.select.isPending ||
+    a.run.isPending;
+  const title = meal.label || waiting?.label || dayMeal(slot, lang, t);
 
   const other = () =>
     act(async () => {
@@ -76,10 +92,19 @@ export function MealSheet({
     </Button>
   );
   return (
-    <Dialog open onClose={onClose} title={title} className={sheet(step === 'else' || step === 'choose')}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={title}
+      className={sheet(step === 'else' || step === 'choose' || step === 'ask')}
+    >
       {step === '' && (
         <div className="-my-2 flex flex-col">
-          {meal.label && <p className="pb-1 text-[14px] text-muted">{dayMeal(slot, lang, t)}</p>}
+          {(meal.label || waiting) && (
+            <p className="pb-1 text-[14px] text-muted">
+              {[dayMeal(slot, lang, t), waiting && t('meal.waiting')].filter(Boolean).join(' · ')}
+            </p>
+          )}
           {meal.kind === 'work' ? (
             <p className="pb-3 text-[16px] leading-6">{t('meal.work', { n: slot.lunchboxes })}</p>
           ) : (
@@ -126,7 +151,16 @@ export function MealSheet({
                   </span>
                 </Link>
               )}
-              {proposal && (
+              {waiting && (
+                <SheetRow
+                  icon={<Check />}
+                  title={t('meal.keep')}
+                  hint={t('meal.keepHint')}
+                  disabled={busy}
+                  onClick={() => act(() => patch({ proposal_id: waiting.id }), t('meal.changed'))}
+                />
+              )}
+              {meal.proposal && (
                 <SheetRow
                   icon={<ArrowLeftRight />}
                   title={t('meal.swap')}
@@ -142,6 +176,15 @@ export function MealSheet({
                   hint={t('meal.otherHint')}
                   disabled={busy}
                   onClick={other}
+                />
+              )}
+              {ai && meal.kind !== 'fixed' && meal.kind !== 'off' && (
+                <SheetRow
+                  icon={<Sparkles />}
+                  title={t('meal.ask')}
+                  hint={t(running ? 'meal.askBusy' : 'meal.askHint')}
+                  disabled={busy || running}
+                  onClick={() => setStep('ask')}
                 />
               )}
               {meal.kind !== 'fixed' && meal.kind !== 'off' && (
@@ -214,6 +257,30 @@ export function MealSheet({
               )
             }
           />
+        </>
+      )}
+      {step === 'ask' && (
+        <>
+          {back}
+          <form
+            className="flex flex-col gap-3.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (busy || running) return;
+              a.run
+                .mutateAsync({ slot_id: slot.id, instruction: wish.trim() })
+                .then(onClose, () => undefined); // said on the screen by the mutation
+            }}
+          >
+            <WishField wish={wish} onWish={setWish} large />
+            <p className="text-[14px] leading-5 text-muted">
+              {t(proposal ? 'meal.askReplaces' : 'wk.wishAi')} {t('meal.askPaid')}
+            </p>
+            <Button type="submit" variant="primary" className="h-13! text-[17px]!" disabled={busy || running}>
+              <Sparkles />
+              {t('wk.redoGo')}
+            </Button>
+          </form>
         </>
       )}
       {step === 'choose' && (

@@ -74,7 +74,13 @@ test.describe('on a phone', () => {
     await shot(page, 'phone-display');
     await expect(page.getByRole('button', { name: /^Itinérant/ })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: /^Cuisine/ }).click();
-    await expect(bar.getByRole('link')).toHaveText(["Aujourd'hui", 'Semaine', 'Recettes', /^Noter/]);
+    await expect(bar.getByRole('link')).toHaveText([
+      "Aujourd'hui",
+      'Semaine',
+      'Courses',
+      'Recettes',
+      /^Noter/,
+    ]);
     await page.reload();
     await expect(bar.getByRole('link').first()).toHaveText("Aujourd'hui");
     await more.click();
@@ -423,6 +429,130 @@ test.describe('on a tablet', () => {
       await fits(page);
       await shot(page, `upright-${name}`);
     }
+  });
+
+  test('R-VIEW-02: on a tablet, the menu is changed from its table: another dish, a swap, guests, a wish for the AI', async ({
+    page,
+  }) => {
+    await login(page);
+    const { week, slot, current } = await tonight(page, 'Gratin test');
+    const at = async () =>
+      (await get<Week>(page.request, `/weeks/by-date/${current.going_on}`)).slots.find((s) => s.id === slot);
+    await page.goto('/cuisine');
+    const today = page.locator('tr[aria-current="date"]');
+    const cell = today.getByRole('button', { name: / soir : / });
+    await expect(cell).toContainText('Gratin test');
+    await cell.click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.getByRole('link', { name: /^Voir la recette/ })).toBeVisible();
+    await sheet.getByRole('button', { name: 'Un convive de plus' }).click();
+    await expect(sheet.getByTestId('guests')).toHaveText('3');
+    await shot(page, 'cuisine-repas');
+    await sheet.getByRole('button', { name: /^On mange autre chose/ }).click();
+    await sheet.getByRole('button', { name: 'Chez des amis' }).click();
+    await expect(sheet).toBeHidden();
+    await expect(cell).toContainText('Chez des amis');
+    await cell.click();
+    await sheet.getByRole('button', { name: /^Finalement/ }).click();
+    // A free meal: a recipe is chosen.
+    await expect(cell).toContainText('Rien de choisi');
+    await cell.click();
+    await sheet.getByRole('button', { name: /^Choisir un plat/ }).click();
+    await sheet.getByRole('searchbox').fill('Omelette');
+    await sheet.getByRole('button', { name: /^Omelette test/ }).click();
+    await expect(cell).toContainText('Omelette test');
+    // The AI, with a wish: for this meal alone, and nothing is decided without a yes.
+    await cell.click();
+    await sheet.getByRole('button', { name: /^Demander à l'IA/ }).click();
+    await expect(sheet).toContainText('appel payant');
+    await sheet.getByRole('button', { name: 'plus léger' }).click();
+    await shot(page, 'cuisine-envie');
+    const asked = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/engine'));
+    await sheet.getByRole('button', { name: 'Proposer' }).click();
+    expect((await asked).postDataJSON()).toEqual({ slot_id: slot, instruction: 'plus léger' });
+    await expect(sheet).toBeHidden();
+    await expect(cell).toContainText('proposé, à garder ou non', { timeout: 20_000 });
+    await expect(page.getByText('le plat proposé attend dans le menu', { exact: false })).toBeVisible();
+    await shot(page, 'cuisine-propose');
+    expect((await at())?.proposal_id).toBeNull();
+    await cell.click();
+    await sheet.getByRole('button', { name: /^Garder ce plat/ }).click();
+    await expect(cell).not.toContainText('proposé, à garder ou non');
+    expect((await at())?.proposal_id).not.toBeNull();
+    await fits(page);
+    // The next week is changed the same way.
+    await page.getByRole('tab', { name: 'Prochaine' }).click();
+    await page
+      .getByRole('button', { name: / soir : / })
+      .first()
+      .click();
+    await expect(
+      sheet.getByRole('button', { name: /^Demander à l'IA|^On mange autre chose/ }).first(),
+    ).toBeVisible();
+    expect(week).toBeGreaterThan(0);
+  });
+
+  test('R-SHOP-11: on a tablet, the list is made ready in front of the cupboards', async ({ page }) => {
+    await login(page);
+    const r = page.request;
+    const current = await get<CurrentWeek>(r, '/weeks/current');
+    const day = new Date(`${current.going_on}T12:00:00Z`);
+    if (current.start_date === current.going_on) day.setUTCDate(day.getUTCDate() + 7);
+    const start =
+      current.start_date === current.going_on ? day.toISOString().slice(0, 10) : current.start_date;
+    let w = (await (await r.post(`/api/weeks/by-date/${start}`)).json()) as Week;
+    const recipe = (await get<Recipe[]>(r, '/recipes')).find((x) => x.name === 'Gratin test');
+    if (!w.proposals.some((p) => p.recipe_id === recipe?.id && p.status === 'kept')) {
+      w = await (await r.post(`/api/weeks/${w.id}/proposals`, { data: { recipe_id: recipe?.id } })).json();
+      const meal = w.slots.find((s) => s.covered && !s.fixed && !s.proposal_id);
+      const placed = await r.patch(`/api/weeks/${w.id}/slots/${meal?.id}`, {
+        data: { proposal_id: w.proposals.at(-1)?.id },
+      });
+      expect(placed.ok()).toBe(true);
+    }
+    const lines = async () => (await get<ShoppingList>(r, `/weeks/${w.id}/shopping`)).items;
+    await page.goto('/');
+    await page.getByRole('navigation').getByRole('link', { name: 'Courses' }).click();
+    await expect(page.getByRole('tab', { name: 'Prochaine' })).toHaveAttribute('aria-selected', 'true');
+    await page
+      .getByRole('button', { name: /^(Générer|Mettre à jour) la liste$/ })
+      .first()
+      .click();
+    await expect(page.getByText(/^Liste à jour/)).toBeVisible();
+    const row = page.getByTestId('prepare-line').filter({ hasText: 'Crème' });
+    await expect(row).toBeVisible();
+    const order = () => page.getByTestId('prepare-line').evaluateAll((all) => all.map((e) => e.ariaLabel));
+    const before = await order();
+    // Some is left: not bought, and the line stays where it is. It is not « bought ».
+    await row.getByRole('button', { name: /^(J'en ai|Oui)$/ }).click();
+    await expect(row).toContainText('Encore à la maison');
+    expect(await order()).toEqual(before);
+    expect((await lines()).find((i) => i.name === 'Crème')?.bought).toBe(false);
+    await expect(page.getByTestId('list-count')).toContainText('1 à la maison');
+    await shot(page, 'cuisine-courses');
+    await row.getByRole('button', { name: 'En acheter' }).click();
+    await expect(row.getByRole('button', { name: "J'en ai" })).toBeVisible();
+    // How much, then something more, then one line less.
+    await row.getByLabel('Quantité : Crème').fill('2,5');
+    await row.getByLabel('Quantité : Crème').press('Enter');
+    await expect.poll(async () => (await lines()).find((i) => i.name === 'Crème')?.quantity).toBe(2.5);
+    const field = page.getByRole('combobox', { name: 'Ajouter un produit' });
+    await field.fill('Bougies de cuisine');
+    await field.press('Enter');
+    const candles = page.getByTestId('prepare-line').filter({ hasText: 'Bougies de cuisine' });
+    await expect(candles).toBeVisible();
+    await expect(candles.getByRole('button', { name: "J'en ai" })).toHaveCount(0); // added by hand: it is wanted
+    await candles.getByRole('button', { name: 'Supprimer : Bougies de cuisine' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click();
+    await expect(candles).toHaveCount(0);
+    await fits(page);
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await fits(page);
+    await shot(page, 'cuisine-courses-debout');
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'dark';
+    });
+    await shot(page, 'cuisine-courses-nuit');
   });
 });
 

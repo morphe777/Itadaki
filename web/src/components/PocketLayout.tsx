@@ -34,6 +34,7 @@ const PHONE = [
 const KITCHEN = [
   { to: '/', key: 'nav.today', icon: CookingPot },
   { to: '/cuisine', key: 'nav.week', icon: CalendarDays },
+  { to: '/courses', key: 'nav.shopping', icon: ShoppingBasket },
   { to: '/recettes', key: 'nav.recipes', icon: BookOpen },
   { to: '/noter', key: 'nav.rate', icon: Star },
 ] as const;
@@ -53,7 +54,9 @@ export function PocketLayout() {
       to={n.to}
       className={cn(
         'relative flex h-full min-w-0 flex-1 items-center justify-center border-b-[3px] border-transparent text-bar-foreground',
-        kitchen ? 'gap-3 text-[20px]' : 'flex-col gap-0.5 text-[13px] leading-4',
+        kitchen
+          ? 'gap-3 text-[20px] max-lg:gap-2 max-lg:text-[17px]'
+          : 'flex-col gap-0.5 text-[13px] leading-4',
       )}
       activeProps={{ className: 'border-bar-accent! text-bar-active! font-bold' }}
       activeOptions={{ exact: n.to === '/', includeSearch: false }}

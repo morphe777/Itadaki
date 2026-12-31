@@ -13,9 +13,21 @@ import { cheapest } from './ProductList';
 import { pack, useMoney, useProducts } from './shared';
 
 const SHOWN = 30;
+/** Every button of a block, large enough for a finger. */
+export const LARGE =
+  '[&_input]:h-[48px] [&_button]:min-h-[48px] [&_button]:min-w-[48px] [&_button]:text-[16px]';
 
 /** R-SHOP-07: one field to add anything: one of my products, by packs, or the text as it is typed. */
-export function AddProduct({ list, onList }: { list: ShoppingList; onList: (l: ShoppingList) => void }) {
+export function AddProduct({
+  list,
+  onList,
+  large = false,
+}: {
+  list: ShoppingList;
+  onList: (l: ShoppingList) => void;
+  /** In the kitchen, under a finger. */
+  large?: boolean;
+}) {
   const t = useT();
   const lang = useLang();
   const toast = useToast();
@@ -82,7 +94,7 @@ export function AddProduct({ list, onList }: { list: ShoppingList; onList: (l: S
     setAt(-1);
   };
   return (
-    <Card className="flex flex-col gap-2 p-4 max-xl:order-first">
+    <Card className={cn('flex flex-col gap-2 p-4 max-xl:order-first', large && LARGE)}>
       <GroupTitle hint={t('add.hint')}>{t('pick.title')}</GroupTitle>
       <Popover open={open && typed !== ''} onOpenChange={setOpen}>
         <PopoverAnchor asChild>
@@ -130,7 +142,10 @@ export function AddProduct({ list, onList }: { list: ShoppingList; onList: (l: S
           id="add-product"
           align="end"
           collisionPadding={8}
-          className="flex max-h-[min(60vh,var(--radix-popover-content-available-height))] w-[min(26rem,calc(100vw-16px))] flex-col overflow-hidden p-0"
+          className={cn(
+            'flex max-h-[min(60vh,var(--radix-popover-content-available-height))] w-[min(26rem,calc(100vw-16px))] flex-col overflow-hidden p-0',
+            large && LARGE,
+          )}
           onOpenAutoFocus={(e) => e.preventDefault()} // one goes on typing
           onCloseAutoFocus={(e) => e.preventDefault()}
           onInteractOutside={(e) => {

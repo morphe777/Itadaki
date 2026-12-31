@@ -27,6 +27,12 @@ export function useTwoWeeks(): { now?: string; next?: string; current?: CurrentW
   return { now, next: start_date === now ? addDays(now, 7) : start_date, current };
 }
 
+/** While the engine runs, its state is read again every 2 s (R-ENG-02): a reload picks the follow-up up again. */
+export const whileRunning = (q: { state: { data?: Week } }) =>
+  q.state.data?.last_run?.status === 'running' || q.state.data?.engine_review.status === 'running'
+    ? 2000
+    : false;
+
 /** A week that is only read, so that it can be shown without network (R-OFF-01); made the first time, like on the
  * other pages. */
 export function useReadWeek(start: string | undefined, enabled = true) {
@@ -36,6 +42,7 @@ export function useReadWeek(start: string | undefined, enabled = true) {
       (await api.get<Week | null>(`/weeks/by-date/${start}`)) ??
       (await api.post<Week>(`/weeks/by-date/${start}`)),
     enabled: enabled && !!start,
+    refetchInterval: whileRunning,
   });
 }
 

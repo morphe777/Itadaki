@@ -1593,5 +1593,20 @@
   "rate.effect.failed.recipe": "Ne sera plus proposé",
   "rate.effect.failed.plate": "Ne sera plus proposée",
   "rate.effect.skipped.recipe": "Rien ne change pour ce plat",
-  "rate.effect.skipped.plate": "Rien ne change pour cette assiette"
+  "rate.effect.skipped.plate": "Rien ne change pour cette assiette",
+  "meal.keep": "Garder ce plat",
+  "meal.keepHint": "Il passe au menu",
+  "meal.waiting": "proposé, à garder ou non",
+  "meal.ask": "Demander à l'IA",
+  "meal.askHint": "Avec une envie : plus léger, sans viande…",
+  "meal.askBusy": "Une recherche est déjà en cours",
+  "meal.askReplaces": "Seul ce repas change. Le plat actuel est remplacé si l'IA en trouve un autre.",
+  "meal.askPaid": "Chaque demande est un appel payant à l'IA.",
+  "meal.found": "L'IA a fini : le plat proposé attend dans le menu.",
+  "kshop.toBuy": "{n} à acheter",
+  "kshop.home": "{n} à la maison",
+  "kshop.ask": "{n} à vérifier",
+  "kshop.have": "J'en ai",
+  "kshop.delete": "Supprimer : {name}",
+  "kshop.quantity": "Quantité : {name}"
 }

@@ -9,18 +9,65 @@ import { cn } from '@/lib/utils';
 
 const WISHES = ['lighter', 'lessFat', 'faster', 'greens', 'meatless', 'comfort'];
 
+/** What one feels like, in words or with the usual ones. large: under a finger. */
+export function WishField({
+  wish,
+  onWish,
+  large = false,
+}: {
+  wish: string;
+  onWish: (wish: string) => void;
+  large?: boolean;
+}) {
+  const t = useT();
+  const words = wish
+    .split(',')
+    .map((w) => w.trim())
+    .filter(Boolean);
+  const toggle = (word: string) =>
+    onWish((words.includes(word) ? words.filter((w) => w !== word) : [...words, word]).join(', '));
+  return (
+    <>
+      <Input
+        aria-label={t('wk.wish')}
+        placeholder={t('wk.wish')}
+        maxLength={500}
+        value={wish}
+        onChange={(e) => onWish(e.target.value)}
+      />
+      <div className="flex flex-wrap gap-1.5">
+        {WISHES.map((k) => {
+          const word = t(`wish.${k}`);
+          const on = words.includes(word);
+          return (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggle(word)}
+              className={cn(
+                'inline-flex items-center rounded-full border transition-colors',
+                large ? 'h-[44px] px-4 text-[16px]' : 'h-7 px-2.5 text-[13px] pointer-coarse:h-10',
+                on
+                  ? 'border-primary-border bg-primary-soft text-primary'
+                  : 'border-border-strong text-muted hover:border-border-hover hover:text-foreground',
+              )}
+            >
+              {word}
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
 /** R-PROP-02, R-PROP-04: ↻ « Other dish ». Nothing said: at once, without AI. A few words: the AI looks for a dish for
  * this meal alone, knowing which one was refused and why. */
 export function OtherDish({ busy, onOther }: { busy: boolean; onOther: (wish: string) => void }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [wish, setWish] = useState('');
-  const words = wish
-    .split(',')
-    .map((w) => w.trim())
-    .filter(Boolean);
-  const toggle = (word: string) =>
-    setWish((words.includes(word) ? words.filter((w) => w !== word) : [...words, word]).join(', '));
   return (
     <Popover
       open={open}
@@ -55,35 +102,7 @@ export function OtherDish({ busy, onOther }: { busy: boolean; onOther: (wish: st
             onOther(wish.trim());
           }}
         >
-          <Input
-            aria-label={t('wk.wish')}
-            placeholder={t('wk.wish')}
-            maxLength={500}
-            value={wish}
-            onChange={(e) => setWish(e.target.value)}
-          />
-          <div className="flex flex-wrap gap-1.5">
-            {WISHES.map((k) => {
-              const word = t(`wish.${k}`);
-              const on = words.includes(word);
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => toggle(word)}
-                  className={cn(
-                    'inline-flex h-7 items-center rounded-full border px-2.5 text-[13px] transition-colors pointer-coarse:h-10',
-                    on
-                      ? 'border-primary-border bg-primary-soft text-primary'
-                      : 'border-border-strong text-muted hover:border-border-hover hover:text-foreground',
-                  )}
-                >
-                  {word}
-                </button>
-              );
-            })}
-          </div>
+          <WishField wish={wish} onWish={setWish} />
           <div className="flex items-center gap-3">
             <p className="flex-1 text-xs text-muted">{t(wish.trim() ? 'wk.wishAi' : 'wk.wishNone')}</p>
             <Button type="submit" size="sm" variant="primary" disabled={!!wish.trim() && busy}>

@@ -918,7 +918,9 @@ def answer_stock(db: Session, week: Week, cfg: AppConfig, item_id: int, some_lef
     line = shopping_view(db, week, cfg)["lines"].get(item_id)
     if line is None:
         raise not_found("shopping item")
-    if line["stock"] is None:
+    item = next(i for i in week.shopping_items if i.id == item_id)
+    # Not followed yet: a line of the menu starts to be (R-LAST-05).
+    if line["stock"] is None and (item.origin != "menu" or line["ignored"]):
         raise HTTPException(409, "what is left of this line is not followed")
     _save_answer(db, week, line["key"], some_left)
 

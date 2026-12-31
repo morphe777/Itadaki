@@ -1593,5 +1593,20 @@
   "rate.effect.failed.recipe": "Never proposed again",
   "rate.effect.failed.plate": "Never proposed again",
   "rate.effect.skipped.recipe": "Nothing changes for this dish",
-  "rate.effect.skipped.plate": "Nothing changes for this plate"
+  "rate.effect.skipped.plate": "Nothing changes for this plate",
+  "meal.keep": "Keep this dish",
+  "meal.keepHint": "It goes on the menu",
+  "meal.waiting": "proposed, to keep or not",
+  "meal.ask": "Ask the AI",
+  "meal.askHint": "With a wish: lighter, meatless…",
+  "meal.askBusy": "A search is already going on",
+  "meal.askReplaces": "Only this meal changes. The dish of now is replaced if the AI finds another one.",
+  "meal.askPaid": "Each request is a paid call to the AI.",
+  "meal.found": "The AI is done: the dish it proposes waits in the menu.",
+  "kshop.toBuy": "{n} to buy",
+  "kshop.home": "{n} at home",
+  "kshop.ask": "{n} to check",
+  "kshop.have": "I have some",
+  "kshop.delete": "Delete: {name}",
+  "kshop.quantity": "Quantity: {name}"
 }

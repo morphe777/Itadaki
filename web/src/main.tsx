@@ -16,6 +16,7 @@ import { AnalysisPage, type AnalysisSearch } from './pages/Analysis';
 import { AuthPage } from './pages/Auth';
 import { KitchenPage, type KitchenSearch } from './pages/Kitchen';
 import { ProductsPage, type ProductsSearch } from './pages/Products';
+import { KitchenShopping } from './pages/pocket/KitchenShopping';
 import { PhoneWeek } from './pages/pocket/PhoneWeek';
 import { ReadingPage } from './pages/pocket/Reading';
 import { StorePage } from './pages/pocket/Store';
@@ -58,7 +59,7 @@ const shoppingRoute = createRoute({
   path: '/courses',
   validateSearch: (s: Record<string, unknown>): { start?: string } =>
     typeof s.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.start) ? { start: s.start } : {},
-  component: () => <Shown full={ShoppingPage} phone={StorePage} />,
+  component: () => <Shown full={ShoppingPage} phone={StorePage} kitchen={KitchenShopping} />,
 });
 const productsRoute = createRoute({
   getParentRoute: () => rootRoute,

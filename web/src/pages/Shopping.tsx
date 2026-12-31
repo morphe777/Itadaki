@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearch } from '@tanstack/react-router';
 import {
   Check,
@@ -16,22 +16,15 @@ import {
 import { useEffect, useState } from 'react';
 import { type Guide, HelpButton } from '@/components/HowTo';
 import { Button } from '@/components/ui/button';
-import { Badge, Card, EmptyState, GroupTitle } from '@/components/ui/card';
+import { Badge, EmptyState } from '@/components/ui/card';
 import { deleteAsk, regenerateAsk, useConfirm } from '@/components/ui/confirm';
 import { PageTitle } from '@/components/ui/heading';
-import { Checkbox, compactField, Input, Select } from '@/components/ui/input';
+import { compactField, Input, Select } from '@/components/ui/input';
 import { SortableTable } from '@/components/ui/sortable-table';
 import { useToast } from '@/components/ui/toast';
 import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
-import {
-  type AppConfig,
-  api,
-  type RestockProduct,
-  type ShoppingItem,
-  type ShoppingList,
-  type Week,
-} from '@/lib/api';
+import { type AppConfig, api, type ShoppingItem, type ShoppingList } from '@/lib/api';
 import { bullets, cn, formatQty, found } from '@/lib/utils';
 import { AddProduct } from './products/AddProduct';
 import { IngredientDialog } from './products/IngredientDialog';
@@ -45,7 +38,8 @@ import {
   ShoppingPlan,
   shows,
 } from './products/ShoppingPlan';
-import { useSayHome } from './products/shared';
+import { Usual } from './products/Usual';
+import { useListActions } from './products/useListActions';
 import { useWeek } from './Week';
 
 const GUIDE: Guide = {
@@ -70,8 +64,8 @@ export function ShoppingPage() {
   const lang = useLang();
   const toast = useToast();
   const confirm = useConfirm();
-  const qc = useQueryClient();
-  const onError = (e: Error) => toast(errorText(lang, e), { tone: 'error' });
+  const _qc = useQueryClient();
+  const _onError = (e: Error) => toast(errorText(lang, e), { tone: 'error' });
   const search = useSearch({ strict: false }) as { start?: string };
   const current = useQuery({
     queryKey: ['current-week'],
@@ -87,75 +81,7 @@ export function ShoppingPage() {
     queryFn: () => api.get<ShoppingList>(`/weeks/${wid}/shopping`),
     enabled: !!wid,
   });
-  const setList = (l: ShoppingList) => qc.setQueryData(['shopping', wid], l);
-  const generate = useMutation({
-    mutationFn: (afresh: boolean) =>
-      api.post<ShoppingList>(`/weeks/${wid}/shopping${afresh ? '?afresh=true' : ''}`),
-    onSuccess: (l) => {
-      setList(l);
-      toast(t('shopping.generated', { count: l.items.length }));
-    },
-    onError,
-  });
-  const patch = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: Partial<ShoppingItem> }) =>
-      api.patch<ShoppingList>(`/weeks/${wid}/shopping/items/${id}`, data),
-    onSuccess: setList,
-    onError,
-  });
-  const remove = useMutation({
-    mutationFn: (id: number) => api.del<ShoppingList>(`/weeks/${wid}/shopping/items/${id}`),
-    onSuccess: (l) => {
-      setList(l);
-      qc.invalidateQueries({ queryKey: ['week', start] }); // a habit is unticked
-    },
-    onError,
-  });
-  const answer = useMutation({
-    mutationFn: ({ id, left }: { id: number; left: boolean }) =>
-      api.put<ShoppingList>(`/weeks/${wid}/shopping/items/${id}/stock`, { left }),
-    onSuccess: setList,
-    onError,
-  });
-  const restock = useMutation({
-    mutationFn: ({
-      product,
-      left,
-    }: {
-      product: Pick<RestockProduct, 'product_id' | 'name'>;
-      left: boolean | null;
-    }) => api.put<ShoppingList>(`/weeks/${wid}/shopping/restock/${product.product_id}`, { left }),
-    onSuccess: (l, { product, left }) => {
-      setList(l);
-      if (left)
-        toast(t('restock.hidden', { product: product.name }), {
-          action: { label: t('common.undo'), run: () => restock.mutate({ product, left: null }) },
-        });
-    },
-    onError,
-  });
-  const checkHabits = useMutation({
-    mutationFn: (checked: string[]) => api.patch<Week>(`/weeks/${wid}`, { checked_habits: checked }),
-    // Ticked at once: a second box ticked meanwhile does not undo the first one.
-    onMutate: (checked) => {
-      qc.cancelQueries({ queryKey: ['week', start] }); // a reading on its way does not know of it
-      qc.setQueryData<Week>(['week', start], (w) => w && { ...w, checked_habits: checked });
-    },
-    onSettled: () => {
-      if (qc.isMutating({ mutationKey: ['habits', wid] }) > 1) return; // the last answer decides
-      qc.invalidateQueries({ queryKey: ['week', start] });
-      qc.invalidateQueries({ queryKey: ['shopping', wid] }); // on the list at once
-    },
-    mutationKey: ['habits', wid],
-    scope: { id: `habits-${wid}` }, // one after the other
-    onError,
-  });
-  const never = useSayHome(({ names, home }) => {
-    if (home === 'never')
-      toast(t('home.neverSaid', { name: names[0] }), {
-        action: { label: t('common.undo'), run: () => never.mutate({ names, home: 'need' }) },
-      });
-  });
+  const { setList, generate, patch, remove, answer, restock, never, tick } = useListActions(week.data, start);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<LineFilter>('all');
   const [plan, setPlan] = useState<PlanChoice>('best');
@@ -163,13 +89,6 @@ export function ShoppingPage() {
 
   if (!week.data || !list.data || !config.data) return <p className="text-muted">{t('common.loading')}</p>;
   const cfg = config.data;
-  const checked = new Set(week.data.checked_habits);
-  const toggle = (name: string, on: boolean) => {
-    const next = new Set(checked);
-    if (on) next.add(name);
-    else next.delete(name);
-    checkHabits.mutate([...next]);
-  };
   // Those of Administration first, then those of the products; no aisle comes last.
   const categories = [
     ...new Set([...cfg.shopping_categories, ...list.data.items.map((i) => i.category).sort()]),
@@ -438,33 +357,7 @@ export function ShoppingPage() {
             busy={restock.isPending}
             onAnswer={(product, left) => restock.mutate({ product, left })}
           />
-          {[
-            { key: 'shopping.habits', items: cfg.habits },
-            { key: 'shopping.consumables', items: cfg.consumables },
-          ].map((g) => (
-            <Card key={g.key} className="flex flex-col gap-1 p-4">
-              <GroupTitle className="mb-1" count={g.items.length}>
-                {t(g.key)}
-              </GroupTitle>
-              {g.items.length === 0 && <p className="text-xs text-subtle">{t('shopping.noneConfigured')}</p>}
-              {g.items.map((h) => (
-                <label
-                  key={h.name}
-                  className={cn(
-                    '-mx-2 flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm hover:bg-primary-softer pointer-coarse:h-11',
-                    checked.has(h.name) && 'text-subtle line-through decoration-subtle/60',
-                  )}
-                >
-                  <Checkbox
-                    className="accent-success"
-                    checked={checked.has(h.name)}
-                    onChange={(e) => toggle(h.name, e.target.checked)}
-                  />
-                  {h.name}
-                </label>
-              ))}
-            </Card>
-          ))}
+          <Usual config={cfg} checked={week.data.checked_habits} onTick={tick} />
           <p className="px-1 text-xs text-muted">{t('shopping.habitsHelp')}</p>
         </aside>
       </div>

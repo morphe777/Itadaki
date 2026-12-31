@@ -35,6 +35,7 @@ import { useToast } from '@/components/ui/toast';
 import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
 import { type AppConfig, api, type Proposal, type Recipe, type Slot, type Week } from '@/lib/api';
+import { whileRunning } from '@/lib/hooks';
 import { addDays, cn, parseIsoDate } from '@/lib/utils';
 import { ProposalsSection } from './week/Carousel';
 import { DragPreview, WeekGrid } from './week/Grid';
@@ -68,17 +69,13 @@ function useWeekStart(): string | undefined {
   return search.start ?? current.data?.start_date;
 }
 
-/** Opening a week creates it from the typical week the first time, then resumes it where it was left.
- * While the engine runs, its state is read again every 2 s (R-ENG-02): a reload picks the follow-up up again. */
+/** Opening a week creates it from the typical week the first time, then resumes it where it was left. */
 export function useWeek(start: string | undefined) {
   return useQuery({
     queryKey: ['week', start],
     queryFn: () => api.post<Week>(`/weeks/by-date/${start}`),
     enabled: !!start,
-    refetchInterval: (q) =>
-      q.state.data?.last_run?.status === 'running' || q.state.data?.engine_review.status === 'running'
-        ? 2000
-        : false,
+    refetchInterval: whileRunning,
   });
 }
 

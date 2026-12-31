@@ -3,23 +3,25 @@ import { Button } from '@/components/ui/button';
 import { Card, GroupTitle } from '@/components/ui/card';
 import { useLang, useT } from '@/i18n';
 import type { RestockProduct } from '@/lib/api';
-import { formatDate } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 
 /** R-LAST-04: what no recipe uses and that runs out this week, from the rhythm of the invoices. */
 export function Restock({
   products,
   busy,
   onAnswer,
+  className,
 }: {
   products: RestockProduct[];
   busy: boolean;
   onAnswer: (p: RestockProduct, left: boolean) => void;
+  className?: string;
 }) {
   const t = useT();
   const lang = useLang();
   if (products.length === 0) return null;
   return (
-    <Card className="flex flex-col gap-2 p-4" data-testid="restock">
+    <Card className={cn('flex flex-col gap-2 p-4', className)} data-testid="restock">
       <GroupTitle count={products.length} hint={t('restock.hint')}>
         {t('restock.title')}
       </GroupTitle>
