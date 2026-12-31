@@ -1219,7 +1219,7 @@
   "display.phone": "Itinérant",
   "display.phone.hint": "Le menu, les courses en magasin, noter une idée",
   "display.kitchen": "Cuisine",
-  "display.kitchen.hint": "Le plat du jour et les recettes, en grand",
+  "display.kitchen.hint": "Le plat du jour, le menu et la liste à préparer, en grand",
   "display.full": "Complet",
   "display.full.hint": "Tout gérer : menus, produits, analyse, réglages",
   "net.offline": "Pas de réseau : voici la dernière lecture.",

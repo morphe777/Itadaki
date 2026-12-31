@@ -2,6 +2,36 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9.
 
+## [1.0.7] - 2026-12-31
+**Extension for Chrome: version 0.4.0**, to be updated from its panel, or downloaded again from Administration.
+
+### Added
+- Analysis in three tabs, over 3 months, a year or everything, by whole weeks:
+  - Spending: each week or month against the average, the aisles, the cost of a meal for one person and how it changes. An aisle or a week opens its products.
+  - Products: the prices that move, the same need for less (from your own invoices, never with a lower Nutri-Score), and the quality of the cart.
+  - Invoices: all of them, with the date they were received, and what each retrieval brought: added, already known, refused and why.
+- Rate the meals: an answer can be changed for 7 days, in « Already rated ». The dish then gets back the status it had before. When a dish was eaten twice, the last meal decides.
+- Kitchen display:
+  - Week: a tap on a meal, even a free one, changes it: another dish, a recipe, a swap, the guests, a meal elsewhere. This week and the next one.
+  - Week: a dish asked to the AI for one meal, with a wish (« lighter »). One request = paid calls to the AI. The dish found waits for a yes.
+  - Shopping: the list made ready in front of the cupboards, aisle by aisle: « I have some », « Is there any left? », quantity, removal, products to add, habits, what is to be bought again.
+- Kitchen mode: a named timer for each step that lasts, several at once. They go on, are seen and ring on every page, and the screen stays on meanwhile. The quantities follow the number of people, for this time only.
+- Steps of a recipe in Markdown: bold, lists, titles that cut the recipe in parts.
+- The same « i » on Week, Shopping, Products, Analysis and Recipes: how the page works, in a few steps.
+- API: `GET /api/ratings`; the retrievals of invoices in `GET /api/analysis`.
+
+### Changed
+- The card of a recipe holds on one page: ingredients on the left, steps on the right, versions compared in their own window.
+- Extension: three steps (to add, to settle, in the cart), one place for the messages, a page for the invoices. The invoices already known are no longer downloaded again.
+- « Rate the meals »: one line for each meal, what each answer does is said, and nothing moves while rating. « Never again » replaces « Failed » everywhere, « Not cooked » replaces « Not made ».
+- « Import invoices » is now in Analysis, no longer in Products.
+- In the kitchen display, a tap on a meal of the week opens what can be done with it; the recipe is one tap further.
+
+### Fixed
+- Extension: the photo of a proposed product could be a badge of the store.
+- A refused invoice says which one and why.
+- « To buy again » follows the preferred product of a group.
+
 ## [1.0.6] - 2026-12-30
 ### Added
 - Three displays, chosen for each device: « On the move » (phone), « Kitchen » (tablet) and « Full » (computer). The first time, the device decides; the round button at the top right, or the menu of « Full », changes it. A display hides pages, never rights: the address of a page always opens it.

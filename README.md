@@ -12,7 +12,7 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 - **On the move** (phone): the menu from the meal to come, the list in the store, « + » to keep an idea, the photo of
   a recipe or a product to buy, the recipes, the ratings. A bar at the bottom, under the thumb.
 - **Kitchen** (tablet): the dish of the moment in large with its ingredients, « None left » for the next order, the week
-  as a table, the recipes.
+  as a table to change together, the list made ready in front of the cupboards, the recipes, the ratings.
 - **Full** (computer): everything.
 - **Without network**, a phone still opens its menus, lists and recipes; what is ticked or added is sent when the network is
   back.
@@ -35,7 +35,7 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 ### Menu engine (AI)
 - The AI chooses in a list prepared by the app: known recipes, composed plates, discoveries in stock.
 - **Rules checked by code**, never broken: allergies and dislikes, missing appliances, time and effort of the meal,
-  duplicates, failed dishes.
+  duplicates, dishes rated « Never again ».
 - **Adjustable wishes**: same starch or protein at most N times a week, no starch twice in a row, food in season,
   weeks before a dish comes back, share of composed plates, number of discoveries, budget, calories.
 - An AI nutritionist and an AI red team review the menu; only the criticised meals change, a limited number of times.
@@ -45,7 +45,7 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 - Progress shown step by step, cancelled at any time.
 
 ### Recipes
-- Ingredients, steps, times, effort, country, equipment, tags, photo, notes, description.
+- Ingredients, steps (Markdown), times, effort, country, equipment, tags, photo, notes, description.
 - **Import from a web page** or from the **photo** of a book, a magazine, a notebook; recipe written by the AI from a **dish idea**.
 - **Versions** of a recipe: dated, rated, compared with the main one, promoted when better.
 - AI help: suggest the steps, **review a recipe** against similar ones, estimate the missing times and efforts.
@@ -55,19 +55,20 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 ### Composed plates
 - One protein, one starch, one to four vegetables and a sauce, from **components** with quantities per person; about
   40 starter components.
-- A plate rated « Make again » is kept with its photo and proposed first; a failed one never comes back.
+- A plate rated « Make again » is kept with its photo and proposed first; one rated « Never again » does not come back.
 
 ### Discoveries
 - **New recipes found on the internet**, complete (quantities, steps, photo), every night until the stock is full, or
   on request.
 - Best rated page first, with a lowest rating and number of reviews.
 - Favoured countries and keywords, words never to propose, for all searches or for one.
-- Never a dish already known, rejected or failed; the appliances that were missing are counted.
+- Never a dish already known, rejected or rated « Never again »; the appliances that were missing are counted.
 
 ### Kitchen and ratings
-- **Kitchen mode**: quantities for the guests and the leftovers, one step at a time, timers, screen kept on.
-- **Meals rated in two taps**: Failed, To improve (and what to change), Make again. « Not made » when the meal was
-  skipped.
+- **Kitchen mode**: quantities for the guests and the leftovers, one step at a time, screen kept on.
+- **Named timers**, several at once, that go on and ring on every page.
+- **Meals rated in two taps**: Make again, To improve (and what to change), Never again. « Not cooked » when the meal was
+  skipped. An answer can be changed for 7 days: the dish gets its former status back.
 - The ratings reach the recipes, the plates and the menu engine.
 - **Morning reminder** by notification, on the iPhone too (app added to the Home Screen).
 
@@ -87,7 +88,8 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 
 ### Products and stores
 - **Invoices** of Carrefour Drive (PDF) imported: products and dated prices.
-- **Analysis** of these invoices: spending by order, month and aisle, average order, price change of each product.
+- **Analysis** of these invoices: each week or month against the average, aisles, **cost of a meal** for one person, prices
+  that move, the same need for less, quality of the cart, and what each retrieval of invoices brought.
 - Health and environment scores, composition and photo from **Open Food Facts** and its sister bases.
 - Several **stores** per product, each with its link and the history of its prices.
 - Ingredients linked to products by the AI or by hand; a choice made by hand always wins.
@@ -102,7 +104,7 @@ list follows, and a browser extension fills the cart of the store. Self-hosted, 
 - Exact product by its barcode, otherwise another size of it, or a choice among three, kept for the next weeks.
 - Never more than the list, even when it is run twice. No password kept, no AI.
 - Links to the search of the store for the rest, and for the other stores. What you then add by hand is recognised.
-- **Check of the cart** against the list, and **invoices** of the last orders sent to Itadaki.
+- **Check of the cart** against the list, and **invoices** of the last orders sent to Itadaki: the new ones only.
 
 ### Whole app
 - **Search everywhere** (Cmd+K): recipes, components, ideas, weeks, shopping lists.

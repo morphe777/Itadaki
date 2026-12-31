@@ -45,8 +45,8 @@ INSTRUCTIONS = (
     "refused and gives it back as it is now. "
     "Recipe or component? A recipe is a whole dish, eaten alone, its side included (a colombo with its rice, a "
     "lasagna). A component is one part of a plate, made apart and swapped for another, even when it takes work "
-    "(homemade nuggets, a vegetable tian). Status of a recipe: its last rating (again, improve, failed), or discovery "
-    "while nobody rated it. Weeks are identified by any date inside them (YYYY-MM-DD). "
+    "(homemade nuggets, a vegetable tian). Status of a recipe: its last rating (again, improve, failed = "
+    "never again), or discovery while nobody rated it. Weeks are identified by any date inside them (YYYY-MM-DD). "
     "Quantities of a recipe are for its base_servings, those of a component are per person."
 )
 
