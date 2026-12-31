@@ -12,7 +12,7 @@ import { LangContext } from './i18n';
 import { ApiError, api, type Meta } from './lib/api';
 import { type Display, useDisplay } from './lib/display';
 import { AdminPage } from './pages/Admin';
-import { AnalysisPage } from './pages/Analysis';
+import { AnalysisPage, type AnalysisSearch } from './pages/Analysis';
 import { AuthPage } from './pages/Auth';
 import { KitchenPage, type KitchenSearch } from './pages/Kitchen';
 import { ProductsPage, type ProductsSearch } from './pages/Products';
@@ -71,6 +71,11 @@ const productsRoute = createRoute({
 const analysisRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/analyse',
+  // R-INV-03: an invoice opens on its lines.
+  validateSearch: (s: Record<string, unknown>): AnalysisSearch => ({
+    tab: s.tab === 'products' || s.tab === 'invoices' ? s.tab : undefined,
+    invoice: typeof s.invoice === 'number' ? s.invoice : undefined,
+  }),
   component: AnalysisPage,
 });
 const recipesRoute = createRoute({

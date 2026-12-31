@@ -97,6 +97,14 @@
 
 /* Segments of the world tour, chosen at run time: « static » keeps them in the built file. */
 @theme static {
+  /* Nutri-Score, A to E: the same by night, their letter is dark or white. */
+  --color-grade-a: #2a6a35;
+  --color-grade-b: #8fb656;
+  --color-grade-c: #eac24a;
+  --color-grade-d: #e08b3c;
+  --color-grade-e: #a8231d;
+  --color-grade-dark: #2a1a10;
+  --color-grade-light: #ffffff;
   --color-world-1: #b4460f;
   --color-world-2: #e9772e;
   --color-world-3: #3f6b4e;

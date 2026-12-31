@@ -1,8 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { BookOpen, Globe, Loader2, Plus, Sparkles, Sprout, Trash2 } from 'lucide-react';
+import {
+  BookOpen,
+  ChefHat,
+  Globe,
+  Heart,
+  Lightbulb,
+  Loader2,
+  Plus,
+  Puzzle,
+  Sparkles,
+  Sprout,
+  Trash2,
+  UtensilsCrossed,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { EquipmentPicker } from '@/components/Equipment';
+import type { Guide } from '@/components/HowTo';
 import { fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
 import { PageHeader } from '@/components/PageHeader';
 import { Thumb } from '@/components/RecipePhoto';
@@ -27,6 +41,21 @@ import { useDeleteRecipe } from './recipes/useDeleteRecipe';
 
 const TABS = ['recipes', 'discoveries', 'plates', 'components', 'ideas'] as const;
 type Tab = (typeof TABS)[number];
+const GUIDE: Guide = {
+  page: 'recipes',
+  steps: [
+    ['add', Plus],
+    ['cook', ChefHat],
+    ['rate', Heart],
+  ],
+  notions: [
+    ['recipes', BookOpen],
+    ['discoveries', Globe],
+    ['plates', UtensilsCrossed],
+    ['components', Puzzle],
+    ['ideas', Lightbulb],
+  ],
+};
 
 export function RecipesPage() {
   const t = useT();
@@ -40,6 +69,7 @@ export function RecipesPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title={t('nav.recipes')}
+        help={GUIDE}
         tabs={TABS.map((key) => ({
           key,
           label: t(`recipes.tab.${key}`),

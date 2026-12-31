@@ -1,7 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearch } from '@tanstack/react-router';
-import { Check, ListChecks, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  Check,
+  CircleHelp,
+  ListChecks,
+  PackageCheck,
+  Plus,
+  RefreshCw,
+  Repeat,
+  RotateCcw,
+  ShoppingBasket,
+  ShoppingCart,
+  Trash2,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { type Guide, HelpButton } from '@/components/HowTo';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState, GroupTitle } from '@/components/ui/card';
 import { deleteAsk, regenerateAsk, useConfirm } from '@/components/ui/confirm';
@@ -34,6 +47,23 @@ import {
 } from './products/ShoppingPlan';
 import { useSayHome } from './products/shared';
 import { useWeek } from './Week';
+
+const GUIDE: Guide = {
+  page: 'shopping',
+  steps: [
+    ['generate', ListChecks],
+    ['check', PackageCheck],
+    ['complete', Plus],
+    ['cart', ShoppingCart],
+  ],
+  notions: [
+    ['update', RefreshCw, 'bg-primary text-primary-foreground'],
+    ['afresh', RotateCcw],
+    ['left', CircleHelp],
+    ['habits', Repeat],
+    ['restock', ShoppingBasket],
+  ],
+};
 
 export function ShoppingPage() {
   const t = useT();
@@ -166,6 +196,7 @@ export function ShoppingPage() {
         <PageTitle>{t('shopping.title')}</PageTitle>
         {list.data.items.length > 0 && <Badge>{list.data.items.length}</Badge>}
         <div className="ml-auto flex flex-wrap gap-2">
+          <HelpButton guide={GUIDE} />
           {list.data.generated_at && (
             <Button variant="ghost" disabled={generate.isPending} onClick={startOver}>
               {t('shopping.startOver')}

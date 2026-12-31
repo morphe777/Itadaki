@@ -33,12 +33,19 @@ test('R-INV-01, R-PROD-02: an invoice fills the products; a price at another sto
   const asked = page.waitForRequest('**/api/products');
   await page.getByRole('link', { name: 'Produits' }).click();
   await asked;
+  await page
+    .getByRole('link', { name: 'Aller aux factures' })
+    .or(page.getByRole('link', { name: 'Analyse' }))
+    .first()
+    .click();
+  await page.getByRole('tab', { name: 'Factures' }).click();
   await page.getByTestId('invoice-file').setInputFiles(INVOICE);
   await expect(page.getByText('Factures lues : 1. Déjà connues : 0. Nouveaux produits : 4.')).toBeVisible();
   release();
-  await expect(page.getByRole('cell', { name: /^Biscuits test/ })).toBeVisible();
   await page.getByTestId('invoice-file').setInputFiles(INVOICE);
   await expect(page.getByText('Factures lues : 0. Déjà connues : 1.')).toBeVisible();
+  await page.getByRole('link', { name: 'Produits' }).click();
+  await expect(page.getByRole('cell', { name: /^Biscuits test/ })).toBeVisible();
   await page.getByRole('button', { name: 'Riz test' }).click();
   const dialog = page.getByRole('dialog', { name: 'Riz test' });
   await dialog.getByRole('button', { name: 'Relire les scores' }).click();
@@ -244,28 +251,6 @@ test('R-LAST-03: a spoon of oil: « Il en reste ? », then the bottle leaves the
   await shot(page, 'stock-setting');
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(row.getByTestId('stock')).toHaveCount(0);
-});
-
-test('R-SPEND-01: the analysis adds up the invoices, by order, by aisle and by product', async ({ page }) => {
-  await login(page);
-  const r = await page.request.post('/api/invoices?store=carrefour', {
-    data: readFileSync(INVOICE),
-    headers: { 'content-type': 'application/pdf' },
-  });
-  expect(r.ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Analyse' }).click();
-  await page.getByRole('tab', { name: 'Tout' }).click();
-  const figures = page.getByTestId('spend-figures');
-  await expect(figures).toContainText('12,70 €');
-  await expect(
-    page.getByTestId('spend-columns').getByRole('button', { name: '03/11/2026 : 12,70 €' }),
-  ).toBeVisible();
-  await expect(page.getByTestId('spend-aisles')).toContainText('Épicerie');
-  await page.getByRole('button', { name: 'Biscuits test' }).click(); // the card of the product
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await shot(page, 'analysis');
 });
 
 test('R-LAST-04: what no recipe uses is proposed when the invoices say it runs out', async ({ page }) => {

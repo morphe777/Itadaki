@@ -43,6 +43,11 @@ _HOUSEHOLD = re.compile(
 _KEPT = re.compile(r"\b(boites?|conserves?|bocal|bocaux|surgelee?s?|sec|secs|seche?s?|canned|tinned|frozen|dried)\b")
 
 
+def household(aisle: str) -> bool:
+    """An aisle whose products are not eaten."""
+    return _HOUSEHOLD.search(ingredients.fold(aisle)) is not None
+
+
 def keeps(aisle: str, name: str) -> bool:
     """R-LAST-01: what is not in a fresh aisle lasts. Aisle not known: meat, fish, eggs, cheese and vegetables do not,
     unless their name says tinned, frozen or dried."""
@@ -57,7 +62,7 @@ def holds(aisle: str, name: str) -> timedelta:
     """R-LAST-06: how long « some is left » holds while nobody knows how often it is bought."""
     if not keeps(aisle, name):
         return FRESH
-    return HOUSEHOLD if _HOUSEHOLD.search(ingredients.fold(aisle)) else GROCERY
+    return HOUSEHOLD if household(aisle) else GROCERY
 
 
 def rhythm(purchases: Sequence[tuple[date, float]]) -> int | None:

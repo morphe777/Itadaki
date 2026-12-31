@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, FileUp, Loader2, Package, Plus, X } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import { Check, Package, Plus, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge, EmptyState } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/input';
@@ -24,7 +25,7 @@ export function StatusBadge({ status }: { status: Product['status'] }) {
   return <Badge tone={status === 'approved' ? 'success' : 'danger'}>{t(`prod.status.${status}`)}</Badge>;
 }
 
-/** R-PROD-01: the products, their scores and their last price; invoices are dropped here. */
+/** R-PROD-01: the products, their scores and their last price. */
 export function ProductList() {
   const t = useT();
   const lang = useLang();
@@ -38,32 +39,6 @@ export function ProductList() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('used');
   const [open, setOpen] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
-  const read = useMutation({
-    mutationFn: async (files: File[]) => {
-      const out = { added: 0, known: 0, created: 0, failed: [] as string[] };
-      for (const f of files) {
-        try {
-          const pdf = new Blob([f], { type: 'application/pdf' });
-          const r = await api.post<{ known: boolean; created: number }>('/invoices?store=carrefour', pdf);
-          if (r.known) out.known += 1;
-          else out.added += 1;
-          out.created += r.created;
-        } catch (e) {
-          out.failed.push(`${f.name} : ${errorText(lang, e as Error)}`);
-        }
-      }
-      return out;
-    },
-    onSuccess: async (r) => {
-      // A first list still on its way was read before the import: given up, or it would be kept.
-      await qc.cancelQueries({ queryKey: PRODUCTS });
-      qc.invalidateQueries({ queryKey: PRODUCTS });
-      qc.invalidateQueries({ queryKey: ['product-run'] });
-      if (r.added + r.known > 0) toast(t('prod.invoicesRead', { ...r, failed: r.failed.length }));
-      for (const text of r.failed) toast(text, { tone: 'error' });
-    },
-  });
   const all = products.data ?? [];
   const rows = useMemo(
     () =>
@@ -123,23 +98,6 @@ export function ProductList() {
           ))}
         </Select>
         <span className="text-sm text-muted tabular">{t('prod.count', { n: rows.length })}</span>
-        <input
-          ref={file}
-          type="file"
-          accept="application/pdf,.pdf"
-          multiple
-          hidden
-          data-testid="invoice-file"
-          onChange={(e) => {
-            const files = [...(e.target.files ?? [])];
-            e.target.value = '';
-            if (files.length) read.mutate(files);
-          }}
-        />
-        <Button disabled={read.isPending} onClick={() => file.current?.click()}>
-          {read.isPending ? <Loader2 className="motion-safe:animate-spin" /> : <FileUp />}
-          {t('prod.importInvoices')}
-        </Button>
         <Button variant="primary" onClick={() => setAdding(true)}>
           <Plus />
           {t('prod.add')}
@@ -176,9 +134,13 @@ export function ProductList() {
             icon={<Package />}
             action={
               all.length === 0 && (
-                <Button variant="primary" size="sm" onClick={() => file.current?.click()}>
-                  {t('prod.importInvoices')}
-                </Button>
+                <Link
+                  to="/analyse"
+                  search={{ tab: 'invoices' }}
+                  className="font-medium text-primary hover:underline"
+                >
+                  {t('prod.goInvoices')}
+                </Link>
               )
             }
           >

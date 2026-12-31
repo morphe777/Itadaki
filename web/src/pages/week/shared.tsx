@@ -121,7 +121,7 @@ export function useWeekActions(week: Week, start: string) {
       if (w.moved === 0) toast(t('wk.arrangedNone'));
       else
         toast(t('wk.arranged', { n: w.moved, before: w.remarks.before, after: w.remarks.after }), {
-          action: { label: t('how.undo'), run: () => arrange.mutate(w.before) },
+          action: { label: t('how.week.undo'), run: () => arrange.mutate(w.before) },
         });
     },
   );

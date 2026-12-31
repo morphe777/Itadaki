@@ -844,6 +844,9 @@ def _restockable(db: Session, week: Week, cfg: AppConfig, left: _Left) -> list[t
         until = stock.runs_out(purchases(usable, week.start_date), left.often.written(p))
         if until is not None and stock.to_restock(week.start_date, until):
             last = max(usable, key=lambda x: (max(bought_days[x.id]), len(bought_days[x.id])))
+            if p.group is not None and not p.alone:  # R-SPEND-08: the one preferred for this need
+                first = [x.product_id for x in links.get(ingredients.key(p.group.name), [])][:1]
+                last = next((x for x in usable if x.id in first), last)
             out.append((last, max(bought_days[last.id]), until))
     return sorted(out, key=lambda x: (x[2], x[0].name))
 

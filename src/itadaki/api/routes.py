@@ -6,7 +6,7 @@ import io
 import logging
 import zipfile
 from collections.abc import Iterator
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -2016,9 +2016,10 @@ def get_invoice(invoice_id: int, db: Session = DB) -> dict[str, Any]:
 def get_analysis(
     request: Request, days: Annotated[int | None, Query(ge=1, le=3660)] = None, db: Session = DB
 ) -> dict[str, Any]:
-    """R-SPEND: spending and prices of the invoices of the last days; without days, of all of them."""
-    since = today_paris(_now(request)) - timedelta(days=days) if days else None
-    return analysis.view(db, services.get_config(db), since)
+    """R-SPEND: spending and prices of the invoices of the last days, by whole weeks; without days, of all of them. Then
+    what a meal costs (`meals`), the prices that move (`movers`: products), the Nutri-Score of what is bought
+    (`quality`) and what would do for less (`cheaper`)."""
+    return analysis.view(db, services.get_config(db), _now(request), days)
 
 
 # ---------------------------------------------------------------- ingredients and their products (R-LINK-01)

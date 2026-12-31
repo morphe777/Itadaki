@@ -6,6 +6,8 @@ export class ApiError extends Error {
     message: string,
     /** The reason comes from Itadaki itself, not from a proxy in front of it. */
     public said = false,
+    /** What a program needs to know of it (a refused invoice: its number, its day…). */
+    public about: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -33,14 +35,16 @@ export async function request<T>(
   if (!res.ok) {
     let detail = res.statusText;
     let said = false;
+    let about: Record<string, unknown> | undefined;
     try {
       const data = await res.json();
       said = data.detail !== undefined;
+      about = data.about;
       detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
     } catch {
       detail = res.statusText;
     }
-    throw new ApiError(res.status, detail, said);
+    throw new ApiError(res.status, detail, said, about);
   }
   return (await res.json()) as T;
 }
@@ -671,16 +675,95 @@ export interface AnalysisProduct {
   spent: number;
   /** From the first purchase to the last one; by the kilo for what is weighed. null = not comparable. */
   price: { first: number; last: number; unit: string; percent: number } | null;
+  last: { price: number; unit: string };
 }
-export interface Analysis {
+/** What was paid at once: a week, a month or the whole period. */
+export interface Spending {
   paid: number;
-  average: number | null;
   orders: { id: number; day: string; paid: number }[];
   aisles: { name: string; spent: number }[];
   /** Paid, less the products: bags and fees, less the discounts. */
   rest: number;
+}
+export interface SpendingOf extends Spending {
+  start: string;
+  bought: { id: number; bought: number; spent: number }[];
+}
+/** R-SPEND-07: a week that is over; food and cost in euros, served: people, meal after meal. */
+export interface MealCost {
+  start: string;
+  food: number;
+  meals: number;
+  served: number;
+  cost: number;
+}
+export interface CheaperSide {
+  id: number;
+  name: string;
+  brand: string;
+  /** By `unit`: kg, l or pièce. */
+  price: number;
+  unit: string;
+  nutriscore: Grade;
+}
+export interface Cheaper {
+  needs: { name: string; product_ids: number[] }[];
+  now: CheaperSide;
+  best: CheaperSide;
+  percent: number;
+}
+export interface Analysis extends Spending {
+  since: string | null;
+  weeks: SpendingOf[];
+  /** whole: over, and known from its first day; the others are out of the average. */
+  months: (SpendingOf & { whole: boolean })[];
+  /** null: too few of them to compare (R-SPEND-04). */
+  average: { week: number | null; month: number | null };
+  meals: { weeks: MealCost[]; average: number | null };
+  /** R-SPEND-05: products, the rises first. */
+  movers: number[];
+  quality: { shares: Record<'a' | 'b' | 'c' | 'd' | 'e', number>; products: number } | null;
+  cheaper: Cheaper[];
   inflation: { percent: number; products: number } | null;
   products: AnalysisProduct[];
+}
+
+export type RefusedWhy = 'total' | 'format' | 'pdf' | 'size' | 'other';
+/** R-INV-03: an invoice nothing was taken from. read, printed: the lines added up, and the total written on it. */
+export interface RefusedInvoice {
+  reason: RefusedWhy;
+  name: string;
+  number: string;
+  day: string | null;
+  read: number | null;
+  printed: number | null;
+}
+export interface Invoice {
+  id: number;
+  number: string;
+  day: string;
+  store_id: string;
+  store: string;
+  paid: number;
+  read_at: string;
+}
+export interface InvoiceLines extends Invoice {
+  lines: {
+    product_id: number;
+    name: string;
+    brand: string;
+    section: string;
+    bought: number;
+    price: number;
+    grams: number | null;
+    spent: number;
+  }[];
+  rest: number;
+}
+export interface Invoices {
+  invoices: Invoice[];
+  last: { at: string; source: 'extension' | 'file'; added: number; known: number; refused: number } | null;
+  refused: (RefusedInvoice & { at: string })[];
 }
 
 export interface AppConfig {

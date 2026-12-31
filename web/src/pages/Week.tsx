@@ -302,11 +302,11 @@ function WeekView({ week: w, start, config }: { week: Week; start: string; confi
                 <Printer />
               </Button>
             </Tip>
-            <Tip title={t('how.title')} label={t('tip.how')}>
+            <Tip title={t('how.week.title')} label={t('tip.how')}>
               <Button
                 size="icon"
                 className="rounded-full"
-                aria-label={t('how.title')}
+                aria-label={t('how.week.title')}
                 onClick={() => setHelp(true)}
               >
                 <Info />
