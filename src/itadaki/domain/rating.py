@@ -10,6 +10,9 @@ A past meal with a dish is rated in two taps: Failed, To improve or Make again. 
 
 R-RATE-03: a meal that was not made after all is « skipped ». It is no longer asked, its dish keeps its status and does
 not count as served.
+
+R-RATE-04: a rating can be changed or taken back. The most recent meal of a dish decides its status; when its rating is
+taken back, the dish gets back the status it had before.
 """
 
 from __future__ import annotations

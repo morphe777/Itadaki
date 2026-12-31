@@ -131,7 +131,7 @@ DETAIL = {
     "fr": {
         "excluded": "contient **{term}**, exclu (allergie ou goût).",
         "equipment": "demande **{item}**, absent des équipements.",
-        "failed": "plat noté **Raté**.",
+        "failed": "plat noté **Plus jamais**.",
         "duplicate": "ce plat est servi **deux fois** dans la semaine.",
         "time": "**{n} min**, pour {max} min au plus.",
         "effort": "plat **{effort}**, pour un repas {most} au plus.",
@@ -151,7 +151,7 @@ DETAIL = {
     "en": {
         "excluded": "contains **{term}**, excluded (allergy or dislike).",
         "equipment": "needs **{item}**, not in the equipment list.",
-        "failed": "a dish rated **Failed**.",
+        "failed": "a dish rated **Never again**.",
         "duplicate": "this dish is served **twice** in the week.",
         "time": "**{n} min**, for {max} min at most.",
         "effort": "**{effort}** dish, for a meal {most} at most.",

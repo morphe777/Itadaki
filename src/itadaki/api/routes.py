@@ -1229,6 +1229,12 @@ def push_status(db: Session = DB) -> dict[str, Any]:
     return {"devices": push.device_count(db), "reminder": push.state(db)}
 
 
+@router.get("/ratings")
+def list_ratings(request: Request, db: Session = DB) -> list[dict[str, Any]]:
+    """R-RATE-04: past meals of the last 7 days (today excluded) with a dish, rated or not, most recent first."""
+    return services.meals_to_rate(db, today_paris(_now(request)))
+
+
 @router.get("/ratings/pending")
 def pending_ratings(request: Request, db: Session = DB) -> list[dict[str, Any]]:
     """R-RATE-01: past meals of the last 7 days (today excluded) with a dish and no rating, most recent first."""

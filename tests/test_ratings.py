@@ -130,3 +130,124 @@ def test_R_RATE_01_what_to_change_is_kept_when_the_status_is_changed_by_hand(cli
     client.post(f"{recipe}/review")
     asked = [payload["recipe"]["to_change"] for task, payload in box.llm.calls if task == "recipe_review"]
     assert asked == [""]
+
+
+def meal_with(client, day, meal, recipe_id=None, component_ids=None):
+    """A dish on a past meal of the week of 15-12-2026; gives the address of its rating."""
+    w = client.post("/api/weeks/by-date/2026-12-15").json()
+    body = {"recipe_id": recipe_id} if recipe_id else {"component_ids": component_ids}
+    w = client.post(f"/api/weeks/{w['id']}/proposals", json=body).json()
+    slot = next(s for s in w["slots"] if s["day"] == day and s["meal"] == meal)
+    url = f"/api/weeks/{w['id']}/slots/{slot['id']}"
+    client.patch(url, json={"covered": True, "fixed": ""})
+    r = client.patch(url, json={"proposal_id": w["proposals"][-1]["id"]})
+    assert r.status_code == 200, r.text
+    return f"{url}/rating"
+
+
+def two_components(client):
+    made = [{"name": "Poisson pané", "category": "protein"}, {"name": "Riz blanc", "category": "starch"}]
+    return [client.post("/api/components", json=c).json()["id"] for c in made]
+
+
+def rate(client, url, rating, comment=""):
+    r = client.put(url, json={"rating": rating, "comment": comment})
+    assert r.status_code == 200, r.text
+
+
+def test_R_RATE_04_a_rating_taken_back_gives_its_status_back_to_the_recipe(client):
+    ids = seed(client)
+    recipe = f"/api/recipes/{ids['Hachis test']}"
+    client.put(recipe, json={**client.get(recipe).json(), "status": "improve", "to_change": "Moins de lait"})
+    url = meal_with(client, "2026-12-19", "dinner", ids["Hachis test"])
+
+    def state():
+        r = client.get(recipe).json()
+        return r["status"], r["to_change"]
+
+    for other in ("skipped", ""):
+        rate(client, url, "failed")
+        rate(client, url, "again")  # changed first: what counts is the status before both
+        assert state() == ("again", "")
+        rate(client, url, other)
+        assert state() == ("improve", "Moins de lait")
+    # Its status chosen by hand meanwhile stays.
+    rate(client, url, "failed")
+    client.put(recipe, json={**client.get(recipe).json(), "status": "again"})
+    rate(client, url, "skipped")
+    assert state()[0] == "again"
+
+
+def test_R_RATE_04_a_rating_taken_back_gives_its_status_back_to_the_plate(client):
+    kinds = two_components(client)
+    first = meal_with(client, "2026-12-17", "dinner", component_ids=kinds)
+
+    def known():
+        return [p["status"] for p in client.get("/api/plates").json() if p["component_ids"] == sorted(kinds)]
+
+    rate(client, first, "again")
+    assert known() == ["again"]
+    second = meal_with(client, "2026-12-19", "dinner", component_ids=kinds)
+    rate(client, second, "failed")
+    assert known() in ([], ["failed"])
+    rate(client, second, "skipped")
+    assert known() == ["again"]
+    rate(client, first, "")  # never rated any more: like a plate never made
+    assert known() == []
+
+
+def test_R_RATE_04_the_most_recent_meal_decides(client):
+    ids = seed(client)
+    recipe = f"/api/recipes/{ids['Hachis test']}"
+    client.put(recipe, json={**client.get(recipe).json(), "status": "discovery"})
+    saturday = meal_with(client, "2026-12-19", "dinner", ids["Hachis test"])
+    sunday = meal_with(client, "2026-12-20", "lunch", ids["Hachis test"])
+
+    def state():
+        r = client.get(recipe).json()
+        return r["status"], r["to_change"]
+
+    rate(client, saturday, "improve", "Plus de sel")
+    rate(client, sunday, "again")
+    rate(client, saturday, "failed")
+    assert state() == ("again", "")  # Sunday is the last word
+    rate(client, saturday, "improve", "Moins cuit")
+    rate(client, sunday, "skipped")
+    assert state() == ("improve", "Moins cuit")  # then Saturday is, as it is now
+    rate(client, sunday, "again")
+    rate(client, saturday, "")
+    rate(client, sunday, "")
+    assert state() == ("discovery", "")
+    # Rated the other way round: the older meal still changes nothing.
+    rate(client, sunday, "improve")
+    rate(client, saturday, "failed")
+    assert state()[0] == "improve"
+    rate(client, sunday, "")
+    assert state()[0] == "failed"
+
+
+def test_R_RATE_04_the_meals_of_the_last_7_days_rated_or_not(client):
+    ids = seed(client)
+    url = meal_with(client, "2026-12-19", "dinner", ids["Hachis test"])
+    kinds = two_components(client)
+    meal_with(client, "2026-12-18", "lunch", component_ids=kinds)
+    meal_with(client, "2026-12-21", "dinner", ids["Curry test"])  # today: tomorrow
+    rate(client, url, "improve", "Moins cuit")
+    out = client.get("/api/ratings").json()
+    assert [(m["day"], m["kind"], m["rating"], m["comment"]) for m in out] == [
+        ("2026-12-19", "recipe", "improve", "Moins cuit"),
+        ("2026-12-18", "plate", "", ""),
+    ]
+    assert out[0]["parts"] == ["Hachis test"] and len(out[1]["parts"]) == 2
+    assert [m["day"] for m in client.get("/api/ratings/pending").json()] == ["2026-12-18"]
+
+
+def test_R_RATE_04_a_meal_rated_before_the_former_status_was_kept(client, app):
+    """Nobody knows the status before: the recipe keeps the one it has."""
+    ids = seed(client)
+    url = meal_with(client, "2026-12-19", "dinner", ids["Hachis test"])
+    rate(client, url, "again")
+    with app.state.db.sessions() as s, s.begin():
+        s.connection().exec_driver_sql("UPDATE slots SET former = NULL")
+    rate(client, url, "skipped")
+    assert client.get(f"/api/recipes/{ids['Hachis test']}").json()["status"] == "again"

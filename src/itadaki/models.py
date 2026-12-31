@@ -245,6 +245,8 @@ class Slot(Base):
     rating: Mapped[str] = mapped_column(String(8), default="")
     rating_comment: Mapped[str] = mapped_column(Text, default="")
     rated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # R-RATE-04: {dish, status, to_change} before this rating; None = not rated, or rated before 1.0.7.
+    former: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True, default=None)
     week: Mapped[Week] = relationship(back_populates="slots")
 
 

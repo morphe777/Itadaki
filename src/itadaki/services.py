@@ -1137,7 +1137,8 @@ def dish_label(db: Session, week: Week, slot: Slot) -> str:
 
 
 def rate_slot(db: Session, week: Week, slot: Slot, value: str, comment: str, now: datetime) -> None:
-    """R-RATE-01: the rating of the meal; it becomes the status of the recipe, or of the plate (R-PLATE-04)."""
+    """R-RATE-01: the rating of the meal; it becomes the status of the recipe, or of the plate (R-PLATE-04), unless the
+    dish was eaten and rated again since (R-RATE-04)."""
     if not slot.covered or slot.off_track:  # R-SHOP-03: a meal outside tracking has no rating
         raise HTTPException(409, "this meal is not tracked")
     recipe, comps = dish_of_slot(db, week, slot)
@@ -1145,30 +1146,73 @@ def rate_slot(db: Session, week: Week, slot: Slot, value: str, comment: str, now
         raise HTTPException(409, "no dish on this meal")
     if value not in ("", rating.SKIPPED, *rating.RATINGS):
         raise HTTPException(422, "unknown rating")
-    eaten = value in rating.RATINGS
+    before, eaten = slot.rating, value in rating.RATINGS
     slot.rating, slot.rating_comment = value, comment.strip() if eaten else ""
     slot.rated_at = now if value else None
-    if not eaten:  # R-RATE-03: nothing to say of the dish
-        return
-    if recipe is not None:
-        recipe.status = value
-        recipe.to_change = slot.rating_comment if value == "improve" else ""
+    dish = _dish_key(recipe, comps)
+    after = _rated_after(db, slot, dish)
+    # What this rating is written over: what the next one found, else the dish itself.
+    now_is = after.former if after is not None and after.former else _status_of(db, recipe, comps)
+    if eaten:
+        if before not in rating.RATINGS or slot.former is None or slot.former["dish"] != dish:
+            slot.former = None if before in rating.RATINGS else {"dish": dish, **_status(now_is)}
+        new = {"status": value, "to_change": slot.rating_comment if value == "improve" else ""}
+    else:  # R-RATE-03: nothing to say of the dish
+        former, slot.former = slot.former, None
+        # Its status was chosen by hand since: it is left as it is.
+        if before not in rating.RATINGS or not former or former["dish"] != dish or now_is["status"] != before:
+            return
+        new = _status(former)
+    if after is not None:
+        if after.former:
+            after.former = {"dish": dish, **new}
+    elif recipe is not None:
+        recipe.status, recipe.to_change = new["status"], new["to_change"]
     else:
-        rate_plate(db, [c.id for c in comps], value)
+        rate_plate(db, [c.id for c in comps], new["status"])
 
 
-def pending_ratings(db: Session, today: date) -> list[dict[str, Any]]:
-    """R-RATE-01: the past meals of the last 7 days with a dish and no rating yet, most recent first."""
-    first, last = rating.pending_window(today)
-    slots = db.scalars(
-        select(Slot).where(Slot.day >= first, Slot.day <= last, Slot.rating == "").order_by(Slot.day.desc())
+def _status(x: dict[str, Any]) -> dict[str, str]:
+    return {"status": x["status"], "to_change": x["to_change"]}
+
+
+def _status_of(db: Session, recipe: Recipe | None, comps: list[Component]) -> dict[str, str]:
+    if recipe is not None:
+        return {"status": recipe.status, "to_change": recipe.to_change}
+    known = plate_of(db, [c.id for c in comps])
+    # « improve »: a plate forgotten, like one never made
+    return {"status": known.status if known is not None else "improve", "to_change": ""}
+
+
+def _dish_key(recipe: Recipe | None, comps: list[Component]) -> str:
+    return f"recipe {recipe.id}" if recipe is not None else f"plate {plate.key([c.id for c in comps])}"
+
+
+def _rated_after(db: Session, slot: Slot, dish: str) -> Slot | None:
+    """The next meal, later, where the same dish was rated."""
+    rows = db.scalars(
+        select(Slot).where(Slot.day >= slot.day, Slot.rating.in_(rating.RATINGS), Slot.id != slot.id)
     ).all()
+    here = (slot.day, slot.meal == "dinner")
+    for s in sorted(rows, key=lambda x: (x.day, x.meal == "dinner")):
+        if (s.day, s.meal == "dinner") > here:
+            recipe, comps = dish_of_slot(db, s.week, s)
+            if (recipe is not None or comps) and _dish_key(recipe, comps) == dish:
+                return s
+    return None
+
+
+def meals_to_rate(db: Session, today: date) -> list[dict[str, Any]]:
+    """R-RATE-01: the past meals of the last 7 days with a dish, most recent first, and their rating."""
+    first, last = rating.pending_window(today)
+    slots = db.scalars(select(Slot).where(Slot.day >= first, Slot.day <= last)).all()
     out = []
     for s in sorted(slots, key=lambda x: (x.day, x.meal == "dinner"), reverse=True):
         if not s.covered or s.off_track:
             continue
         label = dish_label(db, s.week, s)
         if label:
+            comps = dish_of_slot(db, s.week, s)[1]
             out.append(
                 {
                     "week_id": s.week_id,
@@ -1176,10 +1220,18 @@ def pending_ratings(db: Session, today: date) -> list[dict[str, Any]]:
                     "day": s.day,
                     "meal": s.meal,
                     "label": label,
+                    "parts": [c.name for c in by_category(comps)] or [label],
+                    "kind": "plate" if comps else "recipe",
                     "photo_url": slot_photo(db, s),
+                    "rating": s.rating,
+                    "comment": s.rating_comment,
                 }
             )
     return out
+
+
+def pending_ratings(db: Session, today: date) -> list[dict[str, Any]]:
+    return [m for m in meals_to_rate(db, today) if not m["rating"]]
 
 
 def unrated_labels_of_day(db: Session, day: date) -> list[str]:

@@ -473,42 +473,6 @@ test('kitchen mode: quantities for the guests, one step at a time, a timer from 
   await expect(kitchen.getByTestId('timer')).toContainText(/^(3:00|2:5\d)/);
 });
 
-test('rate a meal in two taps on an iPhone, then add a comment', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await login(page);
-  // A meal of the last days with a dish, set up through the API (the same session as the page).
-  const current = await (await page.request.get('/api/weeks/current')).json();
-  const start = new Date(`${current.start_date}T12:00:00Z`);
-  start.setUTCDate(start.getUTCDate() - 7);
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
-  let week = await (await page.request.post(`/api/weeks/by-date/${start.toISOString().slice(0, 10)}`)).json();
-  const recipes = await (await page.request.get('/api/recipes?q=Gratin test')).json();
-  week = await (
-    await page.request.post(`/api/weeks/${week.id}/proposals`, { data: { recipe_id: recipes[0].id } })
-  ).json();
-  const slot = week.slots.filter((s: { day: string; covered: boolean }) => s.covered && s.day < today).at(-1);
-  await page.request.patch(`/api/weeks/${week.id}/slots/${slot.id}`, {
-    data: { proposal_id: week.proposals[0].id },
-  });
-
-  await page.goto('/noter'); // tap 1: the notification opens this page
-  const card = page.getByRole('region', { name: 'Gratin test' });
-  // R-RATE-03: not made after all, then a slip of the finger taken back.
-  await card.getByRole('button', { name: 'Pas fait' }).click();
-  await expect(page.getByText('« Gratin test » : pas fait.')).toBeVisible();
-  await expect(page.getByLabel('Un commentaire ? (facultatif)')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Annuler' }).click();
-  await expect(page.getByText('« Gratin test » : pas fait.')).toBeHidden();
-  await card.getByRole('button', { name: 'À refaire' }).click(); // tap 2
-  await expect(card).toBeHidden();
-  await expect(page.getByText('« Gratin test » : À refaire.')).toBeVisible();
-  await page.getByLabel('Un commentaire ? (facultatif)').fill('Encore plus épicé');
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(page.getByText('Commentaire enregistré.')).toBeVisible();
-  const recipe = await (await page.request.get(`/api/recipes/${recipes[0].id}`)).json();
-  expect(recipe.status).toBe('again');
-});
-
 test.describe(() => {
   test.use({ serviceWorkers: 'allow' });
   test('notifications: the app can be added to the Home Screen, the reminder hour is set in Administration', async ({

@@ -54,7 +54,7 @@ test('recipes: filters add up, thumbnails kept from one tab to the other, failed
   await expect(page.getByTestId('dish-card')).toHaveCount(1); // same filters in both views
   await page.getByRole('button', { name: 'Effacer les filtres' }).click();
   await expect(page.getByTestId('dish-card').filter({ hasText: 'Raté filtre' })).toHaveCount(0);
-  await page.getByLabel('Statut', { exact: true }).selectOption({ label: 'Raté' });
+  await page.getByLabel('Statut', { exact: true }).selectOption({ label: 'Plus jamais' });
   await expect(page.getByTestId('dish-card').filter({ hasText: 'Raté filtre' })).toBeVisible();
   await page.reload();
   await expect(page.getByTestId('dish-card').first()).toBeVisible(); // the view is kept
