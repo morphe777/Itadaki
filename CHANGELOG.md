@@ -2,6 +2,10 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions: `X.Y.Z`, each from 0 to 9.
 
+## [1.0.8] - 2026-12-31
+### Fixed
+- An invoice with the same article on two lines (two packs of the same weight and price) was refused: the second line was taken for a repeat. Get the invoices again, or import the file in Analysis: it is now read.
+
 ## [1.0.7] - 2026-12-31
 **Extension for Chrome: version 0.4.0**, to be updated from its panel, or downloaded again from Administration.
 

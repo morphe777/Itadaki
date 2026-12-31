@@ -145,6 +145,20 @@ def test_R_INV_01_a_label_begun_above_its_line_is_not_given_to_the_product_befor
     assert (split["name"], split["brand"], split["amount"]) == ("Pilons test", "MARQUE SELECTION", 1300)
 
 
+def test_R_INV_01_two_packs_of_the_same_weight_on_two_lines_are_both_bought(client):
+    """Bug: the second one was taken for the line printed again in the last table: the invoice was refused."""
+    pages = invoice_pdf.pages(before="25.20")
+    at = next(n for n, x in enumerate(pages[0]) if "Riz test" in x) + 1
+    trays = [invoice_pdf.row("2000000000060", "Filets test MARQUE", 1, 1, 6.00, 6.00), " " * 26 + "0.45 kg à 13.33/kg"]
+    pages[0][at:at] = [*trays, *trays]
+    assert send(client, invoice_pdf.pdf(pages)).status_code == 200
+    p = by_ean(client)["2000000000060"]
+    assert (p["bought"], p["amount"]) == (2, 450)
+    invoice_id = client.get("/api/invoices").json()["invoices"][0]["id"]
+    lines = client.get(f"/api/invoices/{invoice_id}").json()["lines"]
+    assert sum(x["spent"] for x in lines if x["name"] == "Filets test") == 12
+
+
 @pytest.mark.parametrize(
     ("label", "expected"),
     [

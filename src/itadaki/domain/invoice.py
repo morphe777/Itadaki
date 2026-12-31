@@ -1,7 +1,8 @@
 """R-INV-01: reading a Carrefour Drive invoice (text of the PDF). Deterministic, no AI (D-03).
 
 An invoice is taken whole or refused: the lines read must add up to the total printed on it. Traps of the format: a
-label goes on under its line, or begins above it; a line delivered in part, and the bags, are printed twice;
+label goes on under its line, or begins above it; a line delivered in part, and the bags, are printed twice, but the
+same line twice under its section is two purchases;
 « delivered 0 » is a product that was missing; « ordered 0 » is one sent in place of another.
 """
 
@@ -116,11 +117,15 @@ def parse(text: str) -> Invoice:
                 after_row = False
             elif raw[:20].strip():  # a section or a sentence: the label is over, what follows is not a part of it
                 section, after_row = line if _is_section(line) else section, False
-    # The table of what was not delivered as ordered comes last: a line already read is not a second purchase.
-    seen: dict[tuple[str, int, int, float], InvoiceLine] = {}
+    # The table of what was not delivered as ordered comes last, without section: a line of it already read is not a
+    # second purchase. In the other tables, the same line twice is two purchases (two packs of the same weight).
+    unique: list[InvoiceLine] = []
+    seen: set[tuple[str, int, int, float]] = set()
     for x in lines:
-        seen.setdefault((x.ean, x.ordered, x.delivered, x.price), x)
-    unique = list(seen.values())
+        key = (x.ean, x.ordered, x.delivered, x.price)
+        if x.section or key not in seen:
+            unique.append(x)
+        seen.add(key)
     total = sum(x.price * x.delivered for x in unique)
     if abs(total - before) > 0.02:
         raise InvoiceError(
