@@ -93,7 +93,9 @@ export function inPage(action, ean, rules) {
       if (!code || all.has(code) || !shown(a)) continue;
       const card = cardOf(a);
       const text = (part) => (card.querySelector(rules[part])?.textContent ?? '').replace(/\s+/g, ' ').trim();
-      const picture = card.querySelector('img');
+      // The badges (« PASS », « Club ») are pictures too, and come first: the product is the largest one.
+      const area = (i) => i.getBoundingClientRect().width * i.getBoundingClientRect().height;
+      const [picture] = [...card.querySelectorAll('img')].sort((x, y) => area(y) - area(x));
       const url = new URL(a.href);
       all.set(code, {
         card,

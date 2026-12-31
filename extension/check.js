@@ -1,6 +1,6 @@
 // R-CART-11: the cart of the store against the list of Itadaki. No browser here: tested alone.
 
-const bare = (ean) => String(ean).replace(/^0+/, '');
+export const bare = (ean) => String(ean).replace(/^0+/, '');
 
 /**
  * ready, missing: from cartOf (list.js). found: the products read in the cart, { ean, qty, name… }; qty null = present,
@@ -28,10 +28,4 @@ export function compare({ ready, missing }, found) {
   }
   out.extra = [...cart.values()];
   return out;
-}
-
-/** ok: the cart is the list; more: the same, with other products beside; gaps: something is to be looked at. */
-export function verdict({ absent, other, unread, extra, free }) {
-  if (absent.length + other.length + unread.length + free.length) return 'gaps';
-  return extra.length ? 'more' : 'ok';
 }

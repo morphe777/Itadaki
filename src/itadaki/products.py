@@ -414,17 +414,25 @@ def store_or_404(cfg: AppConfig, store_id: str) -> Store:
     return s
 
 
+class InvoiceRefused(HTTPException):
+    """R-INV-03: said in `detail`, as every refusal; `about` holds what a program needs to tell the user which one."""
+
+    def __init__(self, message: str, reason: str, status: int = 422, **about: str | float) -> None:
+        super().__init__(status, message)
+        self.about: dict[str, str | float] = {"reason": reason, **about}
+
+
 def read_invoice(data: bytes) -> invoice.Invoice:
     if len(data) > MAX_INVOICE:
-        raise HTTPException(413, "file too large (5 MB at most)")
+        raise InvoiceRefused("file too large (5 MB at most)", "size", 413)
     try:
         pages = [p.extract_text(extraction_mode="layout") for p in PdfReader(io.BytesIO(data)).pages[:60]]
     except Exception as exc:
-        raise HTTPException(422, "this file is not a readable PDF") from exc
+        raise InvoiceRefused("this file is not a readable PDF", "pdf") from exc
     try:
         return invoice.parse("\n\f\n".join(pages))
     except invoice.InvoiceError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise InvoiceRefused(str(exc), exc.reason, 422, **exc.about) from exc
 
 
 def _add_weights(db: Session, invoice_id: int, inv: invoice.Invoice) -> None:

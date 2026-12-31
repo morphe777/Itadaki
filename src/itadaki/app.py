@@ -15,8 +15,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
@@ -32,6 +32,7 @@ from itadaki.engine.llm import LLM
 from itadaki.http_guard import HttpGuard
 from itadaki.mcp_server import build_mcp, mcp_asgi
 from itadaki.openfoodfacts import OpenFoodFacts
+from itadaki.products import InvoiceRefused
 from itadaki.security import Attempts, SetupCode, has_password
 from itadaki.services import get_config, get_secrets, lighten_photos, unrated_labels_of_day
 
@@ -122,6 +123,11 @@ def create_app(
 
     api = FastAPI(title="Itadaki", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     api.include_router(router)
+
+    @api.exception_handler(InvoiceRefused)
+    async def refused(_request: Request, exc: InvoiceRefused) -> JSONResponse:
+        return JSONResponse({"detail": exc.detail, "about": exc.about}, exc.status_code)
+
     api.add_middleware(HttpGuard, web_dir=settings.web_dir)
     api.state.settings = settings
     api.state.db = db

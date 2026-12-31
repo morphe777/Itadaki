@@ -43,6 +43,15 @@ const kept = async (mode, act) => {
   });
 };
 
+/** R-EXT-04: the file goes with the downloads of the user, as from any page. */
+export function save(blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'itadaki-extension.zip';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
+
 /** Can this browser show a folder to write in? Brave has turned that off. */
 export const canUpdate = () => typeof window.showDirectoryPicker === 'function';
 

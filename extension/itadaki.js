@@ -2,9 +2,11 @@
 import { cartOf, storesOf } from './list.js';
 
 export class ApiError extends Error {
-  constructor(status) {
+  /** about: what Itadaki says of an invoice it refuses (R-INV-03). */
+  constructor(status, about = {}) {
     super(`HTTP ${status}`);
     this.status = status;
+    this.about = about;
   }
 }
 
@@ -31,7 +33,7 @@ export function client({ server, token }) {
       body: pdf,
       credentials: 'omit',
     });
-    if (!r.ok) throw new ApiError(r.status);
+    if (!r.ok) throw new ApiError(r.status, (await r.json().catch(() => null))?.about);
     return r.json();
   };
   const get = (path) => call(path);
@@ -69,6 +71,33 @@ export function client({ server, token }) {
       call(`/weeks/${cart.weekId}/shopping/choice`, { ...lines(cart, item), found }),
     /** @returns {{known: boolean}} known: it was there already. */
     invoice: (cart, pdf) => send(`/invoices?store=${encodeURIComponent(cart.store.id)}`, pdf),
+    /** The numbers of the invoices Itadaki has: they are not fetched again (R-INV-04). An older one does not say. */
+    async invoicesKnown(cart) {
+      const { invoices } = await get('/invoices').catch((e) => {
+        if (e.status === 401) throw e;
+        console.info('invoices not listed', e);
+        return { invoices: [] };
+      });
+      return new Set(invoices.filter((x) => x.store_id === cart.store.id).map((x) => x.number));
+    },
+    /** R-INV-03: what came of it, kept by Itadaki too. */
+    retrieval: (cart, { added, known, refused }) =>
+      call('/invoices/retrievals', { store: cart.store.id, source: 'extension', added, known, refused }),
+    /** What the token allows: read | write, '' = an older Itadaki that does not say. 401 when it is refused. */
+    async access() {
+      await get('/weeks/current');
+      return (await get('/meta')).access ?? '';
+    },
+    /** R-EXT-04: the extension itself, in a file. */
+    async file() {
+      const r = await fetch(`${server}/api/extension.zip`, {
+        headers: { authorization: `Bearer ${token}` },
+        credentials: 'omit',
+        cache: 'no-store',
+      });
+      if (!r.ok) throw new ApiError(r.status);
+      return r.blob();
+    },
     /** R-CART-04: what the list looks like now, to compare with `seen` of the cart shown. */
     async look(start) {
       const week = await get(`/weeks/by-date/${start}`);

@@ -20,6 +20,7 @@ from itadaki import (
     __version__,
     analysis,
     arrange,
+    invoices,
     photos,
     products,
     push,
@@ -99,8 +100,11 @@ def meta(request: Request, db: Session = DB) -> dict[str, Any]:
     """Version and commit only once logged in (before login: the app name alone)."""
     from itadaki.api.access import caller_access
 
-    logged = "ui" in caller_access(request, db)
+    granted = caller_access(request, db)
+    logged = "ui" in granted
     out: dict[str, Any] = {"name": "Itadaki", "language": services.get_config(db).language}
+    if granted:  # what a token allows, for a program to say it before it is refused
+        out["access"] = "write" if "write" in granted else "read"
     if logged:
         settings = settings_of(request)
         out |= {
@@ -1965,7 +1969,7 @@ async def _invoice_pdf(request: Request) -> bytes:
     async for chunk in request.stream():
         data += chunk
         if len(data) > products.MAX_INVOICE:
-            raise HTTPException(413, "file too large (5 MB at most)")
+            raise products.InvoiceRefused("file too large (5 MB at most)", "size", 413)
     return data
 
 
@@ -1978,6 +1982,34 @@ def import_invoice(
     """R-INV-01: the PDF is the body of the request. It is read and forgotten."""
     shop = products.store_or_404(services.get_config(db), store)
     return products.import_invoice(db, shop, products.read_invoice(data))
+
+
+@router.get("/invoices")
+def list_invoices(db: Session = DB) -> dict[str, Any]:
+    """R-INV-03: the invoices read, the last time they were fetched, and those still refused with the reason."""
+    return invoices.view(db, services.get_config(db))
+
+
+class RetrievalIn(BaseModel):
+    store: str = Field(max_length=40)
+    source: Literal["extension", "file"]
+    added: int = Field(default=0, ge=0, le=1000)
+    known: int = Field(default=0, ge=0, le=1000)
+    refused: list[invoices.Refusal] = Field(default=[], max_length=100)
+
+
+@router.post("/invoices/retrievals")
+def add_retrieval(body: RetrievalIn, db: Session = DB) -> dict[str, Any]:
+    """R-INV-03: said once at the end by whoever sent the invoices: only they know what was refused."""
+    cfg = services.get_config(db)
+    products.store_or_404(cfg, body.store)
+    invoices.keep(db, body.store, body.source, body.added, body.known, body.refused)
+    return invoices.view(db, cfg)
+
+
+@router.get("/invoices/{invoice_id}")
+def get_invoice(invoice_id: int, db: Session = DB) -> dict[str, Any]:
+    return invoices.one(db, services.get_config(db), invoice_id)
 
 
 @router.get("/analysis")

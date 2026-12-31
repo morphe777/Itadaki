@@ -11,13 +11,16 @@ export function storesOf(config, chosen) {
 /**
  * One entry per product. Two lines of the list with the same product are bought together.
  * The product of a line: the preferred one among those already sold by the store, else the preferred one.
- * ids: the lines of the list. lines: their names, the plainest words to look for the product.
- * @returns {{ready: Array, missing: Array}} missing: lines without a product, for the user to handle.
+ * ids: the lines of the list. lines: their names, the plainest words to look for the product. needs: the same with how
+ * much is wanted. price: one pack, null = not known.
+ * @returns {{ready: Array, missing: Array, aisles: string[]}} missing: lines without a product, for the user to handle.
+ * aisles: in the order of Itadaki, '' (to sort) last.
  */
 export function cartOf(shopping, products, storeId) {
   const known = new Map(products.map((p) => [p.id, p]));
   const ready = new Map();
   const missing = [];
+  const need = ({ name, quantity, unit }) => ({ name, quantity, unit });
   for (const item of shopping.items) {
     const line = shopping.products.lines[item.id];
     if (line?.ignored) continue;
@@ -26,7 +29,7 @@ export function cartOf(shopping, products, storeId) {
     // R-LAST-07: a product that counts alone is never replaced without asking.
     const choice = choices[0]?.alone ? choices[0] : (choices.find(sold) ?? choices[0]);
     if (!choice) {
-      missing.push({ ids: [item.id], lines: [item.name] });
+      missing.push({ ids: [item.id], lines: [item.name], needs: [need(item)], aisle: item.category ?? '' });
       continue;
     }
     const p = known.get(choice.product_id);
@@ -36,19 +39,27 @@ export function cartOf(shopping, products, storeId) {
       entry.sure &&= choice.sure;
       entry.ids.push(item.id);
       entry.lines.push(item.name);
+      entry.needs.push(need(item));
     } else {
+      const offer = p.offers.find((o) => o.store_id === storeId);
       ready.set(p.id, {
         ids: [item.id],
         productId: p.id,
         ean: p.ean,
         name: p.name,
         brand: p.brand,
-        url: p.offers.find((o) => o.store_id === storeId)?.url ?? '',
+        url: offer?.url ?? '',
+        price: offer?.price ?? null,
         packs: choice.packs,
         sure: choice.sure,
         lines: [item.name],
+        needs: [need(item)],
+        aisle: item.category ?? '',
       });
     }
   }
-  return { ready: [...ready.values()], missing };
+  const sorted = shopping.categories ?? [];
+  const others = shopping.items.map((i) => i.category).filter(Boolean);
+  const aisles = [...new Set([...sorted, ...others.sort()]), ''];
+  return { ready: [...ready.values()], missing, aisles };
 }

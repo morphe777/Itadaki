@@ -431,6 +431,19 @@ class StoreInvoice(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
+class InvoiceRetrieval(Base):
+    """R-INV-03: one time the invoices were fetched from the store or given as files, and what came of it."""
+
+    __tablename__ = "invoice_retrievals"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    source: Mapped[str] = mapped_column(String(10))  # extension | file
+    store_id: Mapped[str] = mapped_column(String(40))
+    added: Mapped[int] = mapped_column(Integer, default=0)
+    known: Mapped[int] = mapped_column(Integer, default=0)
+    refused: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)  # invoices.Refusal
+
+
 class IngredientInfo(Base):
     """R-LINK-01: what an ingredient is once bought. name_key: ingredients.key()."""
 

@@ -23,7 +23,13 @@ _NOT_BRAND = {"MG", "AOP", "AOC", "IGP", "ASC", "MSC", "UHT", "XL", "XXL"}
 
 
 class InvoiceError(ValueError):
-    pass
+    """An invoice refused (R-INV-01). reason: format (not one of ours) | total (its lines do not add up). about: what
+    could still be read of it, for the user to find it again (R-INV-03)."""
+
+    def __init__(self, message: str, reason: str, **about: str | float) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.about = about
 
 
 @dataclass(frozen=True)
@@ -75,7 +81,7 @@ def parse(text: str) -> Invoice:
     before = _amount(r"Total panier TTC \(avant remises\)", text)
     paid = _amount(r"Montant Net payé \(en euros\)", text)
     if number is None or day is None or before is None or paid is None:
-        raise InvoiceError("this file is not a Carrefour Drive invoice")
+        raise InvoiceError("this file is not a Carrefour Drive invoice", "format")
     lines: list[InvoiceLine] = []
     section = ""
     for page in text.split("\f"):
@@ -117,6 +123,13 @@ def parse(text: str) -> Invoice:
     unique = list(seen.values())
     total = sum(x.price * x.delivered for x in unique)
     if abs(total - before) > 0.02:
-        raise InvoiceError("the lines read do not add up to the total of this invoice")
+        raise InvoiceError(
+            "the lines read do not add up to the total of this invoice",
+            "total",
+            number=number[1],
+            day=f"{day[3]}-{day[2]}-{day[1]}",
+            read=round(total, 2),
+            printed=before,
+        )
     kept = [x for x in unique if not fold(x.label).startswith(_BAG)]
     return Invoice(number[1], date(int(day[3]), int(day[2]), int(day[1])), paid, kept)

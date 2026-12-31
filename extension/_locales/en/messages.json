@@ -5,17 +5,38 @@
   "description": {
     "message": "Fills the cart of the store with the shopping list of Itadaki."
   },
+  "locale": {
+    "message": "en"
+  },
+  "pages": {
+    "message": "Pages"
+  },
+  "cart": {
+    "message": "Cart"
+  },
+  "invoices": {
+    "message": "Invoices"
+  },
   "settings": {
     "message": "Settings"
+  },
+  "steps": {
+    "message": "Steps of the cart"
+  },
+  "step_add": {
+    "message": "To add"
+  },
+  "step_settle": {
+    "message": "To settle"
+  },
+  "step_cart": {
+    "message": "In the cart"
   },
   "server": {
     "message": "Address of Itadaki"
   },
   "token": {
     "message": "Access token"
-  },
-  "tokenHint": {
-    "message": "Created in Itadaki › Administration, with read and write access: the products chosen here are then kept for the next weeks. With a read-only token, everything works but that. On saving, Chrome asks for access to this address and speaks of “changing” data: this is its standard text."
   },
   "save": {
     "message": "Save"
@@ -29,6 +50,9 @@
   "week": {
     "message": "Week of $1"
   },
+  "store": {
+    "message": "Store"
+  },
   "loading": {
     "message": "Reading the list…"
   },
@@ -38,59 +62,122 @@
   "noList": {
     "message": "No shopping list for this week."
   },
+  "noStore": {
+    "message": "No store enabled in Itadaki › Administration."
+  },
+  "tokenHint": {
+    "message": "To be created in Itadaki, Administration, to read and write. With a read-only token, the products chosen here are not kept and the invoices are not sent. When saving, Chrome asks for access to this address and speaks of “changing” data: it is its usual text."
+  },
+  "noList_title": {
+    "message": "List not read"
+  },
   "badToken": {
-    "message": "Token refused by Itadaki. Check it in Settings."
+    "message": "Token refused by Itadaki. To be checked in Settings."
   },
   "noServer": {
-    "message": "Itadaki does not answer. Check the address in Settings."
+    "message": "Itadaki does not answer. Address to be checked in Settings."
   },
-  "readyHint": {
-    "message": "Before filling: sign in to $1 and choose the store. Keep this panel open."
+  "retry": {
+    "message": "Try again"
   },
-  "firstThree": {
-    "message": "First 3"
+  "closeMessage": {
+    "message": "Close the message"
   },
-  "all": {
-    "message": "All"
+  "seeDiagnostic": {
+    "message": "See the diagnostic"
   },
-  "none": {
-    "message": "None"
+  "everything_one": {
+    "message": "All, $1 product"
+  },
+  "everything_other": {
+    "message": "All, $1 products"
+  },
+  "someOf_one": {
+    "message": "$2 of $1 product"
+  },
+  "someOf_other": {
+    "message": "$2 of $1 products"
+  },
+  "about": {
+    "message": "about €$1"
+  },
+  "noPrice": {
+    "message": "price unknown"
+  },
+  "forWhat": {
+    "message": "for $1"
   },
   "unsure": {
     "message": "quantity to check"
   },
-  "missing": {
-    "message": "No product chosen: $1"
+  "onList": {
+    "message": "Added to the list"
   },
-  "fill": {
-    "message": "Fill the cart ($1)"
+  "toClassify": {
+    "message": "To sort"
   },
-  "stop": {
-    "message": "Stop"
+  "nothingToAdd": {
+    "message": "Nothing left to add. Each product is in the cart or to settle."
   },
-  "seeCart": {
-    "message": "See the cart"
+  "linksOnly": {
+    "message": "Filling the cart of $1 is not possible yet. “Search” opens the search of this store."
   },
-  "goOn": {
-    "message": "Continue"
+  "search": {
+    "message": "Search"
   },
-  "challenge": {
-    "message": "$1 asks for a robot check. Answer it in the page, then continue."
+  "searchOther": {
+    "message": "Search another one"
   },
-  "dialog": {
-    "message": "$1 asks a question (store, time slot…). Answer it in the page, then continue."
+  "cancelSearch": {
+    "message": "Cancel the search"
+  },
+  "ignore": {
+    "message": "Ignore"
+  },
+  "take": {
+    "message": "Take"
+  },
+  "byHandHint": {
+    "message": "Put the right product in the cart in the page of $1. It will be recognised here, then taken again the next times."
+  },
+  "notSold": {
+    "message": "“$1” is not sold here. Instead:"
+  },
+  "packs_one": {
+    "message": "$1 pack"
+  },
+  "packs_other": {
+    "message": "$1 packs"
+  },
+  "bought": {
+    "message": "bought before"
+  },
+  "chooseTitle": {
+    "message": "To choose"
+  },
+  "reviewTitle": {
+    "message": "To review"
+  },
+  "gapsTitle": {
+    "message": "Found by the check"
+  },
+  "freeTitle": {
+    "message": "Without a product"
+  },
+  "nothingToSettle": {
+    "message": "Nothing to settle."
+  },
+  "asideBack_one": {
+    "message": "$1 ignored, put it back"
+  },
+  "asideBack_other": {
+    "message": "$1 ignored, put them back"
+  },
+  "queued": {
+    "message": "Waiting…"
   },
   "working": {
     "message": "Working…"
-  },
-  "progress": {
-    "message": "Product $1 of $2"
-  },
-  "ok": {
-    "message": "Added: $1 in the cart"
-  },
-  "already": {
-    "message": "Already in the cart: $1"
   },
   "partial": {
     "message": "Incomplete: $1 of $2"
@@ -107,65 +194,179 @@
   "notFound": {
     "message": "Not found at this store"
   },
-  "error": {
-    "message": "Error"
-  },
-  "done": {
-    "message": "Done: $1 of $2 in the cart."
-  },
-  "stopped": {
-    "message": "Stopped. What is in the cart stays there."
-  },
-  "broken": {
-    "message": "Stopped on an error. Is the tab of the store still open?"
-  },
-  "report": {
-    "message": "Diagnosis"
-  },
-  "reportHint": {
-    "message": "The structure of the products that failed, to repair the extension. Nothing of the $1 account."
-  },
-  "copy": {
-    "message": "Copy"
-  },
-  "copied": {
-    "message": "Copied"
-  },
-  "locale": {
-    "message": "en"
-  },
-  "reload": {
-    "message": "Read the list again"
-  },
-  "ready": {
-    "message": "Products to add: $1"
-  },
-  "failed": {
-    "message": "To complete: $1"
-  },
-  "linkHint": {
-    "message": "A click on a name looks for it at the store."
-  },
-  "store": {
-    "message": "Store"
-  },
-  "linksOnly": {
-    "message": "Filling does not exist yet for $1. A click on a name looks for it at this store."
-  },
-  "noStore": {
-    "message": "No store enabled in Itadaki › Administration."
-  },
   "choose": {
-    "message": "Not sold as such. Instead:"
+    "message": "Not sold as it is"
   },
-  "bought": {
-    "message": "bought before"
+  "ok": {
+    "message": "Added"
   },
-  "instead": {
-    "message": "instead: $1"
+  "already": {
+    "message": "Already in the cart"
   },
-  "queued": {
-    "message": "Waiting…"
+  "gapAbsent": {
+    "message": "Not in the cart (wanted: $2)"
+  },
+  "gapOther": {
+    "message": "$1 in the cart, wanted: $2"
+  },
+  "gapUnread": {
+    "message": "In the cart, number not read (wanted: $2)"
+  },
+  "chosenByHand": {
+    "message": "Chosen by hand for $1"
+  },
+  "insteadOf": {
+    "message": "Instead of $1"
+  },
+  "extraTitle": {
+    "message": "Also in the cart"
+  },
+  "fromList": {
+    "message": "From the list"
+  },
+  "notOnList": {
+    "message": "Not on the list, × $1"
+  },
+  "attach": {
+    "message": "It is for…"
+  },
+  "attached": {
+    "message": "$1 attached"
+  },
+  "cartEmpty": {
+    "message": "The products added to the cart of the store show here."
+  },
+  "inCart_one": {
+    "message": "$1 product in the cart"
+  },
+  "inCart_other": {
+    "message": "$1 products in the cart"
+  },
+  "toSettle_one": {
+    "message": "$1 to settle"
+  },
+  "toSettle_other": {
+    "message": "$1 to settle"
+  },
+  "toAdd_one": {
+    "message": "$1 to add"
+  },
+  "toAdd_other": {
+    "message": "$1 to add"
+  },
+  "allInCart": {
+    "message": "The whole list is in the cart"
+  },
+  "allRight": {
+    "message": "The right products, the right numbers."
+  },
+  "readyHint": {
+    "message": "Before: log in to $1 and choose the Drive. Keep this panel open."
+  },
+  "fill": {
+    "message": "Fill the cart ($1)"
+  },
+  "stop": {
+    "message": "Stop"
+  },
+  "goOn": {
+    "message": "Continue"
+  },
+  "progress": {
+    "message": "$1 of $2"
+  },
+  "checking": {
+    "message": "Reading the cart…"
+  },
+  "challengeTitle": {
+    "message": "$1 asks for a check"
+  },
+  "challenge": {
+    "message": "Answer in the page of $1, then go on. The work goes on from the same place."
+  },
+  "dialogTitle": {
+    "message": "$1 asks a question"
+  },
+  "dialog": {
+    "message": "Store, time slot…: answer in the page of $1, then go on. The work goes on from the same product."
+  },
+  "leftToSettle_one": {
+    "message": "$1 still to settle, or to ignore."
+  },
+  "leftToSettle_other": {
+    "message": "$1 still to settle, or to ignore."
+  },
+  "allSettled": {
+    "message": "All is settled. A last check before paying."
+  },
+  "check": {
+    "message": "Check the cart"
+  },
+  "see": {
+    "message": "See"
+  },
+  "seeCart": {
+    "message": "See the cart"
+  },
+  "checkAgain": {
+    "message": "Check again"
+  },
+  "pay": {
+    "message": "Open the cart to pay"
+  },
+  "payHint": {
+    "message": "Paying is always done by hand, on $1."
+  },
+  "filled_one": {
+    "message": "$1 product added to the cart"
+  },
+  "filled_other": {
+    "message": "$1 products added to the cart"
+  },
+  "toChoose_one": {
+    "message": "$1 product to choose"
+  },
+  "toChoose_other": {
+    "message": "$1 products to choose"
+  },
+  "toReview_one": {
+    "message": "$1 to review"
+  },
+  "toReview_other": {
+    "message": "$1 to review"
+  },
+  "nothingFilled": {
+    "message": "No product added"
+  },
+  "thenCheck": {
+    "message": "The cart is still to be checked."
+  },
+  "othersFound_one": {
+    "message": "$1 other product proposed"
+  },
+  "othersFound_other": {
+    "message": "$1 other products proposed"
+  },
+  "stopped_fill": {
+    "message": "Filling stopped"
+  },
+  "stopped_check": {
+    "message": "Check stopped"
+  },
+  "stopped_invoices": {
+    "message": "Fetching stopped"
+  },
+  "tabClosed": {
+    "message": "The tab of $1 was closed."
+  },
+  "unexpected": {
+    "message": "Unexpected error."
+  },
+  "stayInCart_one": {
+    "message": "$1 product is already in the cart."
+  },
+  "stayInCart_other": {
+    "message": "$1 products are already in the cart."
   },
   "notKept": {
     "message": "Choice not kept in Itadaki: read-only token."
@@ -176,103 +377,211 @@
   "oldServer": {
     "message": "Itadaki must be updated to suggest other products."
   },
-  "newVersion": {
-    "message": "Version $1 of the extension available."
-  },
-  "update": {
-    "message": "Update"
-  },
-  "updateHint": {
-    "message": "The first time, Chrome asks to show the folder of the extension, then to accept the change."
-  },
-  "byHand": {
-    "message": "By hand"
-  },
-  "updated": {
-    "message": "Updated. The extension restarts: open this panel again."
-  },
-  "wrongFolder": {
-    "message": "This is not the folder of the extension. Nothing was changed."
-  },
-  "updateFailed": {
-    "message": "This button could not update it. To be done by hand:"
-  },
-  "handDownload": {
-    "message": "Open Itadaki and download the extension."
-  },
-  "handUnzip": {
-    "message": "Unzip the file, and put what it holds in the folder « itadaki-extension » kept when installing, replacing the files."
-  },
-  "handRestart": {
-    "message": "Restart the extension with this button, then open this panel again."
-  },
-  "restart": {
-    "message": "Restart the extension"
-  },
-  "openItadaki": {
-    "message": "Open Itadaki"
-  },
-  "open": {
-    "message": "Look"
-  },
-  "handDone": {
-    "message": "Added by hand: $1 × $2"
-  },
-  "check": {
-    "message": "Check the cart"
-  },
-  "checking": {
-    "message": "Reading the cart…"
-  },
   "cartUnread": {
-    "message": "The cart could not be read: nothing was checked. The diagnosis below helps to repair the extension."
+    "message": "Cart not readable"
   },
-  "checkOk": {
-    "message": "All is right: $1 products, the right quantities."
+  "cartUnreadHint": {
+    "message": "Nothing could be checked."
   },
-  "checkMore": {
-    "message": "The whole list is in the cart ($1 products). There are other products too."
+  "numbersUnread": {
+    "message": "Numbers of the cart not read"
   },
-  "checkGaps": {
-    "message": "To look at: $1. Details below."
+  "invoicesOf": {
+    "message": "Invoices of $1"
   },
-  "gaps": {
-    "message": "Cart and list: $1 differences"
+  "invoicesWhy": {
+    "message": "They give Itadaki the prices, the products and how often they are bought."
   },
-  "gapsHint": {
-    "message": "A product of another brand put in by hand can be attached to its line: Itadaki will take it again next time."
+  "lastTime": {
+    "message": "Fetched last on $1"
   },
-  "gapAbsent": {
-    "message": "Not in the cart (wanted: $1)"
+  "added_one": {
+    "message": "$1 added"
   },
-  "gapOther": {
-    "message": "$1 in the cart, $2 wanted"
+  "added_other": {
+    "message": "$1 added"
   },
-  "gapUnread": {
-    "message": "In the cart, number not read (wanted: $1)"
+  "known_one": {
+    "message": "$1 already known"
   },
-  "gapFree": {
-    "message": "No product chosen: to check"
+  "known_other": {
+    "message": "$1 already known"
   },
-  "gapExtra": {
-    "message": "In the cart ($1), not on the list"
+  "refused_one": {
+    "message": "$1 refused"
   },
-  "attach": {
-    "message": "It is this one…"
+  "refusedOne": {
+    "message": "Invoice refused"
   },
-  "invoices": {
+  "refusedOf": {
+    "message": "Invoice of $1 refused"
+  },
+  "why_total": {
+    "message": "The lines read do not add up to the total."
+  },
+  "why_format": {
+    "message": "It is not an invoice Itadaki knows."
+  },
+  "why_pdf": {
+    "message": "The file is not a readable PDF."
+  },
+  "why_size": {
+    "message": "The file is too large."
+  },
+  "why_other": {
+    "message": "Itadaki could not save it."
+  },
+  "nothingTaken": {
+    "message": "Nothing was taken from this invoice."
+  },
+  "openInvoice": {
+    "message": "Open the invoice"
+  },
+  "invoicesLimit": {
+    "message": "Only the orders shown when “My purchases” opens are read, $1 invoices at most. Those already in Itadaki are not downloaded again."
+  },
+  "noInvoices": {
+    "message": "The invoices of $1 cannot be fetched from here yet."
+  },
+  "getInvoices": {
     "message": "Get the invoices"
   },
   "invoicesReading": {
     "message": "Reading the orders…"
   },
-  "invoicesNone": {
-    "message": "No invoice found in the orders. The diagnosis below helps to repair the extension."
+  "addedMany_one": {
+    "message": "$1 invoice added"
   },
-  "invoicesDone": {
-    "message": "Invoices: $1 added, $2 already known, $3 refused."
+  "addedMany_other": {
+    "message": "$1 invoices added"
+  },
+  "noNewInvoice": {
+    "message": "No new invoice"
+  },
+  "refusedMany_one": {
+    "message": "$1 invoice refused"
+  },
+  "refusedMany_other": {
+    "message": "$1 invoices refused"
+  },
+  "reasonHere": {
+    "message": "The reason is written on the Invoices page."
+  },
+  "invoicesNone": {
+    "message": "No invoice found"
+  },
+  "invoicesNoneHint": {
+    "message": "Be logged in to the store, then try again."
   },
   "invoicesRight": {
-    "message": "Read-only token: the invoices cannot be sent to Itadaki."
+    "message": "Invoices not sent"
+  },
+  "invoicesRightHint": {
+    "message": "The token does not allow them to be saved in Itadaki: one to read and write is needed."
+  },
+  "linkChecking": {
+    "message": "Checking the connection…"
+  },
+  "linked": {
+    "message": "Connected to Itadaki"
+  },
+  "notLinked": {
+    "message": "Not connected to Itadaki"
+  },
+  "access_read": {
+    "message": "Read-only token"
+  },
+  "access_write": {
+    "message": "Token to read and write"
+  },
+  "version": {
+    "message": "Extension $1"
+  },
+  "upToDate": {
+    "message": "Up to date"
+  },
+  "newVersion": {
+    "message": "Version $1 available"
+  },
+  "byHand": {
+    "message": "Update by hand"
+  },
+  "diagnostic": {
+    "message": "Diagnostic"
+  },
+  "incidents_one": {
+    "message": "$1 incident"
+  },
+  "incidents_other": {
+    "message": "$1 incidents"
+  },
+  "diagnosticHint": {
+    "message": "To repair the extension: the shape of the pages that failed, nothing of the account of the store."
+  },
+  "copy": {
+    "message": "Copy for Claude"
+  },
+  "copied": {
+    "message": "Diagnostic copied"
+  },
+  "copiedHint": {
+    "message": "To be pasted in the request made to Claude."
+  },
+  "forget": {
+    "message": "Clear"
+  },
+  "notUpToDate": {
+    "message": "The extension is not up to date"
+  },
+  "versions": {
+    "message": "Version $1 installed, $2 available."
+  },
+  "download": {
+    "message": "Download"
+  },
+  "downloaded": {
+    "message": "Extension downloaded"
+  },
+  "downloadedHint": {
+    "message": "Unzip the file, put its content in the folder “itadaki-extension” kept when installing, in place of the former one, then reload."
+  },
+  "noDownload": {
+    "message": "Download not possible"
+  },
+  "restart": {
+    "message": "Reload the extension"
+  },
+  "update": {
+    "message": "Update"
+  },
+  "updated": {
+    "message": "Update done"
+  },
+  "updatedHint": {
+    "message": "The extension starts again: open this panel again."
+  },
+  "updateFailed": {
+    "message": "Update not possible"
+  },
+  "updateFailedHint": {
+    "message": "Download the extension, then reload it."
+  },
+  "wrongFolder": {
+    "message": "This is not the folder of the extension. Nothing was changed."
+  },
+  "upToDateNow": {
+    "message": "Extension up to date"
+  },
+  "loaded": {
+    "message": "Version $1 loaded."
+  },
+  "refused_other": {
+    "message": "$1 refused"
+  },
+  "leftUnticked_one": {
+    "message": "$1 product not ticked is still to add."
+  },
+  "leftUnticked_other": {
+    "message": "$1 products not ticked are still to add."
   }
 }

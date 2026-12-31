@@ -5,17 +5,38 @@
   "description": {
     "message": "Remplit le panier du magasin avec la liste de courses d'Itadaki."
   },
+  "locale": {
+    "message": "fr"
+  },
+  "pages": {
+    "message": "Pages"
+  },
+  "cart": {
+    "message": "Panier"
+  },
+  "invoices": {
+    "message": "Factures"
+  },
   "settings": {
     "message": "Réglages"
+  },
+  "steps": {
+    "message": "Étapes du panier"
+  },
+  "step_add": {
+    "message": "À ajouter"
+  },
+  "step_settle": {
+    "message": "À régler"
+  },
+  "step_cart": {
+    "message": "Au panier"
   },
   "server": {
     "message": "Adresse d'Itadaki"
   },
   "token": {
     "message": "Jeton d'accès"
-  },
-  "tokenHint": {
-    "message": "À créer dans Itadaki › Administration, en lecture et écriture : les produits choisis ici sont alors retenus pour les semaines suivantes. En lecture seule, tout marche sauf cela. À l'enregistrement, Chrome demande l'accès à cette adresse et parle de « modifier » les données : c'est son texte standard."
   },
   "save": {
     "message": "Enregistrer"
@@ -29,6 +50,9 @@
   "week": {
     "message": "Semaine du $1"
   },
+  "store": {
+    "message": "Magasin"
+  },
   "loading": {
     "message": "Lecture de la liste…"
   },
@@ -38,59 +62,122 @@
   "noList": {
     "message": "Pas de liste de courses pour cette semaine."
   },
+  "noStore": {
+    "message": "Aucun magasin activé dans Itadaki › Administration."
+  },
+  "tokenHint": {
+    "message": "À créer dans Itadaki, Administration, en lecture et écriture. En lecture seule, les produits choisis ici ne sont pas retenus et les factures ne partent pas. À l'enregistrement, Chrome demande l'accès à cette adresse et parle de « modifier » les données : c'est son texte standard."
+  },
+  "noList_title": {
+    "message": "Liste non lue"
+  },
   "badToken": {
     "message": "Jeton refusé par Itadaki. À vérifier dans Réglages."
   },
   "noServer": {
     "message": "Itadaki ne répond pas. Adresse à vérifier dans Réglages."
   },
-  "readyHint": {
-    "message": "Avant de remplir : se connecter à $1 et choisir le Drive. Garder ce panneau ouvert."
+  "retry": {
+    "message": "Réessayer"
   },
-  "firstThree": {
-    "message": "3 premiers"
+  "closeMessage": {
+    "message": "Fermer le message"
   },
-  "all": {
-    "message": "Tout"
+  "seeDiagnostic": {
+    "message": "Voir le diagnostic"
   },
-  "none": {
-    "message": "Rien"
+  "everything_one": {
+    "message": "Tout, $1 produit"
+  },
+  "everything_other": {
+    "message": "Tout, $1 produits"
+  },
+  "someOf_one": {
+    "message": "$2 sur $1 produit"
+  },
+  "someOf_other": {
+    "message": "$2 sur $1 produits"
+  },
+  "about": {
+    "message": "environ $1 €"
+  },
+  "noPrice": {
+    "message": "prix inconnu"
+  },
+  "forWhat": {
+    "message": "pour $1"
   },
   "unsure": {
     "message": "quantité à vérifier"
   },
-  "missing": {
-    "message": "Sans produit choisi : $1"
+  "onList": {
+    "message": "Ajouté à la liste"
   },
-  "fill": {
-    "message": "Remplir le panier ($1)"
+  "toClassify": {
+    "message": "À classer"
   },
-  "stop": {
-    "message": "Arrêter"
+  "nothingToAdd": {
+    "message": "Plus rien à ajouter. Chaque produit est au panier ou à régler."
   },
-  "seeCart": {
-    "message": "Voir le panier"
+  "linksOnly": {
+    "message": "Le remplissage n'existe pas encore pour $1. « Chercher » ouvre la recherche de ce magasin."
   },
-  "goOn": {
-    "message": "Continuer"
+  "search": {
+    "message": "Chercher"
   },
-  "challenge": {
-    "message": "$1 demande une vérification anti-robot. Répondre dans la page, puis continuer."
+  "searchOther": {
+    "message": "Chercher un autre"
   },
-  "dialog": {
-    "message": "$1 pose une question (magasin, créneau…). Répondre dans la page, puis continuer."
+  "cancelSearch": {
+    "message": "Annuler la recherche"
+  },
+  "ignore": {
+    "message": "Ignorer"
+  },
+  "take": {
+    "message": "Prendre"
+  },
+  "byHandHint": {
+    "message": "Mettre le bon produit au panier dans la page $1. Il sera reconnu ici, puis repris les prochaines fois."
+  },
+  "notSold": {
+    "message": "« $1 » n'est pas vendu ici. À la place :"
+  },
+  "packs_one": {
+    "message": "$1 paquet"
+  },
+  "packs_other": {
+    "message": "$1 paquets"
+  },
+  "bought": {
+    "message": "déjà acheté"
+  },
+  "chooseTitle": {
+    "message": "À choisir"
+  },
+  "reviewTitle": {
+    "message": "À revoir"
+  },
+  "gapsTitle": {
+    "message": "Écarts du contrôle"
+  },
+  "freeTitle": {
+    "message": "Sans produit choisi"
+  },
+  "nothingToSettle": {
+    "message": "Rien à régler."
+  },
+  "asideBack_one": {
+    "message": "$1 ignoré, tout remettre"
+  },
+  "asideBack_other": {
+    "message": "$1 ignorés, tout remettre"
+  },
+  "queued": {
+    "message": "En attente…"
   },
   "working": {
     "message": "En cours…"
-  },
-  "progress": {
-    "message": "Produit $1 sur $2"
-  },
-  "ok": {
-    "message": "Ajouté : $1 dans le panier"
-  },
-  "already": {
-    "message": "Déjà dans le panier : $1"
   },
   "partial": {
     "message": "Incomplet : $1 sur $2"
@@ -107,65 +194,179 @@
   "notFound": {
     "message": "Introuvable dans ce magasin"
   },
-  "error": {
-    "message": "Erreur"
-  },
-  "done": {
-    "message": "Terminé : $1 sur $2 dans le panier."
-  },
-  "stopped": {
-    "message": "Arrêté. Ce qui est dans le panier y reste."
-  },
-  "broken": {
-    "message": "Arrêt sur une erreur. L'onglet du magasin est-il encore ouvert ?"
-  },
-  "report": {
-    "message": "Diagnostic"
-  },
-  "reportHint": {
-    "message": "La structure des produits en échec, pour réparer l'extension. Rien du compte $1."
-  },
-  "copy": {
-    "message": "Copier"
-  },
-  "copied": {
-    "message": "Copié"
-  },
-  "locale": {
-    "message": "fr"
-  },
-  "reload": {
-    "message": "Relire la liste"
-  },
-  "ready": {
-    "message": "Produits à ajouter : $1"
-  },
-  "failed": {
-    "message": "À compléter : $1"
-  },
-  "linkHint": {
-    "message": "Un clic sur un nom le cherche dans le magasin."
-  },
-  "store": {
-    "message": "Magasin"
-  },
-  "linksOnly": {
-    "message": "Le remplissage n'existe pas encore pour $1. Un clic sur un nom le cherche dans ce magasin."
-  },
-  "noStore": {
-    "message": "Aucun magasin activé dans Itadaki › Administration."
-  },
   "choose": {
-    "message": "Pas vendu tel quel. À la place :"
+    "message": "Pas vendu tel quel"
   },
-  "bought": {
-    "message": "déjà acheté"
+  "ok": {
+    "message": "Ajouté"
   },
-  "instead": {
-    "message": "à la place : $1"
+  "already": {
+    "message": "Déjà au panier"
   },
-  "queued": {
-    "message": "En attente…"
+  "gapAbsent": {
+    "message": "Absent du panier (voulu : $2)"
+  },
+  "gapOther": {
+    "message": "$1 dans le panier, voulu : $2"
+  },
+  "gapUnread": {
+    "message": "Dans le panier, quantité non lue (voulu : $2)"
+  },
+  "chosenByHand": {
+    "message": "Choisi à la main pour $1"
+  },
+  "insteadOf": {
+    "message": "À la place de $1"
+  },
+  "extraTitle": {
+    "message": "En plus dans le panier"
+  },
+  "fromList": {
+    "message": "De la liste"
+  },
+  "notOnList": {
+    "message": "Pas sur la liste, × $1"
+  },
+  "attach": {
+    "message": "Rattacher à…"
+  },
+  "attached": {
+    "message": "$1 rattaché"
+  },
+  "cartEmpty": {
+    "message": "Les produits ajoutés au panier du magasin s'affichent ici."
+  },
+  "inCart_one": {
+    "message": "$1 produit au panier"
+  },
+  "inCart_other": {
+    "message": "$1 produits au panier"
+  },
+  "toSettle_one": {
+    "message": "$1 à régler"
+  },
+  "toSettle_other": {
+    "message": "$1 à régler"
+  },
+  "toAdd_one": {
+    "message": "$1 à ajouter"
+  },
+  "toAdd_other": {
+    "message": "$1 à ajouter"
+  },
+  "allInCart": {
+    "message": "Toute la liste est au panier"
+  },
+  "allRight": {
+    "message": "Bons produits, bonnes quantités."
+  },
+  "readyHint": {
+    "message": "Avant : se connecter à $1 et choisir le Drive. Garder ce panneau ouvert."
+  },
+  "fill": {
+    "message": "Remplir le panier ($1)"
+  },
+  "stop": {
+    "message": "Arrêter"
+  },
+  "goOn": {
+    "message": "Continuer"
+  },
+  "progress": {
+    "message": "$1 sur $2"
+  },
+  "checking": {
+    "message": "Lecture du panier…"
+  },
+  "challengeTitle": {
+    "message": "$1 demande une vérification"
+  },
+  "challenge": {
+    "message": "Répondre dans la page $1, puis continuer. Le travail reprend au même endroit."
+  },
+  "dialogTitle": {
+    "message": "$1 pose une question"
+  },
+  "dialog": {
+    "message": "Magasin, créneau… : répondre dans la page $1, puis continuer. Le travail reprend au même produit."
+  },
+  "leftToSettle_one": {
+    "message": "Encore $1 à régler, ou à ignorer."
+  },
+  "leftToSettle_other": {
+    "message": "Encore $1 à régler, ou à ignorer."
+  },
+  "allSettled": {
+    "message": "Tout est réglé. Dernier contrôle avant de payer."
+  },
+  "check": {
+    "message": "Vérifier le panier"
+  },
+  "see": {
+    "message": "Voir"
+  },
+  "seeCart": {
+    "message": "Voir le panier"
+  },
+  "checkAgain": {
+    "message": "Vérifier de nouveau"
+  },
+  "pay": {
+    "message": "Ouvrir le panier pour payer"
+  },
+  "payHint": {
+    "message": "Le paiement se fait toujours à la main, sur $1."
+  },
+  "filled_one": {
+    "message": "$1 produit ajouté au panier"
+  },
+  "filled_other": {
+    "message": "$1 produits ajoutés au panier"
+  },
+  "toChoose_one": {
+    "message": "$1 produit à choisir"
+  },
+  "toChoose_other": {
+    "message": "$1 produits à choisir"
+  },
+  "toReview_one": {
+    "message": "$1 à revoir"
+  },
+  "toReview_other": {
+    "message": "$1 à revoir"
+  },
+  "nothingFilled": {
+    "message": "Aucun produit ajouté"
+  },
+  "thenCheck": {
+    "message": "Il reste à vérifier le panier."
+  },
+  "othersFound_one": {
+    "message": "$1 autre produit proposé"
+  },
+  "othersFound_other": {
+    "message": "$1 autres produits proposés"
+  },
+  "stopped_fill": {
+    "message": "Remplissage arrêté"
+  },
+  "stopped_check": {
+    "message": "Contrôle arrêté"
+  },
+  "stopped_invoices": {
+    "message": "Récupération arrêtée"
+  },
+  "tabClosed": {
+    "message": "L'onglet $1 a été fermé."
+  },
+  "unexpected": {
+    "message": "Erreur inattendue."
+  },
+  "stayInCart_one": {
+    "message": "$1 produit est déjà au panier."
+  },
+  "stayInCart_other": {
+    "message": "$1 produits sont déjà au panier."
   },
   "notKept": {
     "message": "Choix non retenu dans Itadaki : jeton en lecture seule."
@@ -176,103 +377,211 @@
   "oldServer": {
     "message": "Itadaki doit être mis à jour pour proposer d'autres produits."
   },
-  "newVersion": {
-    "message": "Version $1 de l'extension disponible."
-  },
-  "update": {
-    "message": "Mettre à jour"
-  },
-  "updateHint": {
-    "message": "La première fois, Chrome demande de montrer le dossier de l'extension, puis d'accepter la modification."
-  },
-  "byHand": {
-    "message": "À la main"
-  },
-  "updated": {
-    "message": "Mise à jour faite. L'extension redémarre : rouvrir ce panneau."
-  },
-  "wrongFolder": {
-    "message": "Ce dossier n'est pas celui de l'extension. Rien n'a été modifié."
-  },
-  "updateFailed": {
-    "message": "Mise à jour impossible par ce bouton. À faire à la main :"
-  },
-  "handDownload": {
-    "message": "Ouvrir Itadaki et télécharger l'extension."
-  },
-  "handUnzip": {
-    "message": "Décompresser le fichier, et mettre son contenu dans le dossier « itadaki-extension » gardé à l'installation, en remplaçant les fichiers."
-  },
-  "handRestart": {
-    "message": "Redémarrer l'extension avec ce bouton, puis rouvrir ce panneau."
-  },
-  "restart": {
-    "message": "Redémarrer l'extension"
-  },
-  "openItadaki": {
-    "message": "Ouvrir Itadaki"
-  },
-  "open": {
-    "message": "Voir"
-  },
-  "handDone": {
-    "message": "Ajouté à la main : $1 × $2"
-  },
-  "check": {
-    "message": "Vérifier le panier"
-  },
-  "checking": {
-    "message": "Lecture du panier…"
-  },
   "cartUnread": {
-    "message": "Panier illisible : rien n'a pu être vérifié. Le diagnostic plus bas sert à réparer l'extension."
+    "message": "Panier illisible"
   },
-  "checkOk": {
-    "message": "Tout est OK : $1 produits, les bonnes quantités."
+  "cartUnreadHint": {
+    "message": "Rien n'a pu être vérifié."
   },
-  "checkMore": {
-    "message": "Toute la liste est dans le panier ($1 produits). Il y a aussi d'autres produits."
+  "numbersUnread": {
+    "message": "Quantités du panier non lues"
   },
-  "checkGaps": {
-    "message": "À regarder : $1. Détail plus bas."
+  "invoicesOf": {
+    "message": "Factures $1"
   },
-  "gaps": {
-    "message": "Panier et liste : $1 écarts"
+  "invoicesWhy": {
+    "message": "Elles donnent à Itadaki les prix, les produits et le rythme d'achat."
   },
-  "gapsHint": {
-    "message": "Un produit d'une autre marque mis à la main peut être rattaché à sa ligne : Itadaki le reprendra les prochaines fois."
+  "lastTime": {
+    "message": "Dernière récupération, $1"
   },
-  "gapAbsent": {
-    "message": "Absent du panier (voulu : $1)"
+  "added_one": {
+    "message": "$1 ajoutée"
   },
-  "gapOther": {
-    "message": "$1 dans le panier, $2 voulus"
+  "added_other": {
+    "message": "$1 ajoutées"
   },
-  "gapUnread": {
-    "message": "Dans le panier, quantité non lue (voulu : $1)"
+  "known_one": {
+    "message": "$1 déjà connue"
   },
-  "gapFree": {
-    "message": "Sans produit choisi : à vérifier"
+  "known_other": {
+    "message": "$1 déjà connues"
   },
-  "gapExtra": {
-    "message": "Dans le panier ($1), pas sur la liste"
+  "refused_one": {
+    "message": "$1 refusée"
   },
-  "attach": {
-    "message": "C'est celui-ci…"
+  "refusedOne": {
+    "message": "Facture refusée"
   },
-  "invoices": {
+  "refusedOf": {
+    "message": "Facture du $1 refusée"
+  },
+  "why_total": {
+    "message": "Les lignes lues ne tombent pas sur le total."
+  },
+  "why_format": {
+    "message": "Ce n'est pas une facture connue d'Itadaki."
+  },
+  "why_pdf": {
+    "message": "Le fichier n'est pas un PDF lisible."
+  },
+  "why_size": {
+    "message": "Le fichier est trop lourd."
+  },
+  "why_other": {
+    "message": "Itadaki n'a pas pu l'enregistrer."
+  },
+  "nothingTaken": {
+    "message": "Rien n'a été pris de cette facture."
+  },
+  "openInvoice": {
+    "message": "Ouvrir la facture"
+  },
+  "invoicesLimit": {
+    "message": "Seules les commandes affichées à l'ouverture de « Mes achats » sont lues, $1 factures au plus. Celles déjà dans Itadaki ne sont pas téléchargées de nouveau."
+  },
+  "noInvoices": {
+    "message": "Les factures de $1 ne se récupèrent pas encore d'ici."
+  },
+  "getInvoices": {
     "message": "Récupérer les factures"
   },
   "invoicesReading": {
     "message": "Lecture des commandes…"
   },
-  "invoicesNone": {
-    "message": "Aucune facture trouvée dans les commandes. Le diagnostic plus bas sert à réparer l'extension."
+  "addedMany_one": {
+    "message": "$1 facture ajoutée"
   },
-  "invoicesDone": {
-    "message": "Factures : $1 ajoutées, $2 déjà connues, $3 refusées."
+  "addedMany_other": {
+    "message": "$1 factures ajoutées"
+  },
+  "noNewInvoice": {
+    "message": "Aucune nouvelle facture"
+  },
+  "refusedMany_one": {
+    "message": "$1 facture refusée"
+  },
+  "refusedMany_other": {
+    "message": "$1 factures refusées"
+  },
+  "reasonHere": {
+    "message": "La raison est écrite sur la page Factures."
+  },
+  "invoicesNone": {
+    "message": "Aucune facture trouvée"
+  },
+  "invoicesNoneHint": {
+    "message": "Être connecté au magasin, puis réessayer."
   },
   "invoicesRight": {
-    "message": "Jeton en lecture seule : les factures ne peuvent pas être envoyées à Itadaki."
+    "message": "Factures non envoyées"
+  },
+  "invoicesRightHint": {
+    "message": "Le jeton ne permet pas de les enregistrer dans Itadaki : il en faut un en lecture et écriture."
+  },
+  "linkChecking": {
+    "message": "Vérification de la connexion…"
+  },
+  "linked": {
+    "message": "Connecté à Itadaki"
+  },
+  "notLinked": {
+    "message": "Non connecté à Itadaki"
+  },
+  "access_read": {
+    "message": "Jeton en lecture seule"
+  },
+  "access_write": {
+    "message": "Jeton en lecture et écriture"
+  },
+  "version": {
+    "message": "Extension $1"
+  },
+  "upToDate": {
+    "message": "À jour"
+  },
+  "newVersion": {
+    "message": "Version $1 disponible"
+  },
+  "byHand": {
+    "message": "Mettre à jour à la main"
+  },
+  "diagnostic": {
+    "message": "Diagnostic"
+  },
+  "incidents_one": {
+    "message": "$1 incident"
+  },
+  "incidents_other": {
+    "message": "$1 incidents"
+  },
+  "diagnosticHint": {
+    "message": "Pour réparer l'extension : la structure des pages en échec, rien du compte du magasin."
+  },
+  "copy": {
+    "message": "Copier pour Claude"
+  },
+  "copied": {
+    "message": "Diagnostic copié"
+  },
+  "copiedHint": {
+    "message": "À coller dans la demande faite à Claude."
+  },
+  "forget": {
+    "message": "Effacer"
+  },
+  "notUpToDate": {
+    "message": "L'extension n'est pas à jour"
+  },
+  "versions": {
+    "message": "Version $1 installée, $2 disponible."
+  },
+  "download": {
+    "message": "Télécharger"
+  },
+  "downloaded": {
+    "message": "Extension téléchargée"
+  },
+  "downloadedHint": {
+    "message": "Décompresser le fichier, remplacer par son contenu celui du dossier « itadaki-extension » gardé à l'installation, puis recharger."
+  },
+  "noDownload": {
+    "message": "Téléchargement impossible"
+  },
+  "restart": {
+    "message": "Recharger l'extension"
+  },
+  "update": {
+    "message": "Mettre à jour"
+  },
+  "updated": {
+    "message": "Mise à jour faite"
+  },
+  "updatedHint": {
+    "message": "L'extension redémarre : rouvrir ce panneau."
+  },
+  "updateFailed": {
+    "message": "Mise à jour impossible"
+  },
+  "updateFailedHint": {
+    "message": "Télécharger l'extension, puis la recharger."
+  },
+  "wrongFolder": {
+    "message": "Ce dossier n'est pas celui de l'extension. Rien n'a été modifié."
+  },
+  "upToDateNow": {
+    "message": "Extension à jour"
+  },
+  "loaded": {
+    "message": "Version $1 chargée."
+  },
+  "refused_other": {
+    "message": "$1 refusées"
+  },
+  "leftUnticked_one": {
+    "message": "$1 produit non coché reste à ajouter."
+  },
+  "leftUnticked_other": {
+    "message": "$1 produits non cochés restent à ajouter."
   }
 }
