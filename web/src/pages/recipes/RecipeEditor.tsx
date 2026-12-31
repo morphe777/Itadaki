@@ -1,23 +1,43 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { CalendarPlus, CookingPot, Loader2, Sparkles } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { EquipmentPicker } from '@/components/Equipment';
+import {
+  CalendarPlus,
+  Check,
+  ChevronDown,
+  CookingPot,
+  Loader2,
+  Minus,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { EquipmentMenu } from '@/components/Equipment';
 import { countryOptions } from '@/components/Flag';
 import { fromRows, IngredientRows, toRows } from '@/components/IngredientRows';
-import { type PhotoChange, PhotoPicker, savePhoto } from '@/components/RecipePhoto';
-import { RecipeVersions } from '@/components/RecipeVersions';
+import { type PhotoChange, PhotoTile, savePhoto } from '@/components/RecipePhoto';
+import { useVersions, VersionsMenu, VersionWindow } from '@/components/RecipeVersions';
+import { durationText, type ReadStep, StepsPreview } from '@/components/Steps';
 import { TagsInput } from '@/components/TagsInput';
 import { Button } from '@/components/ui/button';
 import { deleteAsk, useConfirm } from '@/components/ui/confirm';
 import { Dialog } from '@/components/ui/dialog';
-import { Field, GroupField, Input, Select, Textarea } from '@/components/ui/input';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { InfoHint, Input, Textarea } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { Tip } from '@/components/ui/tooltip';
 import { errorText, useLang, useT } from '@/i18n';
-import { api, EFFORTS, PROTEINS, type Recipe, STARCHES, STATUSES, type Status } from '@/lib/api';
-import { useChanged, useConfig } from '@/lib/hooks';
+import { api, EFFORTS, PROTEINS, type Recipe, STARCHES, type Status } from '@/lib/api';
+import { useChanged, useConfig, useDebounced } from '@/lib/hooks';
 import { fetchPicture, shrink } from '@/lib/image';
+import { cn } from '@/lib/utils';
 
 export const minutesText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
 export const minutesValue = (s: string) => (s.trim() === '' ? null : Math.round(Number(s)));
@@ -88,6 +108,8 @@ export function RecipeEditor({
   const [starch, setStarch] = useState(recipe?.main_starch ?? '');
   const [protein, setProtein] = useState(recipe?.main_protein ?? '');
   const [error, setError] = useState('');
+  const form = useRef<HTMLFormElement>(null);
+  const ids = useId();
   const done = () => {
     qc.invalidateQueries({ queryKey: ['recipes'] });
     qc.invalidateQueries({ queryKey: ['tags'] });
@@ -95,22 +117,17 @@ export function RecipeEditor({
     qc.invalidateQueries({ queryKey: ['week'] }); // R-RECIPE-01: a deleted recipe leaves the weeks
     onClose();
   };
-  const pendingVersion = useRef<(() => Promise<unknown>) | null>(null);
   const persist = async () => {
-    await pendingVersion.current?.(); // R-VERSION-02: the open version is saved with its recipe
     const body = {
       name,
       base_servings: servings,
       status,
-      to_change: status === 'improve' ? toChange.trim() : '',
+      to_change: toChange.trim(), // kept when the status changes, only its field goes away
       tags,
       description: description.trim(),
       equipment,
       ingredients: fromRows(ingredients),
-      steps: steps
-        .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean),
+      steps: steps.split('\n'), // R-STEPS-02: the server puts together the lines of a step
       notes,
       source_url: url,
       country,
@@ -166,228 +183,692 @@ export function RecipeEditor({
     [name, servings, status, toChange, tags, equipment, ingredients, steps, notes, url],
     [country, prep, cook, effort, originalName, starch, protein, description],
   ]);
-  const form = useRef<HTMLFormElement>(null);
+  const [host, setHost] = useState<HTMLElement | null>(null); // the window, for what opens above it
+  const [tab, setTab] = useState<'steps' | 'notes'>('steps');
+  const [writing, setWriting] = useState(!steps.trim());
+  const stepsField = useRef<HTMLTextAreaElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  // A new recipe starts with its name.
+  useEffect(() => {
+    if (!recipe) nameField.current?.focus();
+  }, [recipe]);
+  // R-STEPS-02: the server reads the steps, the same way as for the kitchen.
+  const draft = useDebounced(
+    JSON.stringify({ text: steps, ingredients: ingredients.map((i) => i.name.trim()).filter(Boolean) }),
+    200,
+  );
+  const preview = useQuery({
+    queryKey: ['steps-read', draft],
+    queryFn: () => api.post<ReadStep[]>('/recipes/steps/read', JSON.parse(draft)),
+    placeholderData: keepPreviousData,
+    enabled: !writing && !!steps.trim(),
+  }).data;
+  const write = () => {
+    setWriting(true);
+    requestAnimationFrame(() => stepsField.current?.focus());
+  };
+  const versions = useVersions(recipe, async () => {
+    if (!form.current?.reportValidity()) throw new Error('the recipe form is not valid');
+    await persist();
+    qc.invalidateQueries({ queryKey: ['recipes'] });
+  });
+  const total = (minutesValue(prep) ?? 0) + (minutesValue(cook) ?? 0);
+  const label = 'flex items-center gap-1 text-xs leading-4 text-muted';
+  const cell =
+    'group/cell flex h-[58px] min-w-0 flex-col justify-center gap-px px-3.5 pointer-coarse:h-[76px]';
+  const hint = (name: string, text: string) => (
+    <span className="inline-flex opacity-0 group-hover/cell:opacity-100 has-[:focus-visible]:opacity-100 pointer-coarse:opacity-100">
+      <InfoHint id={`${ids}-${name}`} label={name} hint={text} />
+    </span>
+  );
+  const minutes = (
+    text: string,
+    name: string,
+    value: string,
+    set: (v: string) => void,
+    className: string,
+  ) => (
+    <div className={cn(cell, className)}>
+      <span className={label}>
+        {text}
+        {hint(name, t('hint.minutes'))}
+      </span>
+      <label className="flex items-baseline gap-1 font-semibold">
+        <input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={1440}
+          aria-label={name}
+          placeholder="—"
+          className="field-sizing-content min-w-5 rounded-sm bg-transparent font-semibold outline-none tabular placeholder:text-subtle"
+          value={value}
+          onChange={(e) => set(e.target.value)}
+        />
+        {t('card.min')}
+      </label>
+    </div>
+  );
+  const select = (
+    text: string,
+    help: string,
+    value: string,
+    set: (v: string) => void,
+    options: ReactNode,
+    className: string,
+    shown: string,
+    auto = false,
+  ) => (
+    <div className={cn(cell, className)}>
+      <span className={label}>
+        {text}
+        {auto && t('card.auto')}
+        {hint(text, help)}
+      </span>
+      {/* The value alone is shown, the list says the rest: « Automatique : Bœuf, veau » has no room here. */}
+      <div className="relative -mx-1.5 flex items-center gap-1 rounded-md px-1.5 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring pointer-coarse:min-h-[36px]">
+        <span aria-hidden="true" className="min-w-0 flex-1 truncate font-semibold">
+          {shown}
+        </span>
+        <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted" />
+        <select
+          aria-label={text}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+          value={value}
+          onChange={(e) => set(e.target.value)}
+        >
+          {options}
+        </select>
+      </div>
+    </div>
+  );
+  const foods = (options: string[], found: string) => (
+    <>
+      <option value="">{found ? t('food.autoIs', { food: t(`food.${found}`) }) : t('food.auto')}</option>
+      <option value="none">{t('food.none')}</option>
+      {options.map((o) => (
+        <option key={o} value={o}>
+          {t(`food.${o}`)}
+        </option>
+      ))}
+    </>
+  );
+  const foodShown = (value: string, found: string) => {
+    const food = value || found;
+    return food ? t(`food.${food}`) : '—';
+  };
+  const round = 'rounded-full bg-surface text-primary';
   return (
     <Dialog
       open
+      bare
       onClose={onClose}
       title={recipe ? recipe.name : t('recipes.new')}
-      className="w-[min(820px,calc(100vw-32px))]"
+      className="w-[min(1160px,calc(100vw-48px))] max-w-none border-0 shadow-lg! outline-none max-sm:w-[calc(100vw-16px)]"
       onOutside={() => {
         if (save.isPending) return;
-        if (changed || photo || pendingVersion.current) form.current?.requestSubmit();
+        if (changed || photo) form.current?.requestSubmit();
         else onClose();
       }}
     >
       <form
-        ref={form}
-        className="flex flex-col gap-4"
+        ref={(el) => {
+          form.current = el;
+          setHost(el?.closest('dialog') ?? null);
+        }}
+        data-testid="recipe-card"
+        className="relative max-h-[calc(100dvh-48px)] overflow-x-hidden overflow-y-auto px-7 pb-6 max-sm:px-4"
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate();
         }}
       >
-        <PhotoPicker name={name} current={recipe?.photo_url ?? ''} change={photo} onChange={setPhoto} />
-        <div className="grid gap-4 sm:grid-cols-[1fr_120px_160px]">
-          <Field label={t('recipes.name')} hint={t('hint.recipeOrComponent')}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} required />
-          </Field>
-          <Field label={t('recipes.servings')}>
-            <Input
-              type="number"
-              min={1}
-              value={servings}
-              onChange={(e) => setServings(Number(e.target.value))}
-            />
-          </Field>
-          <Field label={t('recipes.status')} hint={t('hint.status')}>
-            <Select value={status} onChange={(e) => setStatus(e.target.value as Status)}>
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {t(`status.${s}`)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </div>
+        <PhotoTile name={name} current={recipe?.photo_url ?? ''} change={photo} onChange={setPhoto}>
+          {(tile, found) => (
+            <>
+              {/* Kept at the top while the card scrolls: its name and what can be done with it. */}
+              <div className="sticky top-0 z-20 -mx-7 flex min-h-[60px] items-center gap-2 bg-surface-raised pt-6 pr-7 pb-1 pl-[228px] max-[1099px]:flex-wrap max-sm:-mx-4 max-sm:px-4 max-sm:pt-4">
+                <div className="flex min-w-0 flex-1 items-center gap-3 max-[1099px]:order-2 max-[1099px]:w-full max-[1099px]:flex-none">
+                  <span className="group/cell flex min-w-0 items-center">
+                    <input
+                      ref={nameField}
+                      aria-label={t('recipes.name')}
+                      placeholder={t('recipes.name')}
+                      className="-ml-2 field-sizing-content max-w-[460px] min-w-24 rounded-lg border border-transparent bg-[linear-gradient(var(--color-highlight),var(--color-highlight))] bg-[length:calc(100%-14px)_9px] bg-[position:7px_78%] bg-no-repeat px-[7px] py-0.5 text-[26px]! leading-[1.2] font-bold placeholder:text-placeholder hover:border-border"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      required
+                    />
+                    {hint(t('recipes.name'), t('hint.recipeOrComponent'))}
+                  </span>
+                  <StatusMenu value={status} onChange={setStatus} container={host} />
+                </div>
+                <div className="ml-auto flex shrink-0 items-center gap-2 max-[1099px]:order-1">
+                  {recipe && (
+                    <>
+                      <Tip title={t('cook.open')}>
+                        <Button
+                          size="icon"
+                          className={round}
+                          aria-label={t('cook.open')}
+                          onClick={() => navigate({ to: '/cuisine', search: { recipe: recipe.id } })}
+                        >
+                          <CookingPot />
+                        </Button>
+                      </Tip>
+                      {onReplaced && (
+                        <>
+                          <Tip title={t('versions.review')} label={t('tip.reviewRecipe')}>
+                            <span>
+                              <Button
+                                size="icon"
+                                className={round}
+                                aria-label={t(
+                                  versions.review.isPending ? 'versions.reviewing' : 'versions.review',
+                                )}
+                                disabled={versions.review.isPending || versions.create.isPending}
+                                onClick={() => versions.review.mutate()}
+                              >
+                                {versions.review.isPending ? (
+                                  <Loader2 className="motion-safe:animate-spin" />
+                                ) : (
+                                  <Sparkles />
+                                )}
+                              </Button>
+                            </span>
+                          </Tip>
+                          <VersionsMenu recipe={recipe} versions={versions} container={host} />
+                        </>
+                      )}
+                      <Tip title={t('common.delete')}>
+                        <Button
+                          size="icon"
+                          className={cn(round, 'text-danger hover:border-danger-border hover:bg-danger-soft')}
+                          aria-label={t('common.delete')}
+                          onClick={async () => {
+                            if (
+                              await confirm(deleteAsk(t, t('recipes.confirmDelete', { name: recipe.name })))
+                            )
+                              remove.mutate();
+                          }}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </Tip>
+                    </>
+                  )}
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    className="ml-1 rounded-full px-5 font-semibold"
+                    disabled={save.isPending}
+                  >
+                    {t('common.save')}
+                  </Button>
+                  <Tip title={t('card.close')}>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="rounded-full"
+                      aria-label={t('common.close')}
+                      onClick={onClose}
+                    >
+                      <X />
+                    </Button>
+                  </Tip>
+                </div>
+              </div>
+              <div className="absolute top-6 left-7 z-30 max-sm:static max-sm:mt-2 max-sm:mb-3">{tile}</div>
+              <div className="pl-[200px] max-sm:pl-0">
+                <div className="flex min-h-[140px] flex-col">
+                  {(error || versions.failed || versions.said) && (
+                    <p
+                      role={error || versions.failed ? 'alert' : 'status'}
+                      className={cn('text-sm', error || versions.failed ? 'text-danger' : 'text-success')}
+                    >
+                      {error || versions.failed || versions.said}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-[18px] text-sm">
+                    <InlineText
+                      label={t('recipes.originalName')}
+                      hint={t('hint.originalName')}
+                      value={originalName}
+                      maxLength={200}
+                      onChange={setOriginalName}
+                    />
+                    <InlineText label={t('recipes.source')} value={url} link onChange={setUrl} />
+                  </div>
+                  <div className="group/cell mt-1 flex items-start">
+                    <Textarea
+                      aria-label={t('recipes.description')}
+                      placeholder={t('recipes.description')}
+                      rows={2}
+                      maxLength={500}
+                      className="-ml-2 field-sizing-content min-h-0 resize-none border-transparent bg-transparent px-[7px] shadow-none hover:border-border focus:bg-surface"
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                    />
+                    <span className="pt-1.5">{hint(t('recipes.description'), t('hint.description'))}</span>
+                  </div>
+                  <div className="group/cell mt-auto flex items-center gap-1 pt-1">
+                    <div className="min-w-0 flex-1">
+                      <TagsInput items={tags} onChange={setTags} plain={t('card.tag')} />
+                    </div>
+                    {hint(t('recipes.tags'), t('hint.tags'))}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-2 flex flex-col gap-2 empty:hidden">{found}</div>
+            </>
+          )}
+        </PhotoTile>
+
         {status === 'improve' && (
-          <Field label={t('recipes.toChange')}>
+          <label className="mt-4 flex items-start gap-3 rounded-xl border border-primary-border bg-primary-softer py-[5px] pr-2 pl-3.5 max-sm:flex-col max-sm:gap-0">
+            <span className="py-1.5 leading-5 font-semibold whitespace-nowrap text-primary">
+              {t('card.toChange')}
+            </span>
             <Textarea
-              rows={2}
+              rows={1}
               maxLength={2000}
+              aria-label={t('card.toChange')}
+              className="field-sizing-content min-h-0 resize-none border-transparent bg-transparent px-[7px] shadow-none hover:border-border focus:bg-surface"
               value={toChange}
               onChange={(e) => setToChange(e.target.value)}
             />
-          </Field>
+          </label>
         )}
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label={t('recipes.country')} hint={t('hint.country')}>
-            <Select value={country} onChange={(e) => setCountry(e.target.value)}>
-              <option value="">—</option>
-              {countryOptions(lang).map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={t('recipes.prepMinutes')} hint={t('hint.minutes')}>
-            <Input type="number" min={0} max={1440} value={prep} onChange={(e) => setPrep(e.target.value)} />
-          </Field>
-          <Field label={t('recipes.cookMinutes')} hint={t('hint.minutes')}>
-            <Input type="number" min={0} max={1440} value={cook} onChange={(e) => setCook(e.target.value)} />
-          </Field>
-          <Field label={t('recipes.effort')} hint={t('hint.effort')}>
-            <Select value={effort} onChange={(e) => setEffort(e.target.value as Recipe['effort'])}>
-              <option value="">—</option>
-              {EFFORTS.map((x) => (
-                <option key={x} value={x}>
-                  {t(`effort.${x}`)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={t('recipes.originalName')} hint={t('hint.originalName')}>
-            <Input value={originalName} onChange={(e) => setOriginalName(e.target.value)} />
-          </Field>
-          <MainFood
-            label={t('recipes.mainStarch')}
-            options={STARCHES}
-            found={recipe && !recipe.main_starch ? recipe.starch : ''}
-            value={starch}
-            onChange={setStarch}
-          />
-          <MainFood
-            label={t('recipes.mainProtein')}
-            options={PROTEINS}
-            found={recipe && !recipe.main_protein ? recipe.protein : ''}
-            value={protein}
-            onChange={setProtein}
-          />
-          <Field label={t('recipes.description')} hint={t('hint.description')} className="sm:col-span-3">
-            <Textarea
-              rows={2}
-              maxLength={500}
-              className="min-h-0"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </Field>
-          <Field label={t('recipes.tags')} hint={t('hint.tags')} className="sm:col-span-3">
-            <TagsInput items={tags} onChange={setTags} />
-          </Field>
-          <GroupField label={t('recipes.equipment')} className="sm:col-span-3">
-            <EquipmentPicker catalog={catalog} value={equipment} onChange={setEquipment} />
-          </GroupField>
-        </div>
-        <IngredientRows legend={t('recipes.ingredients')} value={ingredients} onChange={setIngredients} />
-        <Field label={t('recipes.steps')}>
-          <Textarea
-            rows={6}
-            value={steps}
-            readOnly={propose.isPending}
-            aria-busy={propose.isPending}
-            onChange={(e) => setSteps(e.target.value)}
-          />
-        </Field>
-        <Tip label={t('tip.proposeSteps')}>
-          <span className="-mt-2 self-start">
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-primary"
-              disabled={!name.trim() || propose.isPending}
-              onClick={proposeSteps}
+
+        <div className="mt-3.5 rounded-[14px] border border-border bg-surface">
+          <div className="grid grid-cols-[repeat(3,180px)_110px_minmax(0,1fr)] max-[1099px]:grid-cols-4 max-sm:grid-cols-2 [&>*]:border-border">
+            <div className="flex h-[58px] items-center justify-between border-r border-b px-3 pointer-coarse:h-[76px] pointer-coarse:px-2">
+              <Button
+                size="icon"
+                className={round}
+                aria-label={t('card.fewer')}
+                disabled={servings <= 1}
+                onClick={() => setServings(servings - 1)}
+              >
+                <Minus />
+              </Button>
+              <span className="text-center leading-tight">
+                <b className="block text-[18px] tabular" data-testid="servings">
+                  {servings}
+                </b>
+                <span className="text-xs text-muted">{t(servings > 1 ? 'card.people' : 'card.person')}</span>
+              </span>
+              <Button
+                size="icon"
+                className={round}
+                aria-label={t('card.more')}
+                disabled={servings >= 20}
+                onClick={() => setServings(servings + 1)}
+              >
+                <Plus />
+              </Button>
+            </div>
+            {minutes(t('card.prep'), t('recipes.prepMinutes'), prep, setPrep, 'border-r border-b')}
+            {minutes(t('card.cook'), t('recipes.cookMinutes'), cook, setCook, 'border-r border-b')}
+            <div className={cn(cell, 'border-r border-b max-[1099px]:border-r-0')}>
+              <span className={label}>{t('card.total')}</span>
+              <span className="font-semibold text-muted tabular" data-testid="total-time">
+                {total ? durationText(total) : '—'}
+              </span>
+            </div>
+            <div
+              className={cn(cell, 'border-b max-[1099px]:order-5 max-[1099px]:col-span-2 max-sm:order-none')}
             >
-              {propose.isPending ? <Loader2 className="motion-safe:animate-spin" /> : <Sparkles />}
-              {propose.isPending ? t('recipes.proposingSteps') : t('recipes.proposeSteps')}
-            </Button>
-          </span>
-        </Tip>
-        <Field label={t('recipes.notes')}>
-          <Textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </Field>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="-mt-2 self-start text-primary"
-          onClick={() => setNotes(`${todayParis()} : \n${notes}`)}
-        >
-          <CalendarPlus />
-          {t('recipes.datedNote')}
-        </Button>
+              <span className={label}>
+                {t('recipes.effort')}
+                {hint(t('recipes.effort'), t('hint.effort'))}
+              </span>
+              <fieldset
+                aria-label={t('recipes.effort')}
+                className="flex rounded-[14px] bg-surface-sunken p-0.5"
+              >
+                {EFFORTS.map((x) => (
+                  <button
+                    key={x}
+                    type="button"
+                    aria-pressed={effort === x}
+                    // R-EFFORT-01: a click on the one chosen clears it.
+                    onClick={() => setEffort(effort === x ? '' : x)}
+                    className={cn(
+                      'h-[24px] min-w-0 flex-1 truncate rounded-[12px] px-1 text-sm pointer-coarse:h-[40px]',
+                      effort === x
+                        ? 'bg-choice font-semibold text-primary shadow-sm'
+                        : 'font-medium text-band-foreground',
+                    )}
+                  >
+                    {t(`effort.${x}`)}
+                  </button>
+                ))}
+              </fieldset>
+            </div>
+            {select(
+              t('recipes.country'),
+              t('hint.country'),
+              country,
+              setCountry,
+              <>
+                <option value="">—</option>
+                {countryOptions(lang).map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.name}
+                  </option>
+                ))}
+              </>,
+              'border-r max-[1099px]:border-b',
+              countryOptions(lang).find((c) => c.code === country)?.name ?? '—',
+            )}
+            {select(
+              t('card.protein'),
+              t('hint.mainFood'),
+              protein,
+              setProtein,
+              foods(PROTEINS, recipe && !recipe.main_protein ? recipe.protein : ''),
+              'border-r max-[1099px]:border-b',
+              foodShown(protein, recipe && !recipe.main_protein ? recipe.protein : ''),
+              !protein,
+            )}
+            {select(
+              t('card.starch'),
+              t('hint.mainFood'),
+              starch,
+              setStarch,
+              foods(STARCHES, recipe && !recipe.main_starch ? recipe.starch : ''),
+              'border-r max-[1099px]:order-4 max-[1099px]:col-span-2 max-[1099px]:border-r-0 max-[1099px]:border-b max-sm:order-none max-sm:col-span-1',
+              foodShown(starch, recipe && !recipe.main_starch ? recipe.starch : ''),
+              !starch,
+            )}
+            <div className={cn(cell, 'col-span-2 max-[1099px]:order-6 max-sm:order-none')}>
+              <span className={label}>{t('recipes.equipment')}</span>
+              <EquipmentMenu catalog={catalog} value={equipment} onChange={setEquipment} container={host} />
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-5 grid grid-cols-[500px_minmax(0,1fr)] gap-8 max-[1099px]:grid-cols-1 max-[1099px]:gap-6">
+          <IngredientRows
+            plain
+            legend={
+              <>
+                {t('card.ingredients')}
+                <span className="text-sm font-normal text-muted">{t('card.for', { n: servings })}</span>
+              </>
+            }
+            value={ingredients}
+            onChange={setIngredients}
+          />
+          <div className="flex min-w-0 flex-col">
+            <div className="flex min-h-8 flex-wrap items-center gap-x-3.5 gap-y-1">
+              <div role="tablist" aria-label={t('card.stepsOrNotes')} className="flex flex-1 gap-5">
+                {(['steps', 'notes'] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === k}
+                    className={cn(
+                      'inline-flex h-8 items-center gap-1.5 border-b-[3px] text-lg pointer-coarse:h-[44px]',
+                      tab === k
+                        ? 'border-highlight font-bold'
+                        : 'border-transparent font-medium text-muted hover:text-foreground',
+                    )}
+                    onClick={() => setTab(k)}
+                  >
+                    {t(`card.${k}`)}
+                    {k === 'notes' && notes.trim() && (
+                      <span
+                        role="img"
+                        aria-label={t('card.hasText')}
+                        className="size-[7px] rounded-full bg-primary"
+                      />
+                    )}
+                  </button>
+                ))}
+              </div>
+              {tab === 'notes' ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-primary"
+                  onClick={() => setNotes(`${todayParis()} : \n${notes}`)}
+                >
+                  <CalendarPlus />
+                  {t('recipes.datedNote')}
+                </Button>
+              ) : (
+                <>
+                  <Tip title={t('recipes.proposeSteps')} label={t('tip.proposeSteps')}>
+                    <span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-primary pointer-coarse:h-[44px]"
+                        disabled={!name.trim() || propose.isPending}
+                        onClick={proposeSteps}
+                      >
+                        {propose.isPending ? <Loader2 className="motion-safe:animate-spin" /> : <Sparkles />}
+                        {propose.isPending ? t('recipes.proposingSteps') : t('recipes.proposeSteps')}
+                      </Button>
+                    </span>
+                  </Tip>
+                  <fieldset
+                    aria-label={t('card.stepsView')}
+                    className="flex rounded-2xl bg-surface-sunken p-[3px]"
+                  >
+                    {[false, true].map((w) => (
+                      <button
+                        key={String(w)}
+                        type="button"
+                        aria-pressed={writing === w}
+                        className={cn(
+                          'h-[26px] rounded-[13px] px-3.5 text-sm pointer-coarse:h-[40px]',
+                          writing === w
+                            ? 'bg-choice font-semibold text-primary shadow-sm'
+                            : 'font-medium text-band-foreground',
+                        )}
+                        onClick={() => (w ? write() : setWriting(false))}
+                      >
+                        {t(w ? 'card.write' : 'card.preview')}
+                      </button>
+                    ))}
+                  </fieldset>
+                </>
+              )}
+            </div>
+            {tab === 'notes' && (
+              <Textarea
+                aria-label={t('recipes.notes')}
+                className="mt-1.5 min-h-[320px] flex-1 rounded-xl border-border px-3.5 py-3 leading-[1.6]"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            )}
+            {tab === 'steps' && writing && (
+              <>
+                <Textarea
+                  ref={stepsField}
+                  aria-label={t('recipes.steps')}
+                  className="mt-1.5 min-h-[320px] flex-1 rounded-xl border-border px-3.5 py-3 font-mono text-sm leading-[1.6] pointer-coarse:text-[16px]"
+                  value={steps}
+                  readOnly={propose.isPending}
+                  aria-busy={propose.isPending}
+                  onChange={(e) => setSteps(e.target.value)}
+                />
+                <p className="mt-1.5 text-xs text-muted">{t('card.markdown')}</p>
+              </>
+            )}
+            {tab === 'steps' && !writing && (
+              // biome-ignore lint/a11y/useKeyWithClickEvents: « Écrire », just above, does the same from the keyboard
+              // biome-ignore lint/a11y/noStaticElementInteractions: same
+              <div
+                data-testid="steps-preview"
+                className="mt-1.5 min-h-24 flex-1 cursor-text"
+                onClick={() => !window.getSelection()?.toString() && write()}
+              >
+                {steps.trim() ? (
+                  <StepsPreview steps={preview ?? []} />
+                ) : (
+                  <p className="border-t border-border pt-3 text-muted">{t('card.noSteps')}</p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
         {recipe && onReplaced && (
-          <RecipeVersions
-            recipe={recipe}
-            onPromoted={onReplaced}
-            pending={pendingVersion}
-            saveRecipe={async () => {
-              if (!form.current?.reportValidity()) throw new Error('the recipe form is not valid');
-              await persist();
-              qc.invalidateQueries({ queryKey: ['recipes'] });
-            }}
-          />
+          <VersionWindow recipe={recipe} versions={versions} onPromoted={onReplaced} />
         )}
-        <Field label={t('recipes.source')}>
-          <Input value={url} onChange={(e) => setUrl(e.target.value)} />
-        </Field>
-        {error && <p className="text-sm text-danger">{error}</p>}
-        <div className="flex gap-2">
-          {recipe && (
-            <Button
-              variant="danger"
-              onClick={async () => {
-                if (await confirm(deleteAsk(t, t('recipes.confirmDelete', { name: recipe.name }))))
-                  remove.mutate();
-              }}
-            >
-              {t('common.delete')}
-            </Button>
-          )}
-          {recipe && (
-            <Button onClick={() => navigate({ to: '/cuisine', search: { recipe: recipe.id } })}>
-              <CookingPot />
-              {t('cook.open')}
-            </Button>
-          )}
-          <Button className="ml-auto" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button type="submit" variant="primary" disabled={save.isPending}>
-            {t('common.save')}
-          </Button>
-        </div>
       </form>
     </Dialog>
   );
 }
 
-/** R-FOOD-01: read in the ingredients, or set by hand. */
-function MainFood({
-  label,
-  options,
-  found,
+/** The status next to the name, and what each one does to the proposals (R-RATE-01). */
+function StatusMenu({
   value,
   onChange,
+  container,
 }: {
-  label: string;
-  options: string[];
-  found: string;
-  value: string;
-  onChange: (v: string) => void;
+  value: Status;
+  onChange: (s: Status) => void;
+  container: HTMLElement | null;
 }) {
   const t = useT();
   return (
-    <Field label={label} hint={t('hint.mainFood')}>
-      <Select value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{found ? t('food.autoIs', { food: t(`food.${found}`) }) : t('food.auto')}</option>
-        <option value="none">{t('food.none')}</option>
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {t(`food.${o}`)}
-          </option>
+    <DropdownMenu>
+      <Tip title={t('recipes.status')} label={t('hint.status')}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`${t('recipes.status')} : ${t(`status.${value}`)}`}
+            className={cn(
+              'inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold whitespace-nowrap pointer-coarse:h-[44px]',
+              STATUS_PILL[value],
+            )}
+          >
+            {t(`status.${value}`)}
+            <ChevronDown className="size-3.5" aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+      </Tip>
+      <DropdownMenuContent align="start" container={container} className="w-[270px] rounded-[14px] p-2">
+        {(['again', 'improve', 'failed', 'discovery'] as const).map((s) => (
+          <DropdownMenuItem key={s} className="gap-2.5 py-2" onSelect={() => onChange(s)}>
+            <span className={cn('size-3 shrink-0 rounded-full', STATUS_DOT[s])} aria-hidden="true" />
+            <span className="flex-1">
+              <b className="block font-semibold">{t(`status.${s}`)}</b>
+              <span className="text-xs text-muted">{t(`card.effect.${s}`)}</span>
+            </span>
+            {s === value && <Check className="text-success!" aria-hidden="true" />}
+          </DropdownMenuItem>
         ))}
-      </Select>
-    </Field>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
+const STATUS_PILL: Record<Status, string> = {
+  again: 'border-transparent bg-success-soft text-success',
+  improve: 'border-transparent bg-primary-soft text-primary',
+  discovery: 'border-transparent bg-surface-sunken text-band-foreground',
+  failed: 'border-danger bg-surface-raised text-danger',
+};
+const STATUS_DOT: Record<Status, string> = {
+  again: 'bg-success',
+  improve: 'bg-primary',
+  discovery: 'bg-band-foreground',
+  failed: 'bg-danger',
+};
+
+/** Rarely filled in: « + Titre original » while empty, then its text (a link: the name of the site) and a pencil. */
+function InlineText({
+  label,
+  hint,
+  value,
+  onChange,
+  link = false,
+  maxLength = 500,
+}: {
+  label: string;
+  hint?: string;
+  value: string;
+  onChange: (v: string) => void;
+  link?: boolean;
+  maxLength?: number;
+}) {
+  const t = useT();
+  const [editing, setEditing] = useState(false);
+  const site = link && /^https?:\/\//.test(value) ? hostOf(value) : '';
+  if (editing)
+    return (
+      <Input
+        autoFocus
+        aria-label={label}
+        placeholder={label}
+        maxLength={maxLength}
+        className="my-0.5 w-[min(360px,100%)]"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={() => setEditing(false)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' && e.key !== 'Escape') return;
+          e.preventDefault(); // neither sends nor closes the form
+          e.stopPropagation();
+          setEditing(false);
+        }}
+      />
+    );
+  const add = (
+    <button
+      type="button"
+      className="inline-flex items-center gap-1.5 py-1 font-medium text-primary hover:underline pointer-coarse:min-h-[44px]"
+      onClick={() => setEditing(true)}
+    >
+      <Plus className="size-3.5" aria-hidden="true" />
+      {label}
+    </button>
+  );
+  if (!value.trim())
+    return hint ? (
+      <Tip title={label} label={hint}>
+        {add}
+      </Tip>
+    ) : (
+      add
+    );
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1 py-1">
+      {site ? (
+        <a
+          href={value}
+          target="_blank"
+          rel="noreferrer"
+          className="truncate font-medium text-primary hover:underline"
+        >
+          {site}
+        </a>
+      ) : (
+        <span className="truncate text-muted">{value}</span>
+      )}
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        className="size-6 pointer-coarse:size-[44px]"
+        aria-label={t('card.edit', { label })}
+        onClick={() => setEditing(true)}
+      >
+        <Pencil />
+      </Button>
+    </span>
+  );
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return ''; // still being typed
+  }
+};

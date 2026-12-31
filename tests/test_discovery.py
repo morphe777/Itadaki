@@ -769,6 +769,11 @@ def test_R_STEPS_01_a_number_that_belongs_to_the_step_stays():
     assert rules.tidy_steps(["2 min de repos.", "10) Servir.", "• Mixer."]) == ["2 min de repos.", "Servir.", "Mixer."]
 
 
+def test_R_STEPS_02_the_markdown_of_a_step_survives_the_ai():
+    steps = ["## Viande\nCuire le **bœuf**\n10 min.\n- Remuer", "- Servir.", "## Fin", "2. Dresser."]
+    assert rules.tidy_steps(steps) == ["## Viande\nCuire le **bœuf** 10 min.\n- Remuer", "Servir.", "## Fin\nDresser."]
+
+
 # ---------------------------------------------------------------- a recipe read again by the AI (R-REVIEW-01)
 
 

@@ -29,21 +29,21 @@ test('R-UNIT-01, R-TAG-01: the recipe form names its columns, refuses an unknown
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nom', { exact: true }).fill('Soupe unités e2e');
   await dialog.getByRole('button', { name: 'Ajouter un ingrédient' }).click();
-  await expect(dialog.getByTestId('ingredient-columns')).toHaveText(
-    'IngrédientPrécision (découpe)QuantitéUnité',
-  );
+  // R-CARD-05: an empty line says what goes where.
+  await expect(dialog.getByRole('textbox', { name: 'Ingrédient', exact: true })).toBeFocused();
+  await expect(dialog.getByPlaceholder('précision')).toBeVisible();
   await dialog.getByRole('textbox', { name: 'Ingrédient', exact: true }).fill('Miel');
   await dialog.getByLabel('Quantité', { exact: true }).fill('2');
   const unit = dialog.getByRole('combobox', { name: 'Unité' });
   // Left with an unknown unit: refused, and not saved.
   await unit.fill('botte');
-  await dialog.getByLabel('Notes').click();
+  await dialog.getByRole('tab', { name: 'Notes' }).click();
   await expect(dialog.getByRole('alert')).toContainText("« botte » n'est pas dans la liste");
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(dialog).toBeVisible();
   // A former spelling: the right one is a click away.
   await unit.fill('c a s');
-  await dialog.getByLabel('Notes').click();
+  await dialog.getByRole('tab', { name: 'Notes' }).click();
   await shot(page, 'unit-refused');
   await dialog.getByRole('button', { name: /mettre « c. à s. »/ }).click();
   await expect(unit).toHaveValue('c. à s.');
@@ -58,10 +58,12 @@ test('R-UNIT-01, R-TAG-01: the recipe form names its columns, refuses an unknown
   await expect(unit).toHaveValue('kg');
   await unit.fill('gousse');
   // Tags: one in use, taken in the list; one typed, kept when the field is left.
+  await dialog.getByRole('button', { name: 'Tag', exact: true }).click();
   const tags = dialog.getByRole('combobox', { name: 'Ajouter un tag' });
   await tags.fill('reconf');
   await shot(page, 'tags-offered');
   await page.getByRole('option', { name: 'Réconfortant e2e' }).click();
+  await expect(dialog.getByText('Réconfortant e2e')).toBeVisible();
   await tags.fill('fait MAISON');
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(dialog).toHaveCount(0);

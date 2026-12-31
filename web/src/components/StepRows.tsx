@@ -8,6 +8,18 @@ import { useRowKeys } from '@/lib/rowKeys';
 import { cn } from '@/lib/utils';
 import { CHANGE_BOX } from './IngredientRows';
 
+/** R-STEPS-02: a title goes with the step below, a bullet or a tip with the step above; any other line is a step. */
+export function splitSteps(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split('\n')) {
+    const last = out.at(-1);
+    if (last !== undefined && (/^[->] /.test(line) || /^## [^\n]*$/.test(last)))
+      out[out.length - 1] += `\n${line}`;
+    else out.push(line);
+  }
+  return out;
+}
+
 /** R-VERSION-02: one field per step. Enter starts the next step; several lines pasted make several steps. What differs
  * from the main recipe is coloured: the whole step when added, its words when changed, struck through when removed. */
 export function StepRows({
@@ -24,7 +36,7 @@ export function StepRows({
   const box = useRef<HTMLFieldSetElement>(null);
   const diff = compare?.steps.length === value.length ? compare.steps : undefined;
   const set = (n: number, text: string) => {
-    const parts = text.split('\n');
+    const parts = splitSteps(text);
     onChange([...value.slice(0, n), ...parts, ...value.slice(n + 1)]);
     if (parts.length > 1)
       requestAnimationFrame(() => {

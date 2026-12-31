@@ -15,6 +15,7 @@ export function Dialog({
   footer,
   className,
   onOutside,
+  bare = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -23,15 +24,20 @@ export function Dialog({
   footer?: React.ReactNode;
   className?: string;
   onOutside?: () => void;
+  /** No title bar: the content has its own title and its own way out. */
+  bare?: boolean;
 }) {
   const t = useT();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      d.showModal();
+      if (bare) d.focus(); // not its first button
+    }
     if (!open && d.open) d.close();
-  }, [open]);
+  }, [open, bare]);
   const titleId = useId();
   const outside = useRef(onClose);
   outside.current = onOutside ?? onClose;
@@ -57,7 +63,9 @@ export function Dialog({
   }, []);
   return (
     <dialog
-      aria-labelledby={titleId}
+      aria-labelledby={bare ? undefined : titleId}
+      aria-label={bare ? title : undefined}
+      tabIndex={bare ? -1 : undefined}
       ref={ref}
       onClose={onClose}
       className={cn(
@@ -65,7 +73,8 @@ export function Dialog({
         className,
       )}
     >
-      {open && (
+      {open && bare && children}
+      {open && !bare && (
         <div className="flex max-h-[85vh] flex-col">
           <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
             <h2 id={titleId} className="text-lg font-semibold">

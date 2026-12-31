@@ -1,4 +1,5 @@
 import { Plus, Trash2, Undo2 } from 'lucide-react';
+import { type ReactNode, useRef } from 'react';
 import { UnitInput } from '@/components/UnitInput';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,6 +14,12 @@ export type IngredientRow = { name: string; detail: string; unit: string; q: str
 /** The columns, the same for the titles and for every line. */
 const COLUMNS =
   'grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_72px_96px_32px] items-center gap-2 pointer-coarse:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_60px_88px_44px]';
+
+const PLAIN_COLUMNS =
+  'group/row grid min-h-[34px] grid-cols-[138px_minmax(0,1fr)_54px_72px_28px] items-center border-b border-border max-[1099px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_60px_88px_44px] pointer-coarse:min-h-[46px] pointer-coarse:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_64px_76px_44px]';
+/** A field that looks like text until it is pointed at or typed in. */
+export const PLAIN =
+  'h-[30px] border-transparent bg-transparent px-[7px] shadow-none placeholder:text-transparent hover:border-border group-hover/row:placeholder:text-subtle focus:bg-surface focus:placeholder:text-subtle pointer-coarse:h-[44px] pointer-coarse:px-1.5 pointer-coarse:placeholder:text-subtle';
 
 export const toRows = (list: Ingredient[]): IngredientRow[] =>
   list.map((i) => ({ name: i.name, detail: i.detail ?? '', unit: i.unit, q: formatQty(i.quantity) }));
@@ -40,22 +47,33 @@ export function IngredientRows({
   value,
   onChange,
   compare,
+  plain = false,
 }: {
-  legend: string;
+  legend: ReactNode;
   value: IngredientRow[];
   onChange: (rows: IngredientRow[]) => void;
   /** R-VERSION-02: what differs from the main recipe, coloured. */
   compare?: VersionCompare;
+  /** The recipe card: a list to read, whose fields show under the mouse or the keyboard. */
+  plain?: boolean;
 }) {
   const t = useT();
   const rows = useRowKeys(value.length);
+  const box = useRef<HTMLFieldSetElement>(null);
   const diff = compare?.ingredients.length === value.length ? compare.ingredients : undefined;
   const set = (n: number, patch: Partial<IngredientRow>) =>
     onChange(value.map((x, i) => (i === n ? { ...x, ...patch } : x)));
   return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1 text-sm font-medium text-muted">{legend}</legend>
-      {value.length > 0 && (
+    <fieldset ref={box} className={cn('flex min-w-0 flex-col', !plain && 'gap-2')}>
+      <legend
+        className={cn(
+          plain ? 'flex h-8 items-center gap-1.5 text-lg font-bold' : 'mb-1 text-sm font-medium text-muted',
+        )}
+      >
+        {legend}
+      </legend>
+      {plain && <div className="mt-1.5 border-t border-border" />}
+      {value.length > 0 && !plain && (
         // For the eyes only: each field already says its name.
         <div
           aria-hidden="true"
@@ -76,28 +94,42 @@ export function IngredientRows({
             data-change={d?.change || undefined}
             className={cn('flex flex-col gap-1', d?.change && CHANGE_BOX[d.change])}
           >
-            <div className={COLUMNS}>
+            <div className={plain ? PLAIN_COLUMNS : COLUMNS}>
               <Input
                 aria-label={t('recipes.ingredient')}
+                className={cn(plain && [PLAIN, '-ml-[7px] w-[calc(100%+7px)] font-semibold'])}
+                placeholder={plain ? t('recipes.ingredient') : undefined}
                 value={ing.name}
                 onChange={(e) => set(n, { name: e.target.value })}
               />
               <Input
                 aria-label={t('recipes.ingredientDetail')}
+                className={cn(plain && [PLAIN, 'text-muted'])}
+                placeholder={plain ? t('card.detail') : undefined}
                 value={ing.detail}
                 onChange={(e) => set(n, { detail: e.target.value })}
               />
               <Input
                 aria-label={t('shopping.quantity')}
                 inputMode="decimal"
+                className={cn(plain && [PLAIN, 'text-right font-semibold tabular'])}
+                placeholder={plain ? t('card.quantity') : undefined}
                 value={ing.q}
                 onChange={(e) => set(n, { q: e.target.value })}
               />
-              <UnitInput value={ing.unit} onChange={(unit) => set(n, { unit })} />
+              <UnitInput
+                value={ing.unit}
+                className={cn(plain && PLAIN)}
+                onChange={(unit) => set(n, { unit })}
+              />
               <Button
                 size="icon-sm"
                 variant="danger-ghost"
-                aria-label={t('common.delete')}
+                className={cn(
+                  plain &&
+                    'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:size-[44px] pointer-coarse:opacity-100',
+                )}
+                aria-label={plain ? t('card.removeIngredient', { name: ing.name }) : t('common.delete')}
                 onClick={() => {
                   rows.remove(n);
                   onChange(value.filter((_, i) => i !== n));
@@ -136,8 +168,16 @@ export function IngredientRows({
       <Button
         size="sm"
         variant="ghost"
-        className="self-start text-primary"
-        onClick={() => onChange([...value, { name: '', detail: '', unit: '', q: '' }])}
+        className={cn('self-start text-primary', plain && 'h-[34px] px-0 pointer-coarse:h-[44px]')}
+        onClick={() => {
+          onChange([...value, { name: '', detail: '', unit: '', q: '' }]);
+          if (plain)
+            requestAnimationFrame(() =>
+              box.current
+                ?.querySelectorAll<HTMLInputElement>(`input[aria-label="${t('recipes.ingredient')}"]`)
+                [value.length]?.focus(),
+            );
+        }}
       >
         <Plus />
         {t('recipes.addIngredient')}

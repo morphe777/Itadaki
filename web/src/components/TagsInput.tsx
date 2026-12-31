@@ -9,6 +9,7 @@ export function TagsInput(props: {
   'aria-describedby'?: string;
   items: string[];
   onChange: (tags: string[]) => void;
+  plain?: false | string;
 }) {
   const t = useT();
   const known = useQuery({ queryKey: ['tags'], queryFn: () => api.get<TagUse[]>('/tags') }).data ?? [];

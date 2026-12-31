@@ -124,6 +124,7 @@ class RecipeVersion(Base):
     steps: Mapped[list[str]] = mapped_column(JSON, default=list)
     rating: Mapped[str] = mapped_column(String(8), default="")  # R-RATE-01: "" | failed | improve | again
     comment: Mapped[str] = mapped_column(Text, default="")
+    unread: Mapped[bool] = mapped_column(default=False)  # R-VERSION-03
 
 
 class Component(Base):

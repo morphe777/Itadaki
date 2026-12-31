@@ -228,6 +228,7 @@ def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
     for key in (*plain, "main_starch", "main_protein", "effort", "to_change", "description"):
         if key in data and data[key] is not None:
             setattr(r, key, data[key])
+    r.steps = kitchen.regroup(r.steps or [])  # R-STEPS-02
     wanted_equipment = data["equipment"] if data.get("equipment") is not None else (r.equipment or [])
     r.equipment, r.tags = equipment.split_tags(wanted_equipment, r.tags or [], catalog)  # R-EQUIP-01/03
     for key in ("prep_minutes", "cook_minutes"):  # R-TIME-01: None clears (unknown)
@@ -238,8 +239,6 @@ def apply_recipe(r: Recipe, data: dict[str, Any], catalog: list[str]) -> Recipe:
     r.tags = tags.tidy(rest)  # R-TAG-01
     if r.status not in rating.STATUSES:
         raise HTTPException(422, "unknown recipe status")
-    if r.status != "improve":
-        r.to_change = ""
     if "ingredients" in data and data["ingredients"] is not None:
         r.ingredients = [
             RecipeIngredient(position=n, quantity=i.get("quantity"), unit=_unit(i), **_name_and_detail(i))
@@ -266,6 +265,7 @@ def version_dict(r: Recipe, v: RecipeVersion) -> dict[str, Any]:
         "steps": v.steps,
         "rating": v.rating,
         "comment": v.comment,
+        "unread": v.unread,
         "changes": versions.compare(_main_ingredients(r), v.ingredients),
         "step_changes": _step_changes(r, v),
     }
@@ -294,13 +294,14 @@ def _step_changes(r: Recipe, v: RecipeVersion) -> list[dict[str, Any]]:
 def recipe_to_review(r: Recipe) -> dict[str, Any]:
     """R-REVIEW-01: what the AI reads of a recipe."""
     keys = ("name", "original_name", "description", "base_servings", "prep_minutes", "cook_minutes", "equipment")
-    return {k: getattr(r, k) for k in (*keys, "to_change", "notes", "steps")} | {"ingredients": _main_ingredients(r)}
+    out = {k: getattr(r, k) for k in (*keys, "to_change", "notes", "steps")} | {"ingredients": _main_ingredients(r)}
+    return out if r.status == "improve" else {**out, "to_change": ""}  # R-RATE-01: kept, but no longer to be done
 
 
 def is_changed(r: Recipe, base_servings: int, items: list[dict[str, Any]], steps: list[str]) -> bool:
     """R-REVIEW-01: a proposal that says something else than the main recipe."""
     rows, removed = versions.compare_rows(_main_ingredients(r), [{**i, **_name_and_detail(i)} for i in items])
-    same_steps = [" ".join(s.split()) for s in r.steps] == steps
+    same_steps = [s.split() for s in r.steps] == [s.split() for s in steps]
     return base_servings != r.base_servings or not same_steps or bool(removed) or any(x["change"] for x in rows)
 
 
@@ -318,9 +319,10 @@ def new_version(r: Recipe, comment: str = "") -> RecipeVersion:
 
 
 def apply_version(v: RecipeVersion, data: dict[str, Any]) -> None:
-    for key in ("base_servings", "steps", "comment"):
+    for key in ("base_servings", "steps", "comment", "unread"):
         if data.get(key) is not None:
             setattr(v, key, data[key])
+    v.steps = kitchen.regroup(v.steps or [])  # R-STEPS-02
     if data.get("rating") is not None:
         if data["rating"] not in ("", *versions.RATINGS):
             raise HTTPException(422, "unknown rating")
@@ -1268,51 +1270,65 @@ def dish_of_slot(db: Session, week: Week, slot: Slot) -> tuple[Recipe | None, li
     return None, []
 
 
-def _steps(texts: list[str]) -> list[dict[str, Any]]:
-    return [{"text": s, "timers": kitchen.timers(s)} for s in texts]
+def _to_cook(
+    i: RecipeIngredient | ComponentIngredient, written: float | None, quantity: float | None, factor: float
+) -> dict[str, Any]:
+    """An ingredient as the kitchen shows it (R-COOK-02): written, its quantity in the recipe; quantity, for the
+    guests."""
+    return {
+        "name": i.name,
+        "detail": kitchen.scale_detail(i.detail, written, i.unit, factor),
+        "quantity": quantity,
+        "unit": i.unit,
+        "amount": kitchen.amount(quantity, i.unit, factor != 1),
+    }
 
 
 def kitchen_dict(recipe: Recipe | None, comps: list[Component], guests: int) -> dict[str, Any]:
-    """R-COOK-01: quantities (recipe: × guests / servings; component: R-SHOP-01, R-PLATE-03), units kept."""
+    """R-COOK-01: quantities (recipe: × guests / servings; component: R-SHOP-01, R-PLATE-03), units kept. grouped: a
+    composed plate, one section per component (R-COOK-03)."""
     if recipe is not None:
+        base = max(recipe.base_servings, 1)
+        factor = guests / base
         sections = [
             {
                 "title": recipe.name,
                 "ingredients": [
-                    {
-                        "name": i.name,
-                        "detail": i.detail,
-                        "quantity": shopping.scale(i.quantity, guests, recipe.base_servings),
-                        "unit": i.unit,
-                    }
+                    _to_cook(i, i.quantity, shopping.scale(i.quantity, guests, base), factor)
                     for i in recipe.ingredients
                 ],
-                "steps": _steps(recipe.steps),
+                "steps": kitchen.read(recipe.steps, [i.name for i in recipe.ingredients], factor),
             }
         ]
-        title, photo, base = recipe.name, photos.url_of(recipe.photo), recipe.base_servings
+        title, photo = recipe.name, photos.url_of(recipe.photo)
     else:
         categories = [c.category for c in comps]
         sections = [
             {
                 "title": c.name,
                 "ingredients": [
-                    {
-                        "name": i.name,
-                        "detail": i.detail,
-                        "quantity": shopping.per_person(
-                            i.quantity_per_person, guests, plate.portion(c.category, categories)
-                        ),
-                        "unit": i.unit,
-                    }
+                    _to_cook(
+                        i,
+                        i.quantity_per_person,
+                        shopping.per_person(i.quantity_per_person, guests, plate.portion(c.category, categories)),
+                        guests * plate.portion(c.category, categories),
+                    )
                     for i in c.ingredients
                 ],
-                "steps": _steps([line for line in c.preparation.splitlines() if line.strip()]),
+                # Nobody says for how many people a preparation is written: its quantities are left as they are.
+                "steps": kitchen.read(kitchen.regroup([c.preparation]), [i.name for i in c.ingredients]),
             }
             for c in comps
         ]
-        title, photo, base = " + ".join(c.name for c in comps), "", None
-    return {"title": title, "photo_url": photo, "guests": guests, "base_servings": base, "sections": sections}
+        title, photo = " + ".join(c.name for c in comps), ""
+    return {
+        "title": title,
+        "photo_url": photo,
+        "guests": guests,
+        "base_servings": recipe.base_servings if recipe is not None else None,
+        "grouped": recipe is None,
+        "sections": sections,
+    }
 
 
 def category_of(db: Session, name: str) -> str:

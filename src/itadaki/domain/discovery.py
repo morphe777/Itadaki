@@ -37,7 +37,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from itadaki.domain import country as countries_of
-from itadaki.domain import foods, ingredients, season, shopping
+from itadaki.domain import foods, ingredients, kitchen, season, shopping
 
 Amount = foods.Amount
 
@@ -227,9 +227,21 @@ def misnamed(name: str, items: list[str], used: list[str], owned: list[str], min
 
 
 def tidy_steps(steps: list[str]) -> list[str]:
-    """R-STEPS-01: one line per step, without the number or the dash an AI may put in front."""
-    lines = (re.sub(r"^\s*(?:\d{1,2}\s?[.)]|[-•*])\s+", "", " ".join(s.split())) for s in steps)
-    return [x for x in lines if x]
+    """R-STEPS-01: the steps written by an AI: without the number or the dash it may put in front, its lines cut
+    anywhere joined again. R-STEPS-02: a title, a bullet or a tip keeps its own line."""
+    out = []
+    for step in steps:
+        lines: list[str] = []
+        for line in (" ".join(x.split()) for x in step.splitlines()):
+            if not line:
+                continue
+            if all(x.startswith("## ") for x in lines):  # the step itself, under its title
+                line = re.sub(r"^(?:\d{1,2}\s?[.)]|[-•*])\s+", "", line)
+            elif not line.startswith(("- ", "> ", "## ")):
+                line = f"{lines.pop()} {line}"
+            lines.append(line)
+        out.append("\n".join(lines))
+    return kitchen.regroup(out)
 
 
 # ---------------------------------------------------------------- what the stock lacks (R-DISC-05)

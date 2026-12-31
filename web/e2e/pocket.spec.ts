@@ -133,7 +133,7 @@ test.describe('on a phone', () => {
     await expect(page).toHaveURL(new RegExp(`/cuisine\\?week=${week}&slot=${slot}`));
     await fits(page);
     await shot(page, 'phone-cook');
-    await page.getByRole('button', { name: 'Retour' }).first().click();
+    await page.getByRole('button', { name: 'Quitter le mode cuisine' }).click();
     await expect(first).toBeVisible();
   });
 
@@ -281,7 +281,7 @@ test.describe('on a phone', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Omelette test');
     await fits(page);
     await expect(page.getByRole('button', { name: /semaine/i })).toBeVisible();
-    await page.getByRole('button', { name: 'Retour' }).first().click();
+    await page.getByRole('button', { name: 'Quitter le mode cuisine' }).click();
     await expect(page.getByTestId('read-card').first()).toBeVisible();
     await shot(page, 'phone-recipes');
     await page.getByRole('link', { name: /^Noter/ }).click();
@@ -390,9 +390,17 @@ test.describe('on a tablet', () => {
       })
       .toContain('Crème');
     await today.getByRole('link', { name: 'Commencer' }).click();
-    await expect(page).toHaveURL(new RegExp(`/cuisine\\?week=${week}&slot=${slot}`));
+    // R-COOK-02: the number chosen follows, the menu keeps its own; one touch goes back to it.
+    await expect(page).toHaveURL(new RegExp(`/cuisine\\?week=${week}&slot=${slot}&guests=3`));
+    await expect(page.getByTestId('cook-guests')).toHaveText('3');
+    const kept = await get<Week>(page.request, `/weeks/by-date/${current.going_on}`);
+    expect(kept.slots.find((s) => s.id === slot)?.guests).toBe(2);
+    await page.getByRole('button', { name: 'Revenir au nombre du menu' }).click();
+    await expect(page.getByTestId('cook-guests')).toHaveText('2');
+    await expect(page.getByRole('navigation')).toHaveCount(0);
     await fits(page);
     await shot(page, 'tablet-cook');
+    await page.getByRole('button', { name: 'Quitter le mode cuisine' }).click();
     await page.getByRole('link', { name: 'Semaine' }).click();
     await expect(page.locator('tr[aria-current="date"]')).toContainText('Gratin test');
     await fits(page);

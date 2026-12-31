@@ -119,3 +119,14 @@ def test_R_RATE_03_a_dish_not_made_was_not_served_recently(client, app):
     assert served() == {ids["Hachis test"]: date(2026, 12, 19)}
     client.put(f"/api/weeks/{wid}/slots/{sid}/rating", json={"rating": "skipped"})
     assert served() == {}
+
+
+def test_R_RATE_01_what_to_change_is_kept_when_the_status_is_changed_by_hand(client, box):
+    ids = seed(client)
+    recipe = f"/api/recipes/{ids['Hachis test']}"
+    client.put(recipe, json={**client.get(recipe).json(), "status": "improve", "to_change": "Moins de lait"})
+    again = client.put(recipe, json={**client.get(recipe).json(), "status": "again"}).json()
+    assert again["to_change"] == "Moins de lait"  # hidden by the form, back with « to improve »
+    client.post(f"{recipe}/review")
+    asked = [payload["recipe"]["to_change"] for task, payload in box.llm.calls if task == "recipe_review"]
+    assert asked == [""]

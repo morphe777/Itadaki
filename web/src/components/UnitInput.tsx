@@ -10,7 +10,15 @@ const NONE: string[] = [];
 
 /** R-UNIT-01: a unit of the closed list, chosen or completed while typing. Anything else is refused by the field, which
  * names the right spelling when it knows it. */
-export function UnitInput({ value, onChange }: { value: string; onChange: (unit: string) => void }) {
+export function UnitInput({
+  value,
+  onChange,
+  className,
+}: {
+  value: string;
+  onChange: (unit: string) => void;
+  className?: string;
+}) {
   const t = useT();
   const units =
     useQuery({ queryKey: ['units'], queryFn: () => api.get<string[]>('/units'), staleTime: Infinity }).data ??
@@ -37,6 +45,7 @@ export function UnitInput({ value, onChange }: { value: string; onChange: (unit:
         {...suggest.input}
         ref={input}
         aria-label={t('shopping.unit')}
+        className={className}
         aria-invalid={!!shown || undefined}
         value={value}
         onChange={(e) => {

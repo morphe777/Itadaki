@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* The kitchen with its step above its ingredients: a tablet held upright, a narrow window. */
+@custom-variant stacked (@media (max-width: 899px), (orientation: portrait));
+
 /* Espresso theme: yellow is an accent (title highlighter, line under the active tab), never a surface. Surfaces are
    espresso (menu bar, dark cards), sand (table headers, filters, no-photo tiles) and cream (cells, cards). Every colour
    lives here; the night theme (data-theme="dark" on <html>) only changes the values. */
@@ -33,6 +36,8 @@
   --color-ring: rgb(180 70 15 / 0.28);
   --color-band-foreground: #7a4a2a;
   --color-placeholder: #c9af90;
+  /* The choice made among several buttons on sand. */
+  --color-choice: #ffffff;
   --color-tab-border: #e2d0b8;
   --color-highlight: #f5cf5b;
   --color-vivid: #e0782a;
@@ -53,6 +58,7 @@
   --color-arrow-border: #ffffff;
   --color-arrow-foreground: #fff3e2;
   --color-overlay: rgb(59 42 26 / 0.35);
+  --color-alarm: rgb(30 17 10 / 0.72);
   /* Orange as a background (buttons): apart from orange as a text, which is lighter at night. */
   --background-color-primary: #b4460f;
   --background-color-primary-hover: #9a3b0c;
@@ -139,6 +145,7 @@
     --color-ring: rgb(240 138 75 / 0.4);
     --color-band-foreground: #e2c39e;
     --color-placeholder: #8c6f54;
+    --color-choice: #5a4030;
     --color-tab-border: #5a4435;
     --color-highlight: rgb(245 207 91 / 0.38);
     --color-vivid: #e8843a;

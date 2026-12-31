@@ -4,6 +4,7 @@ import { type ComponentType, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Layout } from './components/Layout';
 import { PocketLayout } from './components/PocketLayout';
+import { TimerLayer } from './components/Timers';
 import { ConfirmProvider } from './components/ui/confirm';
 import { ToastProvider } from './components/ui/toast';
 import { TooltipProvider } from './components/ui/tooltip';
@@ -34,8 +35,16 @@ function Shown({ full, ...own }: { full: ComponentType } & Partial<Record<Displa
   return <Page />;
 }
 
+const whole = (x: unknown, max: number) =>
+  Number.isInteger(x) && (x as number) >= 1 && (x as number) <= max ? (x as number) : undefined;
+
 const rootRoute = createRootRoute({
-  component: () => <Shown full={Layout} phone={PocketLayout} kitchen={PocketLayout} />,
+  component: () => (
+    <>
+      <Shown full={Layout} phone={PocketLayout} kitchen={PocketLayout} />
+      <TimerLayer />
+    </>
+  ),
 });
 const weekRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -87,6 +96,8 @@ const kitchenRoute = createRoute({
     week: typeof s.week === 'number' ? s.week : undefined,
     slot: typeof s.slot === 'number' ? s.slot : undefined,
     recipe: typeof s.recipe === 'number' ? s.recipe : undefined,
+    guests: whole(s.guests, 20),
+    step: whole(s.step, 200),
   }),
   component: KitchenPage,
 });

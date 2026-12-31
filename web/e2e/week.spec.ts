@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { login } from './helpers';
+import { chooseStatus, login } from './helpers';
 
 /** Drag with the mouse, in small steps (dnd-kit starts a drag after 6 px), like a person would. */
 async function dragTo(page: Page, from: Locator, to: Locator) {
@@ -291,7 +291,7 @@ test('recipes: the photo and the country flag of a recipe show in the list', asy
   await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nom').first().fill('Tarte photo e2e');
-  await dialog.getByLabel('Statut', { exact: true }).selectOption({ label: 'À refaire' });
+  await chooseStatus(page, dialog, 'À refaire');
   await dialog.getByLabel('Pays', { exact: true }).selectOption('JP');
   await dialog.getByLabel('Préparation (min)').fill('10');
   await dialog.getByLabel('Cuisson (min)').fill('25');
@@ -324,14 +324,13 @@ test('equipment: managed in Administration, ticked in a recipe', async ({ page }
   await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nom').first().fill('Wok e2e');
-  await dialog.getByLabel('Statut', { exact: true }).selectOption({ label: 'À refaire' });
-  await dialog.getByRole('button', { name: 'Wok', exact: true }).click();
+  await chooseStatus(page, dialog, 'À refaire');
+  await dialog.getByRole('button', { name: 'Choisir les équipements' }).click();
+  await page.getByRole('checkbox', { name: 'Wok', exact: true }).check();
+  await page.keyboard.press('Escape');
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await page.getByRole('button', { name: 'Wok e2e' }).click();
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Wok', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect(page.getByRole('dialog').getByTestId('equipment')).toHaveText('Wok');
 });
 
 test('search everywhere: Cmd+K finds a recipe and opens it', async ({ page }) => {
@@ -409,8 +408,9 @@ test('recipe versions: a new version is changed, compared, then made the main re
   await page.getByRole('navigation').getByRole('link', { name: 'Recettes', exact: true }).click();
   await page.getByRole('button', { name: 'Omelette test' }).click();
   const dialog = page.getByRole('dialog', { name: 'Omelette test' });
-  const versions = dialog.getByRole('region', { name: 'Versions' });
-  await versions.getByRole('button', { name: 'Nouvelle version' }).click();
+  await dialog.getByRole('button', { name: 'Versions' }).click();
+  await page.getByRole('menuitem', { name: 'Nouvelle version' }).click();
+  const versions = page.getByRole('dialog', { name: 'Omelette test, Version 2' });
   await expect(versions.getByTestId('version-changes')).toHaveText('Identique à la recette principale');
   // R-VERSION-02: a copy of the main recipe; what is typed is coloured at once, before saving.
   await versions.getByLabel('Quantité').first().fill('6');
@@ -436,10 +436,10 @@ test('recipe versions: a new version is changed, compared, then made the main re
   // The form opens again on the new main recipe; the former one is kept as version 3.
   const reopened = page.getByRole('dialog', { name: 'Omelette test' });
   await expect(reopened.getByLabel('Quantité').first()).toHaveValue('6');
-  await expect(reopened.getByRole('region', { name: 'Versions' }).getByText('Version 3')).toBeVisible();
-  await expect(
-    reopened.getByRole('region', { name: 'Versions' }).getByText('Ancienne version principale'),
-  ).toBeVisible();
+  await reopened.getByRole('button', { name: 'Versions' }).click();
+  await expect(page.getByRole('menuitem', { name: /^Version 3/ })).toContainText(
+    'Ancienne version principale',
+  );
 });
 
 test('kitchen mode: quantities for the guests, one step at a time, a timer from the step', async ({
@@ -458,7 +458,7 @@ test('kitchen mode: quantities for the guests, one step at a time, a timer from 
   await kitchen.getByRole('button', { name: 'Un convive de moins' }).click();
   await kitchen.getByRole('button', { name: 'Un convive de moins' }).click();
   await expect(kitchen.getByTestId('cook-guests')).toHaveText('2');
-  await expect(kitchen.getByText('0.5 kg')).toBeVisible();
+  await expect(kitchen.getByText('0,5 kg')).toBeVisible();
   await expect(kitchen.getByTestId('cook-step')).toHaveText('Étape 1 sur 2');
   await kitchen.getByRole('button', { name: 'Suivante' }).click();
   await expect(kitchen.getByText('Cuire au four.')).toBeVisible();
@@ -469,8 +469,8 @@ test('kitchen mode: quantities for the guests, one step at a time, a timer from 
     .getByRole('button', { name: 'Mode cuisine' })
     .click();
   await kitchen.getByRole('button', { name: 'Suivante' }).click();
-  await kitchen.getByRole('button', { name: 'Minuteur 3 min' }).click();
-  await expect(kitchen.getByTestId('timer-left')).toHaveText(/^(3:00|2:5\d)$/);
+  await kitchen.getByRole('button', { name: 'Lancer 3 min' }).click();
+  await expect(kitchen.getByTestId('timer')).toContainText(/^(3:00|2:5\d)/);
 });
 
 test('rate a meal in two taps on an iPhone, then add a comment', async ({ page }) => {
@@ -653,7 +653,7 @@ test('R-DISC-01: search for new recipes now, read one, rate it by hand, reject a
   const dialog = page.getByRole('dialog', { name });
   await expect(dialog.getByText('Ingrédients pour 4 personnes')).toBeVisible();
   await dialog.getByRole('button', { name: 'Modifier' }).click();
-  await dialog.getByLabel('Statut', { exact: true }).selectOption({ label: 'À refaire' });
+  await chooseStatus(page, dialog, 'À refaire');
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(cards).toHaveCount(before + 1);
   const other = (await cards.first().locator('.font-semibold').first().textContent()) ?? '';

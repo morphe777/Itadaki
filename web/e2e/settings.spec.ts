@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { login } from './helpers';
+import { chooseStatus, login } from './helpers';
 
 test('R-VERSION-02: a new version takes what is on screen; a version being typed is saved with the recipe', async ({
   page,
@@ -9,20 +9,23 @@ test('R-VERSION-02: a new version takes what is on screen; a version being typed
   await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
   let dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nom').first().fill('Riz version e2e');
-  await dialog.getByLabel('Statut', { exact: true }).selectOption({ label: 'À refaire' });
+  await chooseStatus(page, dialog, 'À refaire');
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await page.getByRole('button', { name: 'Riz version e2e' }).click();
   dialog = page.getByRole('dialog', { name: 'Riz version e2e' });
   await dialog.getByRole('button', { name: 'Ajouter un ingrédient' }).click();
   await dialog.getByRole('textbox', { name: 'Ingrédient', exact: true }).fill('Riz');
   await dialog.getByLabel('Quantité').fill('200');
-  const versions = dialog.getByRole('region', { name: 'Versions' });
-  await versions.getByRole('button', { name: 'Nouvelle version' }).click(); // the recipe was not saved by hand
+  await dialog.getByRole('button', { name: 'Versions' }).click();
+  await page.getByRole('menuitem', { name: 'Nouvelle version' }).click(); // the recipe was not saved by hand
+  const versions = page.getByRole('dialog', { name: 'Riz version e2e, Version 2' });
   await expect(versions.getByLabel('Quantité')).toHaveValue('200');
   await versions.getByLabel('Quantité').fill('150');
-  await page.mouse.click(10, 450); // outside the window: saves and closes
-  await expect(dialog).toBeHidden();
-  await page.getByRole('button', { name: 'Riz version e2e' }).click();
+  await page.mouse.click(10, 450); // outside its window: saves and closes it, the card stays
+  await expect(versions).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Versions' }).click();
+  await page.getByRole('menuitem', { name: /^Version 2/ }).click();
   await expect(versions.getByTestId('version-changes')).toContainText('Riz 200 pièce → 150 pièce');
 });
 
@@ -34,7 +37,7 @@ test('R-REVIEW-01: the AI reads a recipe again; something wrong gives a version,
   await page.getByRole('button', { name: 'Nouvelle recette' }).first().click();
   let dialog = page.getByRole('dialog');
   await dialog.getByLabel('Nom').first().fill('Dahl relu e2e');
-  await dialog.getByLabel('Statut', { exact: true }).selectOption({ label: 'À refaire' });
+  await chooseStatus(page, dialog, 'À refaire');
   await dialog.getByRole('button', { name: 'Ajouter un ingrédient' }).click();
   await dialog.getByRole('textbox', { name: 'Ingrédient', exact: true }).fill('Lentilles');
   await dialog.getByLabel('Quantité').fill('300');
@@ -42,13 +45,20 @@ test('R-REVIEW-01: the AI reads a recipe again; something wrong gives a version,
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await page.getByRole('button', { name: 'Dahl relu e2e' }).click();
   dialog = page.getByRole('dialog', { name: 'Dahl relu e2e' });
-  const versions = dialog.getByRole('region', { name: 'Versions' });
-  const review = versions.getByRole('button', { name: "Relire par l'IA" });
+  const review = dialog.getByRole('button', { name: "Relire par l'IA" });
   await review.click();
   await expect(page.getByText("L'IA ne voit rien à corriger.")).toBeVisible();
-  await expect(versions.getByText('Version 2')).toHaveCount(0);
+  const unread = dialog.getByTestId('versions-unread');
+  await expect(unread).toHaveCount(0);
   await dialog.getByLabel('Quantité').fill('3000'); // not saved by hand: what is on screen is read
   await review.click();
+  // R-VERSION-03: it waits among the versions, counted until it is opened.
+  await expect(dialog.getByRole('status')).toContainText('version 2');
+  await expect(unread).toHaveText('1');
+  await dialog.getByRole('button', { name: /^Versions/ }).click();
+  await page.getByRole('menuitem', { name: /^Version 2/ }).click();
+  const versions = page.getByRole('dialog', { name: 'Dahl relu e2e, Version 2' });
+  await expect(unread).toHaveCount(0);
   await expect(versions.getByTestId('version-changes')).toContainText('Lentilles 3000 g → 300 g');
   await expect(versions.getByLabel('Commentaire')).toHaveValue(/Relecture par l'IA[\s\S]*c'est trop/);
   await expect(dialog.getByLabel('Quantité').first()).toHaveValue('3000');

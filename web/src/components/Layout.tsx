@@ -25,8 +25,10 @@ import { usePendingRatings } from '@/pages/Rate';
 import { DisplaySheet } from './DisplaySheet';
 import { Footer } from './Footer';
 import { SearchPalette } from './SearchPalette';
+import { useCooking } from './Timers';
 import { Button } from './ui/button';
 import { Tip } from './ui/tooltip';
+import { useSending } from './useSending';
 
 const NAV = [
   { to: '/', key: 'nav.week', icon: CalendarDays },
@@ -48,6 +50,8 @@ const ON_BAR =
 export function Layout() {
   const t = useT();
   const qc = useQueryClient();
+  const cooking = useCooking(); // the dish takes the whole page, under the menu
+  useSending(); // « none is left », said while cooking
   const [searching, setSearching] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const toRate = usePendingRatings().data?.length ?? 0; // R-RATE-01: meals waiting for their rating
@@ -152,10 +156,12 @@ export function Layout() {
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-6 py-6 pointer-coarse:px-4">
+      <main
+        className={cn('mx-auto w-full flex-1', !cooking && 'max-w-[1440px] px-6 py-6 pointer-coarse:px-4')}
+      >
         <Outlet />
       </main>
-      <Footer onDisplay={() => setChoosing(true)} />
+      {!cooking && <Footer onDisplay={() => setChoosing(true)} />}
       {choosing && <DisplaySheet onClose={() => setChoosing(false)} />}
       <SearchPalette open={searching} onClose={() => setSearching(false)} />
     </div>

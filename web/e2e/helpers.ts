@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export const PASSWORD = 'e2e-password-1234';
 
@@ -31,4 +31,11 @@ export async function login(page: Page) {
       .getByRole('link', { name: 'Administration' })
       .or(page.getByRole('button', { name: 'Affichage, recherche, réglages' })),
   ).toBeVisible();
+}
+
+/** The status of the recipe card, chosen in its menu. */
+export async function chooseStatus(page: Page, dialog: Locator, status: string) {
+  await dialog.getByRole('button', { name: /^Statut/ }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${status}`) }).click();
+  await expect(dialog.getByRole('button', { name: `Statut : ${status}` })).toBeVisible();
 }

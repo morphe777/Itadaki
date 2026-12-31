@@ -28,6 +28,7 @@ export function WordListEditor({
   spelling = false,
   suggestions = NONE,
   keepTyped = false,
+  plain = false,
   id,
   'aria-describedby': describedBy,
 }: {
@@ -39,12 +40,15 @@ export function WordListEditor({
   spelling?: boolean;
   suggestions?: string[];
   keepTyped?: boolean;
+  /** The recipe card: no frame, the field comes with « + » (its text is `plain`). */
+  plain?: false | string;
   id?: string;
   'aria-describedby'?: string;
 }) {
   const t = useT();
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
+  const [adding, setAdding] = useState(false);
   const [checking, setChecking] = useState<string[]>([]);
   const [fixed, setFixed] = useState<{ from: string; to: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -97,13 +101,22 @@ export function WordListEditor({
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: a click beside the tags goes to the input, reached by Tab */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: same */}
         <div
-          className="relative flex min-h-9 min-w-0 flex-1 cursor-text flex-wrap items-center gap-1 rounded-lg border border-border-strong bg-surface px-1.5 py-1 shadow-xs transition-colors focus-within:border-primary focus-within:ring-3 focus-within:ring-ring hover:border-border-hover pointer-coarse:min-h-11"
+          className={
+            plain === false
+              ? 'relative flex min-h-9 min-w-0 flex-1 cursor-text flex-wrap items-center gap-1 rounded-lg border border-border-strong bg-surface px-1.5 py-1 shadow-xs transition-colors focus-within:border-primary focus-within:ring-3 focus-within:ring-ring hover:border-border-hover pointer-coarse:min-h-11'
+              : 'relative flex min-w-0 flex-1 flex-wrap items-center gap-2'
+          }
           onClick={(e) => e.target === e.currentTarget && input.current?.focus()}
         >
           {items.map((item) => (
             <span
               key={item}
-              className="inline-flex h-6.5 max-w-full items-center gap-0.5 rounded-full border border-border-strong bg-surface-sunken pr-0.5 pl-2.5 text-sm pointer-coarse:h-9"
+              className={cn(
+                'inline-flex max-w-full items-center gap-0.5 rounded-full bg-surface-sunken pr-0.5 pl-2.5 text-sm pointer-coarse:h-9',
+                plain === false
+                  ? 'h-6.5 border border-border-strong'
+                  : 'h-[28px] pr-1 font-medium text-band-foreground',
+              )}
             >
               <span className="truncate">{item}</span>
               {checking.includes(item) && (
@@ -122,7 +135,22 @@ export function WordListEditor({
               </button>
             </span>
           ))}
+          {plain !== false && !adding && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-[28px] px-1.5 text-primary pointer-coarse:h-[44px]"
+              onClick={() => {
+                setAdding(true);
+                requestAnimationFrame(() => input.current?.focus());
+              }}
+            >
+              <Plus />
+              {plain}
+            </Button>
+          )}
           <input
+            hidden={plain !== false && !adding}
             {...(suggestions.length > 0 && suggest.input)}
             ref={input}
             id={id}
@@ -131,7 +159,10 @@ export function WordListEditor({
             placeholder={items.length === 0 ? label : undefined}
             maxLength={60}
             className={cn(
-              'h-6.5 min-w-24 flex-1 border-0! bg-transparent px-1 text-foreground shadow-none! outline-none! placeholder:text-subtle pointer-coarse:h-9',
+              'h-6.5 min-w-24 bg-transparent text-foreground outline-none! placeholder:text-subtle pointer-coarse:h-9',
+              plain === false
+                ? 'flex-1 border-0! px-1 shadow-none!'
+                : 'w-40 rounded-lg border border-primary px-2 pointer-coarse:h-[44px]',
             )}
             value={value}
             onChange={(e) => {
@@ -143,6 +174,7 @@ export function WordListEditor({
             onBlur={() => {
               suggest.close();
               if (keepTyped) add();
+              setAdding(false);
             }}
             onKeyDown={(e) => {
               if (suggest.onKeyDown(e)) return;
@@ -154,10 +186,12 @@ export function WordListEditor({
           />
           {suggest.list}
         </div>
-        <Button disabled={!value.trim()} onClick={() => add()}>
-          <Plus />
-          {t('common.add')}
-        </Button>
+        {plain === false && (
+          <Button disabled={!value.trim()} onClick={() => add()}>
+            <Plus />
+            {t('common.add')}
+          </Button>
+        )}
       </div>
       {error && <p className="text-xs text-danger">{error}</p>}
       {fixed && (

@@ -135,3 +135,13 @@ def test_R_VERSION_02_punctuation_is_not_part_of_the_changed_words():
     """Bug: « coco. » → « coco et mijoter. » showed « coco » as removed then added."""
     rows, _ = compare_steps(["Ajouter le lait de coco."], ["Ajouter le lait de coco et mijoter."])
     assert [p for p in rows[0]["parts"] if p["change"]] == [{"text": " et mijoter", "change": "added"}]
+
+
+def test_R_VERSION_03_a_proposal_of_the_ai_is_unread_until_it_is_opened(client):
+    r = client.post("/api/recipes", json={"name": "Dahl", "steps": ["Cuire."]}).json()
+    url = f"/api/recipes/{r['id']}/versions"
+    by_hand = client.post(url, json={}).json()
+    proposed = client.post(url, json={"steps": ["Cuire 20 min."], "unread": True}).json()
+    assert (by_hand["unread"], proposed["unread"]) == (False, True)
+    opened = client.put(f"{url}/{proposed['id']}", json={"unread": False}).json()
+    assert opened["unread"] is False and opened["steps"] == ["Cuire 20 min."]

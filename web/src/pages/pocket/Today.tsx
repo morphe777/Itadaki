@@ -1,19 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
-import { Briefcase, ChevronRight, CookingPot, Minus, Plus, UtensilsCrossed } from 'lucide-react';
+import { Briefcase, ChevronRight, CookingPot, UtensilsCrossed } from 'lucide-react';
+import { useState } from 'react';
 import { Thumb } from '@/components/RecipePhoto';
-import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/card';
 import { PageTitle, SectionTitle } from '@/components/ui/heading';
 import { useT } from '@/i18n';
 import { api, type CurrentWeek, type Week } from '@/lib/api';
 import { useReadWeek, useTwoWeeks } from '@/lib/hooks';
-import { formatQty } from '@/lib/utils';
 import type { Kitchen } from '../Kitchen';
-import { useWeekActions } from '../week/shared';
 import { KitchenWeek } from './KitchenWeek';
 import { isPast, mealsOf, nextMeal } from './meals';
 import { NoneLeft } from './Out';
+import { People } from './People';
 import { useWhen } from './PhoneWeek';
 
 /** « Cuisine »: what is cooked now, and what it takes, readable from the hob. */
@@ -25,19 +24,22 @@ export function TodayPage() {
   if (start) return <KitchenWeek />; // a week asked for by its address
   if (!week.data || !current || !now)
     return <p className="text-muted">{t(week.error ? 'net.notKept' : 'common.loading')}</p>;
-  return <Today week={week.data} start={now} current={current} />;
+  return <Today week={week.data} current={current} />;
 }
 
-function Today({ week, start, current }: { week: Week; start: string; current: CurrentWeek }) {
+function Today({ week, current }: { week: Week; current: CurrentWeek }) {
   const t = useT();
   const when = useWhen(current);
-  const a = useWeekActions(week, start);
   const meals = mealsOf(week);
   const m = nextMeal(meals, current);
   const slot = m?.slot;
+  // R-COOK-02: for the meal being cooked only: the menu does not change.
+  const [chosen, setChosen] = useState<{ slot: number; guests: number } | null>(null);
+  const asked = chosen && chosen.slot === slot?.id ? chosen.guests : undefined;
   const kitchen = useQuery({
-    queryKey: ['kitchen', week.id, slot?.id, slot?.guests, slot?.proposal_id],
-    queryFn: () => api.get<Kitchen>(`/weeks/${week.id}/slots/${slot?.id}/kitchen`),
+    queryKey: ['kitchen', week.id, slot?.id, slot?.guests, slot?.proposal_id, asked],
+    queryFn: () =>
+      api.get<Kitchen>(`/weeks/${week.id}/slots/${slot?.id}/kitchen${asked ? `?guests=${asked}` : ''}`),
     enabled: !!slot,
     placeholderData: (before) => before,
   });
@@ -52,7 +54,9 @@ function Today({ week, start, current }: { week: Week; start: string; current: C
       </div>
     );
   const sections = kitchen.data?.sections ?? [];
-  const guests = (n: number) => a.patchSlot.mutate({ id: slot.id, data: { guests: n } });
+  const planned = kitchen.data?.planned ?? slot.guests;
+  const people = asked ?? planned;
+  const setPeople = (n: number) => setChosen(n === planned ? null : { slot: slot.id, guests: n });
   return (
     <div className="grid gap-6 pb-2 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <section
@@ -75,31 +79,16 @@ function Today({ week, start, current }: { week: Week; start: string; current: C
           </p>
         )}
         {m.photo && <img src={m.photo} alt="" className="max-h-64 w-full rounded-[18px] object-cover" />}
-        <div className="flex items-center gap-4">
-          <span className="text-[20px] font-semibold">{t('cook.guests')}</span>
-          <Button
-            className="size-14! rounded-full px-0! [&_svg]:size-6!"
-            aria-label={t('cook.fewer')}
-            disabled={slot.guests <= 1 || a.patchSlot.isPending}
-            onClick={() => guests(slot.guests - 1)}
-          >
-            <Minus />
-          </Button>
-          <span className="w-10 text-center text-[32px] font-bold tabular" data-testid="today-guests">
-            {slot.guests}
-          </span>
-          <Button
-            className="size-14! rounded-full px-0! [&_svg]:size-6!"
-            aria-label={t('cook.more')}
-            disabled={a.patchSlot.isPending}
-            onClick={() => guests(slot.guests + 1)}
-          >
-            <Plus />
-          </Button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <div className="min-w-32 leading-[1.3]">
+            <p className="text-[20px] font-semibold">{t('cook.guests')}</p>
+            <p className="text-[15px] text-muted">{t('cook.onMenu', { n: planned })}</p>
+          </div>
+          <People value={people} planned={planned} testid="today-guests" onChange={setPeople} />
         </div>
         <Link
           to="/cuisine"
-          search={{ week: week.id, slot: slot.id }}
+          search={{ week: week.id, slot: slot.id, guests: people === planned ? undefined : people }}
           className="flex h-20 items-center justify-center gap-3.5 rounded-[20px] bg-primary text-[26px] font-bold text-primary-foreground shadow-sm active:bg-primary-active"
         >
           <CookingPot className="size-8" aria-hidden="true" />
@@ -117,7 +106,7 @@ function Today({ week, start, current }: { week: Week; start: string; current: C
         )}
       </section>
       <section className="min-w-0 lg:pt-2 lg:pr-12">
-        <SectionTitle>{t('today.ingredients', { n: kitchen.data?.guests ?? slot.guests })}</SectionTitle>
+        <SectionTitle>{t('today.ingredients', { n: people })}</SectionTitle>
         {sections.map((s) => (
           <div key={s.title} className="mt-3">
             {sections.length > 1 && <h3 className="pt-1 text-[18px] font-bold">{s.title}</h3>}
@@ -127,9 +116,7 @@ function Today({ week, start, current }: { week: Week; start: string; current: C
                   key={`${i.name}-${i.detail}`}
                   className="flex min-h-15 items-center gap-4 border-b border-border py-1.5 text-[20px] leading-7"
                 >
-                  <b className="min-w-24 shrink-0 text-right whitespace-nowrap tabular">
-                    {i.quantity === null ? '' : `${formatQty(i.quantity)} ${i.unit}`}
-                  </b>
+                  <b className="min-w-24 shrink-0 text-right whitespace-nowrap tabular">{i.amount}</b>
                   <span className="min-w-0 flex-1 break-words">
                     {i.name}
                     {i.detail && <span className="text-muted">, {i.detail}</span>}

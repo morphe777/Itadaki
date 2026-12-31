@@ -10,17 +10,29 @@ const said = new Set<string>(); // as long as the app is open
 export function NoneLeft({ name, short }: { name: string; short?: boolean }) {
   const t = useT();
   const [done, setDone] = useState(said.has(name));
+  if (done && short)
+    return (
+      <span
+        role="img"
+        aria-label={t('out.added', { name })}
+        className="flex size-[44px] shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
+      >
+        <PackageX className="size-5" aria-hidden="true" />
+      </span>
+    );
   if (done)
     return (
       <span className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 text-[16px] font-semibold text-success">
         <Check className="size-5" aria-hidden="true" />
-        <span className={short ? 'sr-only' : ''}>{t('out.done')}</span>
+        {t('out.done')}
       </span>
     );
   return (
     <Button
       className={
-        short ? 'size-[44px]! shrink-0 px-0! text-muted' : 'h-[44px]! shrink-0 text-[16px]! text-muted'
+        short
+          ? 'size-[44px]! shrink-0 rounded-full border-transparent bg-transparent px-0! text-muted shadow-none [&_svg]:size-5!'
+          : 'h-[44px]! shrink-0 text-[16px]! text-muted'
       }
       aria-label={t('out.of', { name })}
       onClick={() => {

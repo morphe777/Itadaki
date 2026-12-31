@@ -34,7 +34,7 @@ from itadaki.api.access import enforce
 from itadaki.config import Settings
 from itadaki.db import one_moment
 from itadaki.domain import discovery as rules
-from itadaki.domain import equipment, foods, ingredients, units
+from itadaki.domain import equipment, foods, ingredients, kitchen, units
 from itadaki.domain import products as product_rules
 from itadaki.domain.config import AiProvider, AppConfig, Word
 from itadaki.domain.rating import DISCOVERY
@@ -328,7 +328,11 @@ class RecipeIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     base_servings: int = Field(default=4, ge=1, le=50)
     ingredients: list[IngredientIn] = []
-    steps: list[str] = []
+    steps: list[str] = Field(
+        default=[],
+        description="one text per step; a line « ## Title » above it starts a part, **an ingredient** in bold is found "
+        "in the kitchen, the lines « - bullet » and « > tip » below it go with it",
+    )  # R-STEPS-02
     tags: list[str] = []
     equipment: list[str] = []
     # R-RATE-01: the last rating; discovery = never rated. Usually set by rating the meal.
@@ -405,9 +409,10 @@ def delete_recipe(recipe_id: int, request: Request, db: Session = DB) -> dict[st
 def recipe_kitchen(
     recipe_id: int, guests: int | None = Query(default=None, ge=1, le=50), db: Session = DB
 ) -> dict[str, Any]:
-    """R-COOK-01: the recipe for the kitchen, quantities for guests (default: its servings)."""
+    """R-COOK-01: the recipe for the kitchen, quantities for guests (default: its servings). planned: the number the
+    kitchen goes back to."""
     r = _recipe(db, recipe_id)
-    return services.kitchen_dict(r, [], guests or r.base_servings)
+    return {**services.kitchen_dict(r, [], guests or r.base_servings), "planned": r.base_servings}
 
 
 # ---------------------------------------------------------------- recipe versions (R-VERSION-01)
@@ -419,6 +424,7 @@ class VersionIn(BaseModel):
     steps: list[str] | None = None
     rating: Literal["", "failed", "improve", "again"] | None = None  # R-RATE-01
     comment: str | None = Field(default=None, max_length=4000)
+    unread: bool | None = None  # R-VERSION-03: proposed by the AI, not opened yet
 
 
 class NewVersionIn(VersionIn):
@@ -551,6 +557,17 @@ class StepsIngredientIn(BaseModel):
     quantity: float | None = None
     unit: str = Field(default="", max_length=40)
     detail: str = Field(default="", max_length=160)
+
+
+class StepsTextIn(BaseModel):
+    text: str = Field(max_length=40_000)
+    ingredients: list[str] = Field(default=[], max_length=200)
+
+
+@router.post("/recipes/steps/read")
+def read_steps(body: StepsTextIn, db: Session = DB) -> list[dict[str, Any]]:
+    """R-STEPS-02: steps being written, as the kitchen will show them. Reads only, nothing is saved."""
+    return kitchen.read(kitchen.regroup([body.text]), body.ingredients)
 
 
 class StepsIn(BaseModel):
@@ -1128,7 +1145,7 @@ def slot_kitchen(
     week_id: int, slot_id: int, guests: int | None = Query(default=None, ge=1, le=50), db: Session = DB
 ) -> dict[str, Any]:
     """R-COOK-01: the dish of a meal for the kitchen, quantities for its guests and its leftovers (or guests when
-    given)."""
+    given). planned: those of the menu, whatever guests."""
     week = services.load_week(db, week_id)
     slot = next((s for s in week.slots if s.id == slot_id), None)
     if slot is None:
@@ -1137,8 +1154,9 @@ def slot_kitchen(
     if recipe is None and not comps:
         raise HTTPException(404, "nothing to cook on this meal")
     cfg = services.get_config(db)
-    out = services.kitchen_dict(recipe, comps, guests or services.eaters(cfg, slot))
-    return {**out, "leftovers": services.leftovers_for(slot)}  # R-LEFT-01
+    planned = services.eaters(cfg, slot)
+    out = services.kitchen_dict(recipe, comps, guests or planned)
+    return {**out, "planned": planned, "leftovers": services.leftovers_for(slot)}  # R-LEFT-01
 
 
 class RatingIn(BaseModel):

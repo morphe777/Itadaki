@@ -199,6 +199,8 @@ export interface RecipeVersion {
   steps: string[];
   rating: Rating;
   comment: string;
+  /** R-VERSION-03: proposed by the AI, not opened yet. */
+  unread: boolean;
   changes: { name: string; change: Exclude<Change, ''>; main: string; version: string }[];
   step_changes: { number: number; change: Exclude<Change, ''> }[];
 }
